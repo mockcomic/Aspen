@@ -893,7 +893,12 @@ function BranchButton({
 
   return (
     <div className="menu-wrap" ref={wrapRef}>
-      <button className="btn picker" onClick={onToggle}>
+      <button
+        className="btn picker"
+        disabled={state.busy !== null}
+        title={state.busy === 'checkout' ? 'Switching branches…' : undefined}
+        onClick={onToggle}
+      >
         <span className="picker-label">
           <small>Current branch</small>
           <strong>{branch}</strong>

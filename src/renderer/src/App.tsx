@@ -360,6 +360,7 @@ export function App(): JSX.Element {
         </>
       )}
       <StatusBar />
+      <BusyOverlay />
       <Toasts />
       <SettingsDialog />
       <RepoManagerDialog />
@@ -514,6 +515,7 @@ function SegmentedSwitch(): JSX.Element {
 }
 
 const BUSY_LABELS: Record<string, string> = {
+  checkout: 'Switching branches…',
   commit: 'Committing…',
   amend: 'Amending…',
   undo: 'Undoing commit…',
@@ -545,6 +547,39 @@ const BUSY_LABELS: Record<string, string> = {
 
 function busyLabel(busy: string): string {
   return BUSY_LABELS[busy] ?? `${busy}…`
+}
+
+/**
+ * The blocking scrim for a branch switch. Checkout is the one verb that
+ * rewrites every tracked file under the desk: until the post-switch status
+ * re-read lands, the change queue still holds the old branch's files, and any
+ * click in that window acts on half-true state. This overlay covers the desk
+ * for exactly that span — the store keeps `busy` set through the re-read —
+ * and gates its own mount so a fast checkout on a small repo never flashes.
+ * It sits under the dialog layer on purpose: an error toast or a conflict
+ * prompt raised by the switch still lands on top of it.
+ */
+function BusyOverlay(): JSX.Element | null {
+  const state = useStoreState()
+  const active = state.busy === 'checkout'
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    if (!active) {
+      setVisible(false)
+      return
+    }
+    const t = setTimeout(() => setVisible(true), 160)
+    return () => clearTimeout(t)
+  }, [active])
+  if (!visible) return null
+  return (
+    <div className="busy-overlay" aria-busy="true">
+      <div className="busy-card" role="status">
+        <span className="spinner" />
+        <span>{busyLabel('checkout')}</span>
+      </div>
+    </div>
+  )
 }
 
 function clockTime(ms: number): string {

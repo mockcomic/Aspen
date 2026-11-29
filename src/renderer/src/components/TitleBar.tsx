@@ -83,17 +83,48 @@ export function TitleBar(): JSX.Element {
       : null
 
   return (
-    <div className="titlebar" aria-hidden="true">
+    // No aria-hidden here, even though the band is a custom widget: it is the
+    // app's only menu, its dropdown takes keyboard focus, and focus inside an
+    // aria-hidden subtree is invisible to a screen reader (axe aria-hidden-focus).
+    <div className="titlebar">
       <img className="titlebar-logo" src={logoUrl} alt="" draggable={false} />
       <span className="titlebar-label">Aspen</span>
       {menus.length > 0 && (
-        <div className="titlebar-menu" role="menubar">
+        <div
+          className="titlebar-menu"
+          role="menubar"
+          onKeyDown={event => {
+            // Windows menu-bar convention: Left/Right walk the labels, Down
+            // enters the highlighted one. Once a menu is open the arrow keys
+            // switch which menu is showing while focus stays inside the open
+            // panel — the same thing sliding across the labels does with a
+            // mouse, and the panel keeps its focus because only its items
+            // change, not the element.
+            const items = [
+              ...event.currentTarget.querySelectorAll<HTMLButtonElement>('.titlebar-item')
+            ]
+            const at = items.indexOf(document.activeElement as HTMLButtonElement)
+            if (event.key === 'ArrowDown' && at !== -1) {
+              event.preventDefault()
+              items[at].click()
+              return
+            }
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+            if (at === -1) return
+            event.preventDefault()
+            const next = items[(at + (event.key === 'ArrowRight' ? 1 : items.length - 1)) % items.length]
+            const label = next.dataset.menuLabel ?? next.textContent ?? ''
+            if (open === null) next.focus()
+            else openAt(label, next)
+          }}
+        >
           {menus.map(menu => (
             <button
               key={menu.label}
               type="button"
               role="menuitem"
               className="titlebar-item"
+              data-menu-label={menu.label}
               aria-haspopup="true"
               aria-expanded={open?.label === menu.label}
               onClick={event => {

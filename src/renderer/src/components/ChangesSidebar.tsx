@@ -215,6 +215,12 @@ export function ChangesQueue(): JSX.Element {
   const allChecked =
     draftData?.checked.size === files.length && files.length > 0
   const someChecked = (draftData?.checked.size ?? 0) > 0 && !allChecked
+  // Discard counts the files that still have changes, so the tooltip quotes
+  // the same intersection the action will use, not the raw tick set.
+  const tickedWithChanges =
+    draftData === undefined
+      ? 0
+      : files.filter(f => draftData.checked.has(f.path)).length
   const identity = state.identity
   const needsIdentity =
     identity !== null && (identity.name === null || identity.email === null)
@@ -287,14 +293,25 @@ export function ChangesQueue(): JSX.Element {
           >
             Unstage all
           </button>
-          <button
-            className="mini"
-            title="Throw away every uncommitted change — this cannot be undone"
-            disabled={state.busy !== null || files.length === 0}
-            onClick={() => store.discardAllChanges()}
-          >
-            Discard all
-          </button>
+          {tickedWithChanges > 0 ? (
+            <button
+              className="mini"
+              title={`Throw away the changes in the ${tickedWithChanges} ticked file${tickedWithChanges === 1 ? '' : 's'} — this cannot be undone`}
+              disabled={state.busy !== null}
+              onClick={() => store.discardSelectedChanges()}
+            >
+              Discard selected
+            </button>
+          ) : (
+            <button
+              className="mini"
+              title="Throw away every uncommitted change — this cannot be undone"
+              disabled={state.busy !== null || files.length === 0}
+              onClick={() => store.discardAllChanges()}
+            >
+              Discard all
+            </button>
+          )}
           <button
             className="mini"
             title="Park these changes for later (Ctrl+Shift+S)"

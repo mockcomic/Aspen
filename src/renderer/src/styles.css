@@ -1296,6 +1296,17 @@ button {
   color: var(--text-muted);
   font-size: 16px;
   cursor: pointer;
+  /* The glyph is a picture, not a line of text, so it is centered in its box
+     rather than hung off the baseline — and the box is a target you can hit
+     (the bare character alone was an ~11×16 sliver) with the control radius
+     the hover field already implies. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
 }
 
 .mini {
@@ -2183,6 +2194,14 @@ body.desk-resizing .main-pane {
   opacity: 1;
 }
 
+/* Keyboard equivalent of the hover reveal, matching the commit rows: the
+   discard × is a real tab stop, and a focused control you cannot see is a
+   control nobody finds. */
+.file-row:focus-within .discard,
+.discard:focus-visible {
+  opacity: 1;
+}
+
 /* Discard is a decision, so the × says so in GitHub's red and nothing else. */
 .discard:hover {
   color: var(--danger);
@@ -2618,7 +2637,21 @@ select {
      inside the menu's own overflow. `backwards` still prevents the first-frame
      flash but releases the transform once the entry animation finishes. */
   animation: layer-in var(--motion-fast) var(--ease-arrive) backwards;
-  transform-origin: top left;
+  /* Where the menu was summoned from, in the panel's own coordinates: the
+     component places the panel at the cursor, clamps it into the viewport, and
+     hands back the offset the clamp cost. Expanding from the fixed top-left
+     corner instead made every menu that had to move appear to grow from
+     somewhere the click wasn't. The 0px fallback is the old top-left
+     corner, and it only ever applies to the frame before the layout effect has
+     measured the panel. */
+  transform-origin: var(--menu-origin-x, 0px) var(--menu-origin-y, 0px);
+}
+
+/* The panel takes focus so the first arrow press has somewhere to come from,
+   but it is a container: the ring belongs on the item under it, not on the
+   whole menu. */
+.context-menu:focus {
+  outline: none;
 }
 
 .dialog-overlay {
@@ -2695,6 +2728,10 @@ select {
 
 .empty-state h2 {
   color: var(--text);
+  /* Centered heading: balance the two lines instead of orphaning one word,
+     and never let a long path or branch token blow the pane's width out. */
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .diff-title {
@@ -3197,6 +3234,10 @@ body.desk-resizing.desk-resizing-row {
   background: var(--bg-panel);
   color: var(--text-muted);
   font-size: 11.5px;
+  /* The bar is all machine truth — changed-file counts, the stash count, the
+     refresh clock — and it re-renders as you work. Tabular digits keep the
+     clock and the counts from twitching each time they tick over. */
+  font-variant-numeric: tabular-nums;
 }
 
 /* The machine-thinking signal: the accent blue, with the ring riding the item's own
@@ -3227,6 +3268,57 @@ body.desk-resizing.desk-resizing-row {
 
 .status-item.right {
   margin-left: auto;
+}
+
+/* ------------------------------------------------- working-tree scrim */
+/* The blocking overlay for a branch switch (see BusyOverlay in App.tsx).
+   Under the dialog layer (z 100) so anything the switch itself raises —
+   a conflict prompt, an error confirmation — lands on top of it; toasts
+   (z 300+) float above everything. `cursor: progress` plus the scrim eat
+   every pointer event, which is the whole point: the desk is interactive
+   again only once the re-read has landed. */
+
+.busy-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: var(--scrim);
+  display: grid;
+  place-items: center;
+  cursor: progress;
+  animation: busy-fade-in 140ms ease-out;
+}
+
+.busy-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.busy-card .spinner {
+  width: 14px;
+  height: 14px;
+  border-width: 2.5px;
+}
+
+@keyframes busy-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .busy-overlay {
+    animation: none;
+  }
 }
 
 /* ---------------------------------------------------------------- dialogs */
@@ -3266,6 +3358,13 @@ body.desk-resizing.desk-resizing-row {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
+  /* Titles here are branch and file names, which can be long and
+     unbreakable: the heading takes the room left of the close button and
+     wraps its own words before the button is pushed out of the panel. */
+  flex: 1 1 auto;
+  min-width: 0;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .dialog-body {
@@ -4709,7 +4808,10 @@ img.account-avatar {
   background: var(--bg-header);
   border: 1px solid var(--btn-border);
   border-radius: 6px;
-  box-shadow: 0 1px 0 rgba(31, 35, 40, 0.04);
+  /* The same 1px rest lift every other control reads from the theme, not the
+     light palette's value baked in — a dark theme's lift is nothing at all, and
+     a hardcoded one gave this chip a shadow no sibling carries. */
+  box-shadow: var(--btn-shadow);
   padding: 3px 8px;
   cursor: pointer;
   transition: background var(--motion-instant) ease-out,
@@ -4981,7 +5083,15 @@ img.account-avatar {
   font-size: 14px;
   line-height: 1;
   cursor: pointer;
-  padding: 0 2px;
+  /* Same handling as every other glyph-only verb: the × is centered in a box
+     that is comfortable to hit, not left on the text baseline at 2px of
+     padding. The toast is tall enough that this costs the layout nothing. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
 }
 
 .toast-close:hover {

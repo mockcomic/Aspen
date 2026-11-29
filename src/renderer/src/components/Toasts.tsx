@@ -1,11 +1,15 @@
 import type { JSX } from 'react'
 import { useStore, useStoreState } from '../store'
 
-export function Toasts(): JSX.Element | null {
+export function Toasts(): JSX.Element {
   const state = useStoreState()
   const store = useStore()
-  if (state.toasts.length === 0) return null
 
+  // The live region is mounted for the whole session, never created together
+  // with its first message: a region that appears already populated can be
+  // skipped entirely by assistive tech, which would swallow the one channel
+  // this app uses to answer "did that work?". The empty wrapper costs no
+  // layout — .toasts is a fixed, gap-only flex column.
   return (
     <div className="toasts" aria-live="polite">
       {state.toasts.map(t => (

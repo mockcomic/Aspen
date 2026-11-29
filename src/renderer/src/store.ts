@@ -505,6 +505,13 @@ export class AppStore {
   private refreshing = false
   private pendingRefresh = false
   /**
+   * The in-flight `refresh()` run's promise. A coalesced request awaits this
+   * instead of returning immediately, so a caller that asks for a re-read
+   * learns when its pass — the run's drain, not just the pass already
+   * streaming — has actually landed.
+   */
+  private refreshInFlight: Promise<void> = Promise.resolve()
+  /**
    * Monotonic Run-press counter; the terminal panel dedupes on it, so it
    * must never rewind — the request itself is cleared once taken, and a
    * nonce derived from it would let a second press of the same script look
@@ -1578,11 +1585,25 @@ export class AppStore {
     if (repo === null) return
 
     // Coalesce bursts (a watcher firing per keystroke-save) into one re-read.
+    // A request arriving mid-run awaits the run rather than returning while
+    // stale data is still on screen: the drain is guaranteed to execute a
+    // pass after this request set `pendingRefresh`, so the resolved await
+    // means the re-read happened. `checkoutBranch` relies on that to keep the
+    // desk blocked until the post-switch status is genuinely painted.
     if (this.refreshing) {
       this.pendingRefresh = true
-      return
+      return this.refreshInFlight
     }
     this.refreshing = true
+    this.refreshInFlight = this.refreshPasses(repo, options)
+    return this.refreshInFlight
+  }
+
+  /** One refresh run: re-read, then drain whatever was requested meanwhile. */
+  private async refreshPasses(
+    repo: NonNullable<AppState['selectedRepo']>,
+    options?: { silent?: boolean }
+  ): Promise<void> {
     try {
       do {
         this.pendingRefresh = false
@@ -2032,6 +2053,36 @@ export class AppStore {
         onConfirm: () => {
           this.update({ confirm: null })
           void this.discardPaths(files.map(f => f.path))
+        }
+      }
+    })
+  }
+
+  /**
+   * Discard only the ticked files — the selection-based sibling of
+   * "Discard all", for the moment you've ticked a subset to get rid of.
+   * Unticks the discarded paths in the draft so the commit scope and the
+   * tray's "+N −M" line never carry ghosts of files that no longer differ.
+   */
+  discardSelectedChanges(): void {
+    const repo = this.state.selectedRepo
+    const status = this.state.status
+    if (repo === null || status === null) return
+    const draft = this.draftFor(repo.path)
+    const paths = status.files.filter(f => draft.checked.has(f.path)).map(f => f.path)
+    if (paths.length === 0) return
+    this.update({
+      confirm: {
+        title: 'Discard selected changes',
+        message: `Discard changes in the ${paths.length} selected file${paths.length === 1 ? '' : 's'}? This cannot be undone.`,
+        confirmLabel: 'Discard selected',
+        tone: 'danger',
+        onConfirm: () => {
+          this.update({ confirm: null })
+          const checked = new Set(draft.checked)
+          for (const p of paths) checked.delete(p)
+          this.setDraft(repo.path, { checked })
+          void this.discardPaths(paths)
         }
       }
     })
@@ -3155,10 +3206,18 @@ export class AppStore {
 
   // --------------------------------------------------------------- branches
 
+  /**
+   * Switch branches behind the desk-wide busy gate, keyed `checkout`. The
+   * gate matters twice over: it suppresses watcher-driven repaints while git
+   * rewrites the working tree (an unguarded silent refresh would paint the
+   * half-switched tree — the old branch's changes under the new branch's
+   * label), and it holds the blocking overlay in App.tsx until the status,
+   * branch list and log have all been re-read.
+   */
   async checkoutBranch(name: string, fromRemote?: string): Promise<void> {
     const repo = this.state.selectedRepo
-    if (repo === null) return
-    try {
+    if (repo === null || this.state.busy !== null) return
+    await this.guarded(async () => {
       await call('checkoutBranch', repo.path, name, fromRemote)
       // The rejected-push flag belongs to the branch it fired on — a switch
       // retires it; the fresh status re-arms the verb if the new branch is
@@ -3167,9 +3226,7 @@ export class AppStore {
       await this.refresh()
       await this.refreshBranches()
       void this.loadLog(false)
-    } catch (err) {
-      this.toast('error', err instanceof Error ? err.message : String(err))
-    }
+    }, 'checkout')
   }
 
   /** Row shortcut: confirm first, then merge (the dialog is its own confirm). */
