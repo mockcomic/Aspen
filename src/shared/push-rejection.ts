@@ -64,6 +64,26 @@ export function isNeedsForkRejectionMessage(message: string): boolean {
 }
 
 /**
+ * The sync failure that is not a rejection at all: the repository has no
+ * `origin` remote, so push, pull and fetch cannot run. Git dies before any
+ * HTTP with `fatal: 'origin' does not appear to be a git repository` (exit
+ * 128); the recovery is the app's Publish dialog (or adding a remote URL),
+ * so main replaces that raw line with this constant and the toast grows a
+ * Publish button.
+ */
+export const NO_ORIGIN_MESSAGE =
+  'This repository has no origin remote yet — Publish it first.'
+
+/**
+ * True when a sync error message is the app's own no-origin explanation
+ * (main replaces git's `origin does not appear to be a git repository`
+ * fatal with this constant for push, pull and fetch alike).
+ */
+export function isNoOriginMessage(message: string): boolean {
+  return message.includes(NO_ORIGIN_MESSAGE)
+}
+
+/**
  * True when push stderr is GitHub's write-permission refusal — the shape of
  * "you cloned someone else's repository and cannot push to it":
  * `remote: Permission to owner/repo.git denied to user.`, the HTTP 403 git

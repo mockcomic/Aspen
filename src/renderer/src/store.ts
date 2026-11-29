@@ -44,7 +44,8 @@ import { DONATE_URL } from '../../shared/links'
 import { RELEASES_URL, type UpdateState } from '../../shared/updates'
 import {
   isNeedsForkRejectionMessage,
-  isNeedsPullRejectionMessage
+  isNeedsPullRejectionMessage,
+  isNoOriginMessage
 } from '../../shared/push-rejection'
 import type { AttentionNoticeId, AttentionRequest } from './attention'
 import {
@@ -3008,7 +3009,15 @@ export class AppStore {
       })
       const message = err instanceof Error ? err.message : String(err)
       let conflictedNow = false
-      if (op === 'push' && isNeedsPullRejectionMessage(message)) {
+      if (isNoOriginMessage(message)) {
+        // No origin remote — the verb could not run. The one-click recovery
+        // is Publish (or add a remote URL), so name it outright instead of
+        // surfacing git's raw `origin does not appear to be a git
+        // repository`. Applies to push, pull and fetch alike.
+        this.toast('error', message, [
+          { label: 'Publish repository…', onClick: () => void this.openPublishDialog() }
+        ])
+      } else if (op === 'push' && isNeedsPullRejectionMessage(message)) {
         // The push was rejected only because the remote moved ahead — the
         // sync verbs convert into Pull & Push (see progressive.ts) AND the
         // centered prompt names the recovery outright, replacing the old

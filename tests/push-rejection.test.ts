@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  NO_ORIGIN_MESSAGE,
   PUSH_NEEDS_FORK_MESSAGE,
   PUSH_NEEDS_PULL_MESSAGE,
   isNeedsForkRejectionMessage,
   isNeedsPullRejectionMessage,
+  isNoOriginMessage,
   isPushPermissionDenied,
   isRemoteMovedAhead
 } from '../src/shared/push-rejection'
@@ -120,5 +122,17 @@ describe('isNeedsForkRejectionMessage', () => {
   it('is a separate family from the pull answer', () => {
     expect(isNeedsForkRejectionMessage(PUSH_NEEDS_PULL_MESSAGE)).toBe(false)
     expect(isNeedsPullRejectionMessage(PUSH_NEEDS_FORK_MESSAGE)).toBe(false)
+  })
+})
+
+describe('isNoOriginMessage', () => {
+  it('matches the message main throws, so the toast offers Publish', () => {
+    expect(isNoOriginMessage(NO_ORIGIN_MESSAGE)).toBe(true)
+  })
+
+  it('is a separate family from the pull and fork answers', () => {
+    expect(isNoOriginMessage(PUSH_NEEDS_PULL_MESSAGE)).toBe(false)
+    expect(isNeedsPullRejectionMessage(NO_ORIGIN_MESSAGE)).toBe(false)
+    expect(isNeedsForkRejectionMessage(NO_ORIGIN_MESSAGE)).toBe(false)
   })
 })

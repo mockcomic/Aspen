@@ -10,6 +10,7 @@ import {
   type GitExecResult
 } from './exec'
 import {
+  NO_ORIGIN_MESSAGE,
   PUSH_NEEDS_FORK_MESSAGE,
   PUSH_NEEDS_PULL_MESSAGE,
   isPushPermissionDenied,
@@ -50,8 +51,20 @@ export async function execGitWithTokenRetry(
   }
 }
 
-export async function fetch(repoPath: string): Promise<string> {
+/**
+ * Resolve the origin URL a sync verb needs, or refuse up front with the
+ * one-click Publish recovery. Without this the verb runs git blindly and
+ * git dies with the opaque `fatal: 'origin' does not appear to be a git
+ * repository` (exit 128) — see NO_ORIGIN_MESSAGE in shared/push-rejection.
+ */
+async function requireOrigin(repoPath: string): Promise<string> {
   const remoteUrl = await getRemoteUrl(repoPath)
+  if (remoteUrl === null) throw new Error(NO_ORIGIN_MESSAGE)
+  return remoteUrl
+}
+
+export async function fetch(repoPath: string): Promise<string> {
+  const remoteUrl = await requireOrigin(repoPath)
   const r = await execGitWithTokenRetry(
     ['fetch', '--prune', 'origin'],
     { cwd: repoPath, timeoutMs: 120_000 },
@@ -71,7 +84,7 @@ export async function push(repoPath: string): Promise<string> {
     ? ['push']
     : ['push', '--set-upstream', 'origin', status.branch]
 
-  const remoteUrl = await getRemoteUrl(repoPath)
+  const remoteUrl = await requireOrigin(repoPath)
   let r: GitExecResult
   try {
     r = await execGitWithTokenRetry(
@@ -119,7 +132,7 @@ export async function pull(repoPath: string): Promise<string> {
   const args =
     upstream || status.detached ? ['pull'] : ['pull', 'origin', status.branch]
 
-  const remoteUrl = await getRemoteUrl(repoPath)
+  const remoteUrl = await requireOrigin(repoPath)
   const r = await execGitWithTokenRetry(
     args,
     { cwd: repoPath, timeoutMs: 300_000 },

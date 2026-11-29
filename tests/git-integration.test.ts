@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { execGit } from '../src/main/git/exec'
 import { getStatus } from '../src/main/git/status'
 import { getLog } from '../src/main/git/log'
-import { cloneRepository, push } from '../src/main/git/sync'
+import { cloneRepository, fetch, pull, push } from '../src/main/git/sync'
 import {
   checkoutBranch,
   createBranch,
@@ -1271,6 +1271,34 @@ describe('git integration', () => {
       expect(log.some(c => c.summary === 'mgmt remote commit')).toBe(true)
       await git(['update-ref', '-d', 'refs/remotes/origin/mgmt-remote'])
     })
+  })
+
+  describe('sync verbs with no origin', () => {
+    /** A throwaway repo with one commit and no remote at all. */
+    async function loneRepo(): Promise<string> {
+      const dir = mkdtempSync(join(tmpdir(), 'aspen-noorigin-'))
+      const g = (args: ReadonlyArray<string>) =>
+        execGit(args, { cwd: dir, timeoutMs: 30_000 })
+      await g(['init', '--initial-branch=main', '--quiet', '.'])
+      await g(['config', 'user.name', 'Test Author'])
+      await g(['config', 'user.email', 'test@example.com'])
+      writeFileSync(join(dir, 'only.txt'), 'only\n')
+      await g(['add', '-A'])
+      await g(['commit', '--quiet', '-m', 'lone commit'])
+      return dir
+    }
+
+    // The regression: on an origin-less repo the verbs used to run git
+    // blindly and surface `fatal: 'origin' does not appear to be a git
+    // repository`. They must refuse up front with the Publish recovery.
+    const verbs = { push, pull, fetch }
+    for (const [name, run] of Object.entries(verbs)) {
+      it(`${name} refuses a repository with no origin, not a git fatal`, async () => {
+        const lone = await loneRepo()
+        await expect(run(lone)).rejects.toThrow(/no origin remote/i)
+        rmSync(lone, { recursive: true, force: true })
+      })
+    }
   })
 
 })
