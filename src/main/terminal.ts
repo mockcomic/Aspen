@@ -143,10 +143,23 @@ const MAX_WRITE_BYTES = 256 * 1024
 
 interface LiveSession {
   readonly proc: PtyProcess
+  /** The repository root the shell was spawned in. */
+  readonly repoPath: string
+  /** The label of the shell that owns this session (preserved across re-attach). */
+  readonly shellLabel: string
+  /**
+   * The stable renderer tab slot this session restores into. A panel that
+   * leaves a repository (or hides) keeps its sessions alive in main and
+   * re-attaches to them by (repoPath, slot) when it comes back, instead of
+   * killing a still-running shell. Two slots never share a session.
+   */
+  readonly slot: number
 }
 
 export class TerminalManager {
   private readonly sessions = new Map<string, LiveSession>()
+  /** Live session id by its (repoPath, slot) restore key; the attach seam. */
+  private readonly bySlot = new Map<string, string>()
   private readonly host: PtyHost
   private readonly chooseShell: () => Promise<ChosenShell>
 
@@ -161,6 +174,11 @@ export class TerminalManager {
   ) {
     this.host = host
     this.chooseShell = chooseShell ?? (() => selectShell(nodeShellDeps()))
+  }
+
+  /** A session's restore key: one per (repo, renderer tab slot). */
+  private static slotKey(repoPath: string, slot: number): string {
+    return `${repoPath}\u0000${slot}`
   }
 
   /** Spawns a session in an already-validated repository folder. */
@@ -178,15 +196,64 @@ export class TerminalManager {
       cols: clampSize(cols),
       rows: clampSize(rows)
     })
-    this.sessions.set(id, { proc })
+    this.sessions.set(id, { proc, repoPath, shellLabel: shell.label, slot: -1 })
     proc.onData(data => {
       if (this.sessions.has(id)) this.send(TERMINAL_OUTPUT_CHANNEL, id, data)
     })
     proc.onExit(exitCode => {
-      const known = this.sessions.delete(id)
-      if (known) this.send(TERMINAL_EXIT_CHANNEL, id, exitCode)
+      if (this.sessions.delete(id)) this.send(TERMINAL_EXIT_CHANNEL, id, exitCode)
     })
-    return { id, shellLabel: shell.label }
+    return { id, shellLabel: shell.label, fresh: true }
+  }
+
+  /**
+   * Restore or create the session for one (repo, renderer tab slot). A panel
+   * that returns to a repository — or a script run that lands on an existing
+   * tab — reattaches to the still-live PTY rather than spawning a duplicate;
+   * a slot that never existed (a brand-new tab) spawns fresh. Returns the id
+   * of the live (existing or newly spawned) session.
+   */
+  async attach(repoPath: string, cols: number, rows: number, slot: number): Promise<TerminalSessionInfo> {
+    const existing = this.bySlot.get(TerminalManager.slotKey(repoPath, slot))
+    if (existing !== undefined) {
+      const live = this.sessions.get(existing)
+      if (live !== undefined) return { id: existing, shellLabel: live.shellLabel, fresh: false }
+    }
+    const shell = await this.chooseShell()
+    const env: Record<string, string> = {}
+    for (const [key, value] of Object.entries(process.env)) {
+      if (value !== undefined) env[key] = value
+    }
+    const id = randomUUID()
+    const proc = this.host.spawn({
+      file: shell.file,
+      cwd: repoPath,
+      env: { ...env, ...TERMINAL_ENV },
+      cols: clampSize(cols),
+      rows: clampSize(rows)
+    })
+    const key = TerminalManager.slotKey(repoPath, slot)
+    this.sessions.set(id, { proc, repoPath, shellLabel: shell.label, slot })
+    this.bySlot.set(key, id)
+    proc.onData(data => {
+      if (this.sessions.has(id)) this.send(TERMINAL_OUTPUT_CHANNEL, id, data)
+    })
+    proc.onExit(exitCode => {
+      if (this.sessions.delete(id)) {
+        if (this.bySlot.get(key) === id) this.bySlot.delete(key)
+        this.send(TERMINAL_EXIT_CHANNEL, id, exitCode)
+      }
+    })
+    return { id, shellLabel: shell.label, fresh: true }
+  }
+
+  /** The session ids still alive that belong to `repoPath` (for a badge). */
+  liveForRepo(repoPath: string): ReadonlyArray<string> {
+    const ids: string[] = []
+    for (const [id, session] of this.sessions) {
+      if (session.repoPath === repoPath) ids.push(id)
+    }
+    return ids
   }
 
   write(id: string, data: string): void {
@@ -204,6 +271,10 @@ export class TerminalManager {
     const session = this.sessions.get(id)
     if (session === undefined) return
     this.sessions.delete(id)
+    // Evict its (repo, slot) restore key *before* the async exit lands, so a
+    // Restart that immediately re-attaches to the same slot spawns fresh
+    // instead of rebinding to the shell that is about to die.
+    this.bySlot.delete(TerminalManager.slotKey(session.repoPath, session.slot))
     session.proc.kill()
   }
 
@@ -284,11 +355,31 @@ export async function terminalStart(
   cols: number,
   rows: number
 ): Promise<TerminalSessionInfo> {
+  await validateRepoForTerminal(repoPath)
+  return terminalManager.start(repoPath, cols, rows)
+}
+
+/**
+ * The IPC entry point for a (repo, tab slot) session. Validates the folder
+ * exactly like the other repo verbs, then attaches to the still-live session
+ * for that slot (spawning fresh when the slot has none yet).
+ */
+export async function terminalAttach(
+  repoPath: string,
+  cols: number,
+  rows: number,
+  slot: number
+): Promise<TerminalSessionInfo> {
+  await validateRepoForTerminal(repoPath)
+  return terminalManager.attach(repoPath, cols, rows, slot)
+}
+
+/** Validates that `repoPath` is still a repository folder on disk. */
+async function validateRepoForTerminal(repoPath: string): Promise<void> {
   await verifyRepository(repoPath)
   try {
     if (!(await stat(repoPath)).isDirectory()) throw new Error('not a directory')
   } catch {
     throw new Error(`${repoPath} does not exist on disk any more.`)
   }
-  return terminalManager.start(repoPath, cols, rows)
 }

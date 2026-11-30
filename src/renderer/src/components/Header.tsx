@@ -326,6 +326,9 @@ function OverflowButton(): JSX.Element {
   const [open, setOpen] = useState(false)
   const [addingRemote, setAddingRemote] = useState(false)
   const [url, setUrl] = useState('')
+  /** The current repository's panel is docked while this button is live. */
+  const terminalDocked =
+    state.selectedRepo !== null && state.terminals[state.selectedRepo.id]?.open === true
 
   useEffect(() => {
     if (!open) return
@@ -488,7 +491,7 @@ function OverflowButton(): JSX.Element {
               store.toggleTerminal()
             }}
           >
-            {state.terminalOpen ? 'Hide' : 'Show'} terminal
+            {terminalDocked ? 'Hide' : 'Show'} terminal
             <span className="menu-accel">Ctrl+`</span>
           </button>
           <div className="popover-sep" />
@@ -835,7 +838,21 @@ function RepoButton({
                   }`}
                   onClick={() => pick(r)}
                 >
-                  {r.name}
+                  <span className="repo-line">
+                    {/* A filled terminal dot marks a repo that has a terminal
+                        open right now (docked, or closed with shells still
+                        running) — read straight off the reactive snapshot. */}
+                    {state.terminals[r.id] !== undefined &&
+                      (state.terminals[r.id].open ||
+                        state.terminals[r.id].strip.tabs.length > 0) && (
+                      <span
+                        className="terminal-active-dot"
+                        title="An integrated terminal is open for this repository"
+                        aria-label="Terminal open"
+                      />
+                    )}
+                    {r.name}
+                  </span>
                   <small title={r.path} className="popover-path">
                     {r.path}
                   </small>

@@ -390,6 +390,14 @@ export interface RequestResponseChannels {
    * the panel's tab strip runs as many as it has tabs.
    */
   terminalStart: (repoPath: string, cols: number, rows: number) => TerminalSessionInfo
+  /**
+   * Restore or create the session for one (repo, renderer tab slot): a panel
+   * that returns to a repository — or replays a script-run tab — reattaches
+   * to the still-live PTY for that slot instead of spawning a duplicate (the
+   * sessions live in main until they are killed or the shell exits, so a repo
+   * switch never closes a running terminal). Unknown slots spawn fresh.
+   */
+  terminalAttach: (repoPath: string, cols: number, rows: number, slot: number) => TerminalSessionInfo
   /** Feed keystrokes to a live session; an unknown id is a silent no-op. */
   terminalWrite: (id: string, data: string) => void
   terminalResize: (id: string, cols: number, rows: number) => void

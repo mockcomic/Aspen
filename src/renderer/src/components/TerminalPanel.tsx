@@ -2,7 +2,7 @@ import type { JSX } from 'react'
 import type { ITerminalOptions, Terminal as XtermTerminal } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useStore, type TerminalRunRequest } from '../store'
+import { useStore, useStoreState, type TerminalRunRequest } from '../store'
 import { call, onTerminalExit, onTerminalOutput } from '../api'
 import {
   closeTab,
@@ -16,20 +16,25 @@ import {
 /**
  * The integrated terminal panel: a strip of tabs, each one a docked xterm.js
  * surface bound to its own PTY session in main (src/main/terminal.ts + the
- * channels in src/shared/ipc.ts). Everything here is component-local on
- * purpose — the store only knows whether the panel is open; keystrokes, PTY
- * output and which tab is in front never travel through the git state.
+ * channels in src/shared/ipc.ts). The panel's tab strip lives in the store
+ * per repository, so a repository switch (App.tsx remounts the panel by
+ * keying it on the repo id) does not discard it and — crucially — never ends
+ * the sessions: main keeps the PTYs alive keyed by (repo, tab slot), and a
+ * panel that comes back re-attaches to them via `terminalAttach`. Only an
+ * explicit per-tab × (or a Restart respawn) ends a shell.
  *
- * Lifecycle: the panel opens with exactly one shell; `+` spawns another and
- * × ends that one (its view unmounting is what kills the session, never a
- * leftover shell). Closing the last tab undocks the panel, and a repository
- * switch remounts the whole thing (App.tsx keys the panel by repo), so every
- * session of the old folder dies with it.
+ * Lifecycle: a panel opens onto the stored strip (creating its first shell
+ * when that strip is empty); `+` spawns another and × ends that one (the ×
+ * handler kills the session, not the view unmounting). Closing the last tab
+ * undocks the panel; hiding the panel (Close / Ctrl+`) leaves every shell
+ * running so they survive until their own ×.
  *
  * The strip rules themselves live in src/renderer/src/terminal-tabs.ts — pure
  * data, unit-tested there, so this file is only wiring.
  */
 interface TerminalPanelProps {
+  /** Stable repository id; the store keys panels by it. */
+  readonly repoId: string
   readonly repoPath: string
   readonly repoName: string
   /**
@@ -133,27 +138,34 @@ interface TerminalViewApi {
 }
 
 export function TerminalPanel({
+  repoId,
   repoPath,
   repoName,
   run,
   onRunConsumed
 }: TerminalPanelProps): JSX.Element {
   const store = useStore()
+  const state = useStoreState()
   /** Current run request as the initialiser sees it (same render, hook
    *  order); a request consumed at mount must not also open a second tab
    *  through the effect below. */
   const runRef = useRef(run)
   const seenNonce = useRef<number | null>(null)
-  /** One tab from the first render: a pending script run *is* that first
-   *  tab (the way every terminal opens with its first session); otherwise
-   *  a plain shell. */
+  /** The stored strip this repository left behind on its last visit, or an
+   *  empty one. Opening onto a strip that was closed (but whose shells are
+   *  still running in main) re-attaches to those sessions instead of
+   *  spawning duplicates. A truly empty strip gets its first shell — a
+   *  pending script run *is* that first tab (the way every terminal opens
+   *  with its first session); otherwise a plain shell. */
   const [strip, setStrip] = useState<TabStrip>(() => {
+    const base = state.terminals[repoId]?.strip ?? emptyStrip
     const first = runRef.current
     if (first !== null) {
       seenNonce.current = first.nonce
-      return openTab(emptyStrip, { command: first.command, label: first.label }).strip
+      return openTab(base, { command: first.command, label: first.label }).strip
     }
-    return openTab(emptyStrip).strip
+    if (base.tabs.length === 0) return openTab(base).strip
+    return base
   })
   const [infos, setInfos] = useState<Readonly<Record<number, TabInfo>>>({})
   /** The views' handles, keyed by tab id; a ref so the buttons never go
@@ -177,19 +189,29 @@ export function TerminalPanel({
     onRunConsumed()
   }, [run, onRunConsumed])
 
+  // Every strip change is committed to the store (this repo's panel entry),
+  // so a repository switch persists the exact tab list and a remount picks
+  // it up. Closing the last tab writes an empty strip, which undocks the
+  // panel (App.tsx) while the sessions themselves keep running.
+  useEffect(() => {
+    store.updateTerminalStrip(strip)
+  }, [strip, store])
+
+  /** Ends the session for one tab and removes it. Killing here — not on
+   *  unmount — is what makes repos-with-live-shells survive being switched
+   *  away from. */
+  const closeTabWithSession = (tabId: number): void => {
+    const sid = infos[tabId]?.sessionId
+    if (sid !== null && sid !== undefined) void call('terminalKill', sid)
+    setStrip(current => closeTab(current, tabId).strip)
+  }
+
   const active = strip.activeId === null ? null : strip.tabs.find(tab => tab.id === strip.activeId) ?? null
   const activeInfo = active === null ? null : (infos[active.id] ?? initialInfo)
   /** Looked up at click time, not render time — the view registers its
    *  handle some time after this markup exists. */
   const apiOfActive = (): TerminalViewApi | null =>
     strip.activeId === null ? null : apis.get(strip.activeId) ?? null
-
-  // The last tab closed: undock the panel. App.tsx only mounts this component
-  // while the panel is open, so toggling here can only mean closing, and the
-  // unmount is the teardown that would have killed the sessions anyway.
-  useEffect(() => {
-    if (strip.tabs.length === 0) store.toggleTerminal()
-  }, [strip, store])
 
   // A command tab shows its command on the strip from the first pixel,
   // before the view has reported anything; a plain tab keeps the reported
@@ -232,7 +254,7 @@ export function TerminalPanel({
                   type="button"
                   aria-label={`Close ${tabTitle(tab)} session`}
                   title="Close this terminal"
-                  onClick={() => setStrip(current => closeTab(current, tab.id).strip)}
+                  onClick={() => closeTabWithSession(tab.id)}
                 >
                   ×
                 </button>
@@ -434,7 +456,18 @@ function TerminalView({
       terminal.open(host)
       apiRef.current({
         clear: () => terminal.clear(),
-        restart: () => setSpawnNonce(n => n + 1)
+        // Restart ends this tab's running session, then bumps the spawn key
+        // so the effect respawns a fresh shell in the same slot. The kill
+        // happens here (not via unmount) and main evicts the slot's binding
+        // synchronously, so the immediate re-attach must spawn new.
+        restart: () => {
+          const sid = sessionId
+          if (sid !== null) {
+            void call('terminalKill', sid)
+            sessionId = null
+          }
+          setSpawnNonce(n => n + 1)
+        }
       })
       try {
         fit.fit()
@@ -445,7 +478,18 @@ function TerminalView({
       const dims = fit.proposeDimensions() ?? { cols: 80, rows: 24 }
 
       try {
-        const info = await call('terminalStart', repoPath, dims.cols, dims.rows)
+        // Re-attach to the session this tab owns (keyed by repo + tab slot
+        // in main), which is still alive if a previous visit of this repo
+        // left it running — switching repositories no longer ends shells.
+        // `fresh` tells us a brand-new PTY was spawned, which is the only
+        // case a Scripts-desk command gets re-typed below.
+        const info = await call(
+          'terminalAttach',
+          repoPath,
+          dims.cols,
+          dims.rows,
+          tabId
+        )
         if (disposed) {
           void call('terminalKill', info.id)
           return
@@ -475,8 +519,10 @@ function TerminalView({
         // A Scripts-desk tab "types" its one line exactly the way the
         // keyboard would: the same bytes, on the same channel, once output
         // and exit are wired. The PTY line-buffers it until the shell reads
-        // — Restart (the spawnNonce bump below) re-types it with the respawn.
-        if (command !== undefined) {
+        // — Restart (the spawnNonce bump below) re-types it with the
+        // respawn. Only a genuinely fresh shell gets the line: a re-attached
+        // one that is mid-command must not be interrupted by us.
+        if (command !== undefined && info.fresh) {
           void call('terminalWrite', sessionId, `${command}\r`)
         }
       } catch (err) {
@@ -532,10 +578,14 @@ function TerminalView({
       if (termRef.current === term) termRef.current = null
       apiRef.current(null)
       term?.dispose()
-      if (sessionId !== null) void call('terminalKill', sessionId)
+      // No kill here: the panel leaving the screen (repo switched, panel
+      // closed, last tab closed) must not end a session mid-command. The
+      // session stays alive in main, keyed by (repo, tab slot), and any
+      // future visit re-attaches to it. Only the × button and Restart end
+      // one.
       sessionId = null
     }
-  }, [repoPath, command, label, spawnNonce])
+  }, [repoPath, command, label, tabId, spawnNonce])
 
   // Clicking a tab should put the caret in it, the way every terminal does.
   useEffect(() => {

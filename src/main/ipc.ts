@@ -27,7 +27,7 @@ import type {
 import { friendlyGitError, execGit } from './git/exec'
 import { safeJoin } from './git/repo-path'
 import { getDetectedApps, launchDetached, openRepoInApp } from './external-apps'
-import { terminalManager, terminalStart } from './terminal'
+import { terminalManager, terminalStart, terminalAttach } from './terminal'
 import { getPackageScripts } from './package-scripts'
 import { getStatus } from './git/status'
 import { getCommitFileDiff, getCommitFileNames, getPathsDiffText, getPathDiff } from './git/diff'
@@ -1036,6 +1036,9 @@ const handlers: Handlers = {
 
   async terminalStart(repoPath: string, cols: number, rows: number) {
     return terminalStart(repoPath, cols, rows)
+  },
+  async terminalAttach(repoPath: string, cols: number, rows: number, slot: number) {
+    return terminalAttach(repoPath, cols, rows, slot)
   },
   async terminalWrite(id: string, data: string) {
     terminalManager.write(id, data)

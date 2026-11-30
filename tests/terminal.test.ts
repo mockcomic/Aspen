@@ -311,6 +311,72 @@ describe('TerminalManager', () => {
   })
 })
 
+describe('TerminalManager — attach / re-attach (per-repo slots)', () => {
+  let ctx: ReturnType<typeof managerWith>
+
+  beforeEach(() => {
+    ctx = managerWith()
+  })
+
+  it('attach spawns fresh on an empty slot and binds it to (repo, slot)', async () => {
+    const info = await ctx.manager.attach('/repo', 80, 24, 3)
+    expect(info.fresh).toBe(true)
+    expect(info.shellLabel).toBe('bash')
+    expect(ctx.host.recorded).toHaveLength(1)
+    // The slot key means the same (repo, slot) resolves to a live session.
+    const again = await ctx.manager.attach('/repo', 80, 24, 3)
+    expect(again.fresh).toBe(false)
+    expect(again.id).toBe(info.id)
+    expect(ctx.host.recorded).toHaveLength(1) // re-attach spawns nothing
+  })
+
+  it('a second repository with the same slot number gets its own session', async () => {
+    const a = await ctx.manager.attach('/repo-a', 80, 24, 1)
+    const b = await ctx.manager.attach('/repo-b', 80, 24, 1)
+    expect(a.fresh).toBe(true)
+    expect(b.fresh).toBe(true)
+    expect(a.id).not.toBe(b.id)
+    expect(ctx.spawned).toHaveLength(2)
+  })
+
+  it('kill evicts the slot binding, so re-attach to that slot spawns fresh', async () => {
+    const first = await ctx.manager.attach('/repo', 80, 24, 2)
+    ctx.manager.kill(first.id)
+    const second = await ctx.manager.attach('/repo', 80, 24, 2)
+    expect(second.fresh).toBe(true)
+    expect(second.id).not.toBe(first.id)
+    expect(ctx.spawned).toHaveLength(2)
+  })
+
+  it('a session exiting on its own also frees the slot for a fresh re-attach', async () => {
+    const first = await ctx.manager.attach('/repo', 80, 24, 2)
+    ctx.spawned[0].fireExit(0)
+    const second = await ctx.manager.attach('/repo', 80, 24, 2)
+    expect(second.fresh).toBe(true)
+    expect(second.id).not.toBe(first.id)
+    expect(ctx.spawned).toHaveLength(2)
+  })
+
+  it('re-attached sessions still route output, exit, writes and resizes', async () => {
+    const info = await ctx.manager.attach('/repo', 80, 24, 0)
+    const reattached = await ctx.manager.attach('/repo', 80, 24, 0)
+    expect(reattached.id).toBe(info.id)
+    const pty = ctx.spawned[0]
+    pty.fireData('hi')
+    expect(ctx.pushes).toEqual([{ channel: 'terminal-output', id: info.id, payload: 'hi' }])
+    ctx.manager.write(info.id, 'ls\r')
+    expect(pty.writes).toEqual(['ls\r'])
+    ctx.manager.resize(info.id, 100, 30)
+    expect(pty.resizes).toEqual([[100, 30]])
+    pty.fireExit(2)
+    expect(ctx.pushes[ctx.pushes.length - 1]).toEqual({
+      channel: 'terminal-exit',
+      id: info.id,
+      payload: 2
+    })
+  })
+})
+
 // ------------------------------------------------------- validation guard
 
 describe('terminalStart', () => {

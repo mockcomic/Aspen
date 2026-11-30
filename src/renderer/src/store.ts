@@ -47,6 +47,7 @@ import {
   isNeedsPullRejectionMessage,
   isNoOriginMessage
 } from '../../shared/push-rejection'
+import { emptyStrip, type TabStrip, type TerminalTab } from './terminal-tabs'
 import type { AttentionNoticeId, AttentionRequest } from './attention'
 import {
   authRevokedAttention,
@@ -119,6 +120,21 @@ export interface TerminalRunRequest {
   /** Tab-strip label, e.g. `npm run dev`. */
   readonly label: string
   readonly nonce: number
+}
+
+/**
+ * One repository's docked-terminal panel, durable across repository switches
+ * and app restarts. `strip` is the tab list (pure data, src/terminal-tabs.ts);
+ * a panel that returns to a repository re-attaches to the shells that are
+ * still running in main (keyed by repo and tab slot) instead of spawning
+ * duplicates. A repo "has a terminal open" when `open` is true or `strip`
+ * still holds tabs (the panel closed but its shells kept running).
+ */
+export interface RepoTerminalState {
+  /** The panel is docked for this repository right now. */
+  readonly open: boolean
+  /** The tab strip: which tabs live here and which is in front. */
+  readonly strip: TabStrip
 }
 
 /**
@@ -255,12 +271,13 @@ export interface AppState {
    */
   readonly externalApps: ReadonlyArray<ExternalApp>
   /**
-   * Whether the integrated terminal panel is docked under the desk. Kept
-   * in localStorage like the layout widths — it records a preference, not
-   * git state. The session itself lives in main (src/main/terminal.ts);
-   * the panel component owns its xterm instance and IPC.
+   * Each repository's docked-terminal panel state, keyed by repo id. The panel
+   * stays open across a repository switch: the PTY sessions live in main
+   * (src/main/terminal.ts) and a panel that comes back re-attaches to them by
+   * (repo, tab slot), so a running shell is never killed just because the user
+   * opened another repository. Only an explicit per-tab close ends a session.
    */
-  readonly terminalOpen: boolean
+  readonly terminals: Readonly<Record<string, RepoTerminalState>>
   /**
    * The selected repository's package.json scripts (Scripts desk). Null
    * while unloaded or after a read failure — the tab simply stays hidden.
@@ -397,7 +414,7 @@ const initialState: AppState = {
   identity: null,
   remoteUrl: null,
   externalApps: [],
-  terminalOpen: false,
+  terminals: {},
   packageScripts: null,
   terminalRun: null,
   busy: null,
@@ -471,28 +488,63 @@ function readStoredDraft(repoPath: string): RepoDraft | null {
 }
 
 /**
+ * The docked-terminal panels (open flag, tab strip, and the tab→session id
+ * map) survive restarts exactly like the layout widths do. The pre-reattach
+ * builds kept a single global open boolean under `aspen.terminalOpen`; if that
+ * key is still around we honour it as the open preference for the *current*
+ * repository the first time its state is read, then forget it.
+ */
+const TERMINAL_KEY = 'aspen.terminals'
+
+/** Deserialized per-repo terminal state from localStorage; {}-safe. */
+function readTerminals(): Readonly<Record<string, RepoTerminalState>> {
+  try {
+    const raw = localStorage.getItem(TERMINAL_KEY)
+    if (raw === null) return {}
+    const parsed = JSON.parse(raw) as Record<string, Partial<RepoTerminalState>>
+    const out: Record<string, RepoTerminalState> = {}
+    for (const [id, entry] of Object.entries(parsed)) {
+      if (typeof id !== 'string' || entry === null || typeof entry !== 'object') continue
+      out[id] = {
+        open: entry.open === true,
+        strip: sanitizeStrip(entry.strip)
+      }
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function writeTerminals(value: Readonly<Record<string, RepoTerminalState>>): void {
+  try {
+    localStorage.setItem(TERMINAL_KEY, JSON.stringify(value))
+  } catch {
+    /* storage unavailable: the panels just start closed next time */
+  }
+}
+
+/** Clamp a persisted strip to just its tabs so a corruped entry can't lock
+ *  the panel. A missing strip is an empty one. */
+function sanitizeStrip(candidate: unknown): TabStrip {
+  const strip = candidate as TabStrip | undefined
+  if (strip === undefined) return emptyStrip
+  const tabs =
+    Array.isArray(strip.tabs) && strip.tabs.length >= 0
+      ? strip.tabs.filter(t => t !== null && typeof t === 'object' && Number.isFinite(t.id))
+      : []
+  const activeId = typeof strip.activeId === 'number' ? strip.activeId : null
+  const nextId = Number.isFinite(strip.nextId) && (strip.nextId as number) > 0
+    ? (strip.nextId as number)
+    : tabs.length + 1
+  return { tabs: tabs as ReadonlyArray<TerminalTab>, activeId, nextId }
+}
+
+/**
  * Central observable store + action set — a compact take on the
  * AppStore/Dispatcher split observed in the shipped app; per-repository
  * commit drafts mirror its repository state cache and also survive restarts.
  */
-const TERMINAL_OPEN_KEY = 'aspen.terminalOpen'
-
-function readTerminalOpen(): boolean {
-  try {
-    return localStorage.getItem(TERMINAL_OPEN_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-function writeTerminalOpen(value: boolean): void {
-  try {
-    localStorage.setItem(TERMINAL_OPEN_KEY, value ? '1' : '0')
-  } catch {
-    /* storage unavailable: the panel just starts closed next time */
-  }
-}
-
 export class AppStore {
   private state: AppState = initialState
   private listeners = new Set<() => void>()
@@ -636,7 +688,7 @@ export class AppStore {
         accounts,
         initError: null,
         hints: readHintFlags(),
-        terminalOpen: readTerminalOpen()
+        terminals: readTerminals()
       })
       this.applyTheme(settings.theme)
       // Best-effort pass over the stored accounts: refreshed names/avatars,
@@ -1763,7 +1815,9 @@ export class AppStore {
     // Unquotable names carry no ▶ (ScriptRow), so this is belt-and-braces:
     // never type a command line we cannot vouch for.
     if (command === null) return
-    if (!this.state.terminalOpen) this.toggleTerminal()
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    if (!this.terminalOf(repo.id).open) this.toggleTerminal()
     this.runNonce += 1
     this.update({ terminalRun: { command, label: command, nonce: this.runNonce } })
   }
@@ -2426,18 +2480,58 @@ export class AppStore {
   }
 
   /**
+   * The current repository's panel state, or an empty default when it has
+   * none yet — the panel and the picker badges read through this, never the
+   * map directly.
+   */
+  private terminalOf(repoId: string): RepoTerminalState {
+    const existing = this.state.terminals[repoId]
+    if (existing !== undefined) return existing
+    return { open: false, strip: emptyStrip }
+  }
+
+  /** Replace the current repository's panel entry in state and persist. */
+  private writeTerminal(repo: Repository, entry: RepoTerminalState): void {
+    const terminals = { ...this.state.terminals, [repo.id]: entry }
+    writeTerminals(terminals)
+    this.update({ terminals })
+  }
+
+  /**
    * Dock or undock the integrated terminal panel (⋯ menu, View menu,
-   * Ctrl+`). The session itself is the panel component's business: it
-   * spawns on mount and kills on unmount, so closing here is what tears
-   * the PTY down. Closing also asks for a silent refresh — a shell that
-   * just ran `npm test` or edited files must not leave a stale desk.
+   * Ctrl+`), per repository. Closing only collapses the dock — the PTY
+   * sessions keep running and re-attach when the panel reopens, so a shell
+   * mid-`npm test` is never interrupted just by hiding it. (The per-tab × is
+   * the explicit kill.) A silent refresh still runs on close, because shells
+   * may have edited the working tree.
    */
   toggleTerminal(): void {
-    if (this.state.selectedRepo === null) return
-    const next = !this.state.terminalOpen
-    writeTerminalOpen(next)
-    this.update({ terminalOpen: next })
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    const current = this.terminalOf(repo.id)
+    const next = !current.open
+    // Opening onto an empty strip gives it its first shell (the panel would
+    // otherwise mount with zero tabs). Previously this honour migrated the
+    // legacy global open pref; the readable per-repo panels supersede it.
+    const strip = !next && current.strip.tabs.length === 0 ? emptyStrip : current.strip
+    this.writeTerminal(repo, { ...current, open: next, strip })
     if (!next) void this.refresh({ silent: true })
+  }
+
+  /**
+   * The renderer panel committed a new tab strip for the current repository
+   * (open/close/switch of tabs and the new-tab press). Closing the last tab
+   * is folded in here: an empty strip undocks the panel but keeps its shells'.
+   */
+  updateTerminalStrip(strip: TabStrip): void {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    const current = this.terminalOf(repo.id)
+    this.writeTerminal(repo, {
+      ...current,
+      strip,
+      open: strip.tabs.length > 0 ? current.open : false
+    })
   }
 
   async openFile(path: string): Promise<void> {

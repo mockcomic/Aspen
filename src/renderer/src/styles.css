@@ -1610,6 +1610,28 @@ html[data-wco] .titlebar {
   text-overflow: ellipsis;
 }
 
+/* Repository picker rows: the name (with an optional terminal-active dot) on
+   the first line, the path muted below. `.popover-item` is a flex column, so
+   the name line is its own inline row to keep the dot beside the text. */
+.repo-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Marks a repository that currently has an integrated terminal open — docked,
+   or undocked but with a shell still running. A plain accent dot, let it sit
+   in front of the name without stealing the active-row accent colour. */
+.terminal-active-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+  box-shadow: 0 0 0 1px var(--bg);
+}
+
 /* Branch rows: name on the left, the divergence chips pushed to the right
    edge. `.popover-item` is a flex column, so the chips share a line with the
    name inside this wrapper; the first chip takes the auto margin, which pulls

@@ -334,7 +334,7 @@ export function App(): JSX.Element {
           </>
         )}
       </div>
-      {state.terminalOpen && (
+      {state.terminals[state.selectedRepo.id]?.open === true && (
         <>
           {/* The handle precedes the panel and drags its height — the
               side="next" sign logic reads identically on the vertical axis:
@@ -348,10 +348,14 @@ export function App(): JSX.Element {
             width={terminalHeight}
             onCommit={commitTerminalHeight}
           />
-          {/* Keyed by repo: switching repositories unmounts the panel, and
-              the unmount is what kills the old shell. */}
+          {/* Keyed by repo: switching repositories unmounts the panel, but the
+              sessions stay alive in main keyed by (repo, tab slot), so the
+              shells of the old folder keep running and this panel re-attaches
+              to them when the user comes back. Only an explicit per-tab ×
+              ends a session. */}
           <TerminalPanel
             key={state.selectedRepo.id}
+            repoId={state.selectedRepo.id}
             repoPath={state.selectedRepo.path}
             repoName={state.selectedRepo.name}
             run={state.terminalRun}

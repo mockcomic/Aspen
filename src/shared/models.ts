@@ -355,6 +355,13 @@ export interface TerminalSessionInfo {
   readonly id: string
   /** Shell display name for the panel title (e.g. 'PowerShell 7', 'zsh'). */
   readonly shellLabel: string
+  /**
+   * True when this is a brand-new PTY. `terminalAttach` returns `false` when
+   * it re-bound a panel to a shell that was still running (a repo switch came
+   * back), so a Scripts-desk command must not be typed a second time onto a
+   * shell that is already executing it. `terminalStart` is always fresh.
+   */
+  readonly fresh: boolean
 }
 
 /** Public (renderer-visible) settings. Tokens (AI + accounts) never leave main. */
