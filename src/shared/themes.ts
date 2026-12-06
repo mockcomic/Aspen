@@ -1,26 +1,8 @@
-/**
- * The theme registry — the single source of truth for named palettes.
- *
- * Each id maps to one `html[data-theme='<id>']` block in
- * renderer/src/styles.css, which must define the complete token roster
- * (tests/themes.test.ts guards that contract). The base — 'light' or
- * 'dark' — is mirrored onto `html[data-theme-base]` so every palette
- * inherits the Primer block of its base for anything not overridden.
- *
- * `frame` carries the window-chrome half of each palette (the two
- * surfaces Electron paints natively: the content background and the
- * win32 caption strip). Those three values must stay equal to the
- * palette's --bg / --bg-header / --text in styles.css; the lockstep is
- * what keeps the OS-drawn chrome from ever reading as an off-theme box
- * (see the same note on framePalette's successor here and in DESIGN.md).
- */
 
 export type ThemeBase = 'light' | 'dark'
 
-/** A theme id with the automatic mode folded in. */
 export type ThemeId = 'system' | ResolvedThemeId
 
-/** A theme id that has been resolved to an actual palette. */
 export type ResolvedThemeId =
   | 'light'
   | 'dark'
@@ -38,22 +20,15 @@ export type ResolvedThemeId =
   | 'catppuccin-mocha'
 
 export interface ThemeFrame {
-  /** The work ground (== the palette's --bg). */
   readonly ground: string
-  /** The panel chrome / caption strip (== the palette's --bg-header). */
   readonly frame: string
-  /** The caption button glyphs (== the palette's --text). */
   readonly symbols: string
 }
 
 export interface ThemeDescriptor {
   readonly id: ThemeId
-  /** The label shown in the Preferences dropdown. */
   readonly label: string
-  /** The palette family this theme inherits from. 'system' resolves
-   *  this through the OS at runtime and never uses the stored value. */
   readonly base: ThemeBase | 'auto'
-  /** Native window-chrome colors. Resolved by id at paint time. */
   readonly frame: ThemeFrame
 }
 
@@ -64,7 +39,6 @@ interface Palette {
 }
 
 const PALETTES: Record<ResolvedThemeId, Palette> = {
-  // Primer, unchanged — the app's normative palettes.
   light: {
     label: 'Light',
     base: 'light',
@@ -137,7 +111,6 @@ const PALETTES: Record<ResolvedThemeId, Palette> = {
   }
 }
 
-/** The dropdown order: automatic, then the light family, then dark. */
 export const THEME_ENTRIES: ReadonlyArray<{
   readonly id: ThemeId
   readonly label: string
@@ -160,8 +133,6 @@ function orderFor(base: ThemeBase): Array<{
 
 const ALL_IDS: readonly string[] = ['system', ...Object.keys(PALETTES)]
 
-/** Guard for ids arriving from disk or the renderer — settings files are
- *  user-editable and the IPC layer is untyped JSON at its edges. */
 export function isThemeId(value: unknown): value is ThemeId {
   return typeof value === 'string' && ALL_IDS.includes(value)
 }
@@ -170,21 +141,15 @@ export function themeLabel(id: ThemeId): string {
   return id === 'system' ? 'System default' : PALETTES[id].label
 }
 
-/** The light/dark family a setting resolves to. Callers pass the OS
- *  preference (matchMedia in the renderer, nativeTheme in main) — it is
- *  only consulted for 'system'. */
 export function themeBase(id: ThemeId, prefersDark: boolean): ThemeBase {
   if (id !== 'system') return PALETTES[id].base
   return prefersDark ? 'dark' : 'light'
 }
 
-/** Resolve a setting to the concrete palette id whose CSS block applies. */
 export function resolveThemeId(id: ThemeId, prefersDark: boolean): ResolvedThemeId {
   return id === 'system' ? (prefersDark ? 'dark' : 'light') : id
 }
 
-/** The window-chrome colors for a theme (resolved through the OS for
- *  'system'). Matches the same palette's --bg / --bg-header / --text. */
 export function themeFrame(id: ThemeId, prefersDark: boolean): ThemeFrame {
   return PALETTES[resolveThemeId(id, prefersDark)].frame
 }

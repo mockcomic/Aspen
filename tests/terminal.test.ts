@@ -5,13 +5,6 @@ import { join } from 'path'
 import type { PtyHost, PtyProcess, ShellDeps } from '../src/main/terminal'
 import { selectShell, TerminalManager } from '../src/main/terminal'
 
-/**
- * The terminal module keeps the interesting decisions — which shell wins,
- * and what the session map does with every event — pure over a ShellDeps
- * probe set (same spirit as external-apps.test.ts) and a PtyHost seam.
- * The node-pty host and the Electron-bound surface at the bottom of the
- * module are exercised by hand; nothing here spawns a real process.
- */
 
 vi.mock('../src/main/windows', () => ({ getMainWindow: () => null }))
 vi.mock('../src/main/git/sync', () => ({
@@ -23,18 +16,19 @@ function shellDeps(options: {
   commands?: Readonly<Record<string, string>>
   existingPaths?: ReadonlyArray<string>
   env?: NodeJS.ProcessEnv
+  preferredShell?: string | null
 }): ShellDeps {
   const commands = options.commands ?? {}
   const existing = new Set(options.existingPaths ?? [])
   return {
     platform: options.platform,
     env: options.env ?? {},
+    preferredShell: options.preferredShell ?? null,
     resolveCommand: async command => commands[command] ?? null,
     exists: async path => existing.has(path)
   }
 }
 
-// ---------------------------------------------------------- fake PTY host
 
 interface FakePty extends PtyProcess {
   fireData: (data: string) => void
@@ -58,13 +52,10 @@ function fakePty(): FakePty {
       exitCb = cb
     },
     write: data => {
-      // The PTY echoes nothing; tests assert on `writes` directly.
     },
     resize: (cols, rows) => {
-      // recorded below
     },
     kill: () => {
-      // recorded below
     },
     fireData: data => dataCb?.(data),
     fireExit: code => exitCb?.(code)
@@ -122,7 +113,40 @@ function managerWith(): {
   return { manager, host, spawned, pushes }
 }
 
-// ------------------------------------------------------------ shell rules
+
+describe('selectShell — preferred shell (GD terminal-shell preference)', () => {
+  it('uses the preferred shell when it exists', async () => {
+    const shell = await selectShell(
+      shellDeps({
+        platform: 'win32',
+        commands: { pwsh: 'C:\\pwsh\\pwsh.exe' },
+        existingPaths: ['C:\\Git\\bin\\bash.exe'],
+        preferredShell: 'C:\\Git\\bin\\bash.exe'
+      })
+    )
+    expect(shell).toEqual({ file: 'C:\\Git\\bin\\bash.exe', label: 'bash.exe' })
+  })
+
+  it('falls back to the automatic choice when missing or empty', async () => {
+    const missing = await selectShell(
+      shellDeps({
+        platform: 'win32',
+        commands: { pwsh: 'C:\\pwsh\\pwsh.exe' },
+        preferredShell: 'C:\\nowhere\\shell.exe'
+      })
+    )
+    expect(missing.file).toBe('C:\\pwsh\\pwsh.exe')
+
+    const empty = await selectShell(
+      shellDeps({
+        platform: 'win32',
+        commands: { pwsh: 'C:\\pwsh\\pwsh.exe' },
+        preferredShell: ''
+      })
+    )
+    expect(empty.file).toBe('C:\\pwsh\\pwsh.exe')
+  })
+})
 
 describe('selectShell — win32', () => {
   it('prefers pwsh over powershell over the System32 copy over ComSpec', async () => {
@@ -226,7 +250,6 @@ describe('selectShell — linux', () => {
   })
 })
 
-// --------------------------------------------------------- session manager
 
 describe('TerminalManager', () => {
   let ctx: ReturnType<typeof managerWith>
@@ -246,7 +269,6 @@ describe('TerminalManager', () => {
     expect(options.rows).toBe(40)
     expect(options.env.TERM).toBe('xterm-256color')
     expect(options.env.GITDESK_TERMINAL).toBe('1')
-    // The inherited environment arrives intact (PATH is always set here).
     expect(options.env.PATH).toBe(process.env.PATH)
   })
 
@@ -266,7 +288,6 @@ describe('TerminalManager', () => {
       { channel: 'terminal-output', id: info.id, payload: 'hello' },
       { channel: 'terminal-exit', id: info.id, payload: 3 }
     ])
-    // The session is gone: later data (a trailing write race) is dropped.
     pty.fireData('late')
     expect(ctx.pushes).toHaveLength(2)
   })
@@ -323,11 +344,10 @@ describe('TerminalManager — attach / re-attach (per-repo slots)', () => {
     expect(info.fresh).toBe(true)
     expect(info.shellLabel).toBe('bash')
     expect(ctx.host.recorded).toHaveLength(1)
-    // The slot key means the same (repo, slot) resolves to a live session.
     const again = await ctx.manager.attach('/repo', 80, 24, 3)
     expect(again.fresh).toBe(false)
     expect(again.id).toBe(info.id)
-    expect(ctx.host.recorded).toHaveLength(1) // re-attach spawns nothing
+    expect(ctx.host.recorded).toHaveLength(1)
   })
 
   it('a second repository with the same slot number gets its own session', async () => {
@@ -377,7 +397,6 @@ describe('TerminalManager — attach / re-attach (per-repo slots)', () => {
   })
 })
 
-// ------------------------------------------------------- validation guard
 
 describe('terminalStart', () => {
   beforeEach(async () => {

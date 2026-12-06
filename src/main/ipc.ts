@@ -1,4 +1,5 @@
-import { app, clipboard, dialog, ipcMain, shell } from 'electron'
+import { app, clipboard, dialog, ipcMain, Notification, shell } from 'electron'
+import { logFile } from './diagnostics'
 import { existsSync, statSync } from 'fs'
 import { readFile, writeFile } from 'fs/promises'
 import { join, resolve } from 'path'
@@ -16,7 +17,9 @@ import type {
   RemoteRepoQuery,
   RemoteRepository,
   RepoSummaryEntry,
-  Repository
+  Repository,
+  ResetMode,
+  UncommittedChangesStrategy
 } from '../shared/models'
 import type {
   MenuAction,
@@ -26,11 +29,23 @@ import type {
 } from '../shared/ipc'
 import { friendlyGitError, execGit } from './git/exec'
 import { safeJoin } from './git/repo-path'
-import { getDetectedApps, launchDetached, openRepoInApp } from './external-apps'
+import {
+  getDetectedApps,
+  launchDetached,
+  openRepoInApp,
+  resetDetectedAppsCache
+} from './external-apps'
 import { terminalManager, terminalStart, terminalAttach } from './terminal'
 import { getPackageScripts } from './package-scripts'
 import { getStatus } from './git/status'
-import { getCommitFileDiff, getCommitFileNames, getPathsDiffText, getPathDiff } from './git/diff'
+import {
+  applySelectionPatch,
+  getCommitFileDiff,
+  getCommitFileNames,
+  getDiffChecks,
+  getPathsDiffText,
+  getPathDiff
+} from './git/diff'
 import { getPreview } from './git/preview'
 import {
   checkoutBranch,
@@ -41,6 +56,21 @@ import {
   mergeBranch,
   renameBranch
 } from './git/branches'
+import { createTag, deleteTag, listTags } from './git/tags'
+import {
+  checkoutCommit,
+  cherryPickCommits,
+  createWorktree,
+  defaultBranchName,
+  deleteWorktree,
+  forcePush,
+  listWorktrees,
+  moveWorktree,
+  rebaseBranch,
+  resetToCommit,
+  squashMergeBranch,
+  updateFromDefaultBranch
+} from './git/operations'
 import {
   amendCommit,
   cherryPickCommit,
@@ -82,6 +112,7 @@ import {
 import { getLog } from './git/log'
 import {
   addRemote,
+  setRemoteUrl,
   cloneRepository,
   fetch,
   getConfigInfo,
@@ -90,10 +121,27 @@ import {
   precheckPublish,
   publishRepository as publishToRemote,
   push,
+  pushBranch,
   setConfigInfo,
   suggestedCloneDirectory,
   verifyRepository
 } from './git/sync'
+import {
+  reorderCommits,
+  squashCommits
+} from './git/history-ops'
+import { compareBranches } from './git/compare'
+import {
+  checkoutPullRequest,
+  getCheckRuns,
+  getIssueDetail,
+  listIssues,
+  listMentionables,
+  listPullRequests,
+  listRulesets,
+  listSecretAlerts,
+  postIssueComment
+} from './github-api'
 import { createLocalRepository } from './git/init'
 import {
   precheckFork,
@@ -104,13 +152,29 @@ import {
 import {
   addRepository,
   getAiConfig,
+  getDiffHideWhitespace,
   getPublicSettings,
   getScanSettings,
   listRepositories,
   rememberScanDismissals,
+  relocateRepository,
   removeRepositoriesByIds,
-  saveSettings
+  saveSettings,
+  setRepositoryAlias
 } from './settings'
+import { getLargeFiles } from './git/size'
+import {
+  credentialApproveInput,
+  parseGitHost
+} from '../shared/git-auth'
+import { parseReflog } from '../shared/reflog'
+import { checkLfs, initLfs } from './git/lfs'
+import { installCliShim, uninstallCliShim } from './cli-shim-install'
+import {
+  getSubmoduleStatus,
+  updateSubmodules
+} from './git/submodule'
+import { openInCopilotApp } from './copilot-app'
 import {
   onScannedRemoval,
   resyncScanFolder,
@@ -132,7 +196,7 @@ import { beginSignIn, cancelSignIn, pollSignIn } from './providers/oauth'
 import { githubClient, normalizeGitHubApiBase } from './providers/github'
 import { gitlabClient, normalizeGitLabApiBase } from './providers/gitlab'
 import { ProviderHttpError } from './providers/http'
-import type { AccountProvider, RemoteRepoSort } from '../shared/models'
+import type { AccountProvider, PullRequestInfo, RemoteRepoSort } from '../shared/models'
 import { generateCommitMessage, testConnection } from './ai/commit-agent'
 import {
   askMergeAgent,
@@ -156,7 +220,6 @@ type Handlers = {
 
 const generationControllers = new Map<string, AbortController>()
 
-/** AI config with a usable key, or the same error the commit flow throws. */
 async function requireAiConfig(): Promise<{
   baseUrl: string
   model: string
@@ -169,15 +232,13 @@ async function requireAiConfig(): Promise<{
       'No API key configured. Open Preferences → AI agent and add one.'
     )
   }
+  if (cfg.model.trim().length === 0) {
+    throw new Error('No model configured. Open Preferences → AI agent.')
+  }
   const { apiKey } = cfg
   return { ...cfg, apiKey }
 }
 
-/**
- * One AI message request (commit or stash summary) under the per-repo abort
- * controller, so the existing cancelGenerateCommitMessage channel covers
- * every generation the desk starts.
- */
 async function runMessageGeneration(
   repoPath: string,
   diff: string,
@@ -211,11 +272,8 @@ async function runMessageGeneration(
   }
 }
 
-/** In-flight AI merge requests, keyed by `repoPath\npath`. */
 const mergeControllers = new Map<string, AbortController>()
 
-// A watch-folder pass that drops a repository must abort its in-flight
-// generation just like the manual removeRepositories verb below does.
 onScannedRemoval(removed => {
   for (const repo of removed) {
     generationControllers.get(repo.path)?.abort()
@@ -230,7 +288,6 @@ async function openUrl(url: string): Promise<void> {
   await shell.openExternal(url)
 }
 
-/** The signed-in account behind an IPC account id, or an actionable error. */
 async function requireAccount(accountId: string): Promise<AccountInfo> {
   const account = await getAccount(accountId)
   if (account === null) {
@@ -239,12 +296,6 @@ async function requireAccount(accountId: string): Promise<AccountInfo> {
   return account
 }
 
-/**
- * Run a hosted-API call with the account's current token; an OAuth token
- * rejected with 401 refreshes once and reruns — the same rule the
- * repository listing follows, so a long-open publish dialog never dies on
- * token expiry.
- */
 async function withAccountToken<T>(
   account: AccountInfo,
   run: (token: string) => Promise<T>
@@ -270,7 +321,6 @@ async function withAccountToken<T>(
   }
 }
 
-/** The checks every create/publish runs before touching the network. */
 function validateCreateRepoRequest(request: CreateRepoRequest): void {
   if (request.name.trim().length === 0) {
     throw new Error('Enter a repository name.')
@@ -290,13 +340,6 @@ async function resolveWebRepo(repoPath: string) {
   return repo
 }
 
-/**
- * For an unmerged path, the stage contents the working file cannot show: any
- * of ours/theirs that is not present verbatim in what is on disk (a side
- * deleted on one hand leaves the other side in the file without markers, so
- * most ordinary conflicts need nothing extra here). Each added block is
- * fenced with its own random tag, mirroring the commit agent's trust posture.
- */
 async function readMissingStages(
   repoPath: string,
   path: string,
@@ -318,13 +361,8 @@ async function readMissingStages(
         })
       ).stdout
     } catch {
-      // Stage vanished under a concurrent change; the description still
-      // tells the agent what kind of conflict this is.
       continue
     }
-    // Compare against the working text with CRLF folded to LF: repo blobs
-    // are LF-normalized while a Windows working tree may be CRLF, so a raw
-    // substring test would re-send every side as an extra block.
     if (workingContent.replace(/\r\n/g, '\n').includes(text)) continue
     if (text.includes('\u0000')) {
       throw new Error(
@@ -365,7 +403,6 @@ const handlers: Handlers = {
     const added: Repository[] = []
     const skipped: Repository[] = []
     const failed: { path: string; error: string }[] = []
-    // One bad folder must not abort the batch; each item resolves on its own.
     for (const path of paths) {
       const existing = (await listRepositories()).find(
         r => r.path === join(path)
@@ -387,9 +424,6 @@ const handlers: Handlers = {
     return scanRepositories()
   },
   async getRepoSummaries(paths) {
-    // Bounded fan-out: the manager may list dozens of repos and each summary
-    // runs real git. A folder that fails reports unreadable cells, never
-    // invented zeroes.
     const entries: RepoSummaryEntry[] = []
     let next = 0
     const worker = async (): Promise<void> => {
@@ -445,7 +479,6 @@ const handlers: Handlers = {
         try {
           await shell.trashItem(repo.path)
         } catch (err) {
-          // A locked or already-gone folder must not abort the rest.
           trashFailed.push({
             path: repo.path,
             error: err instanceof Error ? err.message : String(err)
@@ -453,10 +486,6 @@ const handlers: Handlers = {
         }
       }
     }
-    // A repo removed from the list that still sits in the watch folder must
-    // be remembered as dismissed, or the next scan pass would undo the
-    // removal. Folders that left the disk (Recycle Bin) need nothing — a
-    // restored folder legitimately reads as "repo added" again.
     const { folder } = await getScanSettings()
     if (folder.length > 0) {
       const folderKey = pathKey(folder)
@@ -485,14 +514,11 @@ const handlers: Handlers = {
   async saveSettings(patch) {
     const settings = await saveSettings(patch)
     if (patch.scanFolder !== undefined) {
-      // Apply the new watch folder immediately: (re)arm the folder watcher
-      // and reconcile once so the renderer's list is right by the time the
-      // save resolves.
       await resyncScanFolder()
     }
-    // A theme patch must re-skin the OS-drawn chrome (nativeTheme source,
-    // background, and win32 frame) immediately, not just on next launch; a
-    // no-op repaint is cheap when the patch touched something else.
+    if (patch.customEditorPath !== undefined) {
+      resetDetectedAppsCache()
+    }
     applyTheme(settings.theme)
     return settings
   },
@@ -504,16 +530,22 @@ const handlers: Handlers = {
     if (result.canceled || result.filePaths.length === 0) return null
     return result.filePaths[0]
   },
+  async selectFile() {
+    const parent = getMainWindow() ?? undefined
+    const result = await dialog.showOpenDialog(parent!, {
+      title: 'Choose an executable',
+      properties: ['openFile']
+    })
+    if (result.canceled || result.filePaths.length === 0) return null
+    return result.filePaths[0]
+  },
   async testAiConnection(config?: { baseUrl: string; model: string; apiKey?: string }) {
-    // When the settings dialog passes its pending edits, test those instead
-    // of the persisted config — testing must not require saving first.
     const cfg =
       config !== undefined
         ? {
             ...(await getAiConfig()),
             baseUrl: config.baseUrl,
             model: config.model,
-            // An empty box means "keep the stored key", matching save semantics.
             apiKey: config.apiKey?.length ? config.apiKey : (await getAiConfig()).apiKey
           }
         : await getAiConfig()
@@ -523,10 +555,7 @@ const handlers: Handlers = {
     return suggestedCloneDirectory(url)
   },
 
-  // --------------------------------------------------------------- self-update
   async checkForUpdates() {
-    // Manual verdict for Help → "Check for updates…" (and the About
-    // dialog's button). Background phases ride UPDATE_STATE_CHANNEL.
     return checkForUpdates(true)
   },
   async downloadUpdate() {
@@ -539,7 +568,6 @@ const handlers: Handlers = {
     return app.getVersion()
   },
 
-  // ---------------------------------------------------------- hosted accounts
   async listAccounts() {
     return listAccounts()
   },
@@ -553,7 +581,6 @@ const handlers: Handlers = {
         ? normalizeGitHubApiBase(apiBase)
         : normalizeGitLabApiBase(apiBase)
     const client = provider === 'github' ? githubClient : gitlabClient
-    // Validate before persisting: a wrong token must not half-sign-in.
     const identity = await client.validate(base, trimmed, 'pat')
     return addAccount({
       provider,
@@ -602,8 +629,6 @@ const handlers: Handlers = {
     try {
       return await client.listRepos(account.apiBase, account, token, account.authKind, request)
     } catch (err) {
-      // An expired GitLab oauth token refreshes once, on the failure itself,
-      // before the error reaches the list view.
       if (
         err instanceof ProviderHttpError &&
         err.status === 401 &&
@@ -644,9 +669,6 @@ const handlers: Handlers = {
   ): Promise<RemoteRepository> {
     const account = await requireAccount(accountId)
     validateCreateRepoRequest(request)
-    // Run the local checks BEFORE creating the hosted repository: an origin,
-    // an unborn HEAD, or a detached branch must fail with no orphan sitting
-    // on the provider (git/sync.ts reruns these after the API call anyway).
     await precheckPublish(repoPath)
     const client = account.provider === 'github' ? githubClient : gitlabClient
     const created = await withAccountToken(account, token =>
@@ -656,9 +678,6 @@ const handlers: Handlers = {
         owner: request.owner.trim()
       })
     )
-    // Pin the first push to the publishing account itself (git/sync.ts);
-    // an unreadable sidecar pushes unauthenticated and lets the standard
-    // helper/retry path speak for itself.
     const credential = await accountGitCredential(account)
     await publishToRemote(repoPath, created.cloneUrl, credential)
     return created
@@ -695,8 +714,6 @@ const handlers: Handlers = {
       )
     }
     const client = account.provider === 'github' ? githubClient : gitlabClient
-    // The provider call (and its one 401-refresh retry) is what gates the
-    // local rewire below — no fork, no remote changes.
     const fork = await withAccountToken(account, token =>
       client.forkRepo(
         account.apiBase,
@@ -707,8 +724,6 @@ const handlers: Handlers = {
       )
     )
     await retargetToFork(repoPath, fork)
-    // Same push discipline as publish (git/fork.ts): token pinned first,
-    // helper/retry fallback second, remotes kept on any failure.
     const credential = await accountGitCredential(account)
     await pushCurrentBranchToFork(repoPath, fork.cloneUrl, credential)
     return fork
@@ -779,9 +794,6 @@ const handlers: Handlers = {
       }
       const status = await getStatus(repoPath)
       trackedPaths = status.files.filter(f => !f.untracked).map(f => f.path)
-      // Check tracked state BEFORE writing the rule: if the promise in the
-      // error ("…then ignore it again") is honored, the retry must not
-      // no-op on the already-present rule while the file stays tracked.
       if (
         request.mode === 'file' &&
         trackedPaths.some(f => f === path)
@@ -799,10 +811,15 @@ const handlers: Handlers = {
   },
 
   async getPathDiff(repoPath: string, path: string, oldPath?: string) {
-    return getPathDiff(repoPath, path, oldPath)
+    const hide = await getDiffHideWhitespace()
+    return getPathDiff(repoPath, path, oldPath, hide)
   },
   async getCommitFileDiff(repoPath: string, sha: string, path: string) {
-    return getCommitFileDiff(repoPath, sha, path)
+    const hide = await getDiffHideWhitespace()
+    return getCommitFileDiff(repoPath, sha, path, hide)
+  },
+  async getDiffChecks(repoPath: string, path?: string) {
+    return getDiffChecks(repoPath, path)
   },
   async getPreview(repoPath: string, path: string, sha?: string) {
     return getPreview(repoPath, path, sha)
@@ -904,13 +921,10 @@ const handlers: Handlers = {
   async getBranches(repoPath: string) {
     return getBranches(repoPath)
   },
-  async checkoutBranch(repoPath: string, name: string, fromRemote?: string) {
-    await checkoutBranch(repoPath, name, fromRemote)
+  async checkoutBranch(repoPath: string, name: string, fromRemote?: string, force?: boolean) {
+    await checkoutBranch(repoPath, name, fromRemote, force === true)
   },
   async mergeBranch(repoPath: string, name: string, fromRemote?: string) {
-    // All preconditions (detached HEAD, paused workflow, dirty tree,
-    // self-merge) are enforced inside the git module, so this handler is a
-    // plain pass-through like its checkout/delete siblings.
     return mergeBranch(repoPath, name, fromRemote)
   },
   async createBranch(repoPath: string, name: string, startPoint?: string) {
@@ -924,6 +938,114 @@ const handlers: Handlers = {
   },
   async deleteRemoteBranch(repoPath: string, remote: string, name: string) {
     await deleteRemoteBranch(repoPath, remote, name)
+  },
+
+  async getTags(repoPath: string) {
+    return listTags(repoPath)
+  },
+  async createTag(repoPath: string, name: string, sha: string) {
+    await createTag(repoPath, name, sha)
+  },
+  async deleteTag(repoPath: string, name: string) {
+    await deleteTag(repoPath, name)
+  },
+
+  async forcePush(repoPath: string) {
+    return forcePush(repoPath)
+  },
+  async updateFromDefaultBranch(repoPath: string) {
+    return updateFromDefaultBranch(repoPath)
+  },
+  async squashMergeBranch(repoPath: string, name: string, fromRemote?: string) {
+    return squashMergeBranch(repoPath, name, fromRemote)
+  },
+  async rebaseBranch(repoPath: string, name: string, fromRemote?: string) {
+    return rebaseBranch(repoPath, name, fromRemote)
+  },
+
+  async checkoutCommit(
+    repoPath: string,
+    sha: string,
+    strategy: UncommittedChangesStrategy
+  ) {
+    return checkoutCommit(repoPath, sha, strategy)
+  },
+  async resetToCommit(repoPath: string, sha: string, mode: ResetMode) {
+    await resetToCommit(repoPath, sha, mode)
+  },
+  async cherryPickCommits(repoPath: string, shas: ReadonlyArray<string>) {
+    return cherryPickCommits(repoPath, shas)
+  },
+
+  async reorderCommits(
+    repoPath: string,
+    toMoveShas: ReadonlyArray<string>,
+    beforeCommitSha: string | null
+  ) {
+    return reorderCommits(repoPath, toMoveShas, beforeCommitSha)
+  },
+  async squashCommits(
+    repoPath: string,
+    toSquashShas: ReadonlyArray<string>,
+    squashOntoSha: string,
+    commitMessage: string
+  ) {
+    return squashCommits(repoPath, toSquashShas, squashOntoSha, commitMessage)
+  },
+  async compareBranches(repoPath: string, base: string) {
+    return compareBranches(repoPath, base)
+  },
+  async listPullRequests(repoPath: string) {
+    return listPullRequests(repoPath)
+  },
+  async checkoutPullRequest(repoPath: string, pr: PullRequestInfo) {
+    return checkoutPullRequest(repoPath, pr)
+  },
+  async getCheckRuns(repoPath: string, ref: string) {
+    return getCheckRuns(repoPath, ref)
+  },
+  async listIssues(repoPath: string) {
+    return listIssues(repoPath)
+  },
+  async getIssueDetail(repoPath: string, number: number) {
+    return getIssueDetail(repoPath, number)
+  },
+  async postIssueComment(repoPath: string, number: number, body: string) {
+    return postIssueComment(repoPath, number, body)
+  },
+  async listMentionables(repoPath: string) {
+    return listMentionables(repoPath)
+  },
+  async listSecretAlerts(repoPath: string) {
+    return listSecretAlerts(repoPath)
+  },
+  async getDefaultBranch(repoPath: string) {
+    return defaultBranchName(repoPath)
+  },
+  async pushBranch(repoPath: string, branch: string) {
+    return pushBranch(repoPath, branch)
+  },
+  async listRulesets(repoPath: string) {
+    return listRulesets(repoPath)
+  },
+
+  async listWorktrees(repoPath: string) {
+    return listWorktrees(repoPath)
+  },
+  async createWorktree(
+    repoPath: string,
+    path: string,
+    branch?: string,
+    newBranch?: string,
+    startPoint?: string
+  ) {
+    return createWorktree(repoPath, path, branch, newBranch, startPoint)
+  },
+  async deleteWorktree(repoPath: string, path: string, force?: boolean) {
+    await deleteWorktree(repoPath, path, force)
+  },
+  async moveWorktree(repoPath: string, path: string, newPath: string) {
+    await moveWorktree(repoPath, path, newPath)
   },
 
   async getLog(repoPath: string, query) {
@@ -944,6 +1066,9 @@ const handlers: Handlers = {
   },
   async addRemote(repoPath: string, url: string) {
     await addRemote(repoPath, url)
+  },
+  async setRemoteUrl(repoPath: string, url: string) {
+    await setRemoteUrl(repoPath, url)
   },
   async getConfigInfo(repoPath: string) {
     return getConfigInfo(repoPath)
@@ -970,6 +1095,9 @@ const handlers: Handlers = {
       case 'compare':
         await openUrl(compareUrl(repo, target.base, target.branch))
         return
+      case 'issue':
+        await openUrl(`${repo.webUrl}/issues/new`)
+        return
     }
   },
 
@@ -979,15 +1107,10 @@ const handlers: Handlers = {
       throw new Error(`${path} does not exist on disk any more.`)
     }
     if (process.platform === 'win32') {
-      // shell.showItemInFolder is fire-and-forget — when the shell refuses it
-      // the menu item looks dead, because nothing can report the failure.
-      // Launching explorer ourselves gives a real error path (launchDetached
-      // explains why the exit code can't be the failure signal).
       try {
         await launchDetached('explorer.exe', [`/select,${target}`])
         return
       } catch {
-        // Best effort: fall back to Electron's own reveal.
         shell.showItemInFolder(target)
         return
       }
@@ -1001,12 +1124,6 @@ const handlers: Handlers = {
     }
     const failure = await shell.openPath(target)
     if (failure.length === 0) return
-    // A reported failure usually means the type has no usable open command —
-    // an extension with no association at all (`.md`), or one pointing at a
-    // ProgID that no longer exists (`assoc .gitignore=txtfile` with no
-    // HKEY_CLASSES_ROOT\txtfile). ShellExecute hides that behind a generic
-    // string, so ask the shell for its own "How do you want to open this?"
-    // picker instead of ending on a dead menu item.
     try {
       await launchDetached('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', target])
     } catch {
@@ -1030,6 +1147,192 @@ const handlers: Handlers = {
     await openRepoInApp(repoPath, appId)
   },
 
+  async showNotification(title: string, body: string) {
+    try {
+      new Notification({ title, body }).show()
+    } catch {
+      // Desktop notifications are best-effort.
+    }
+  },
+  async showLogs() {
+    await shell.openPath(logFile())
+  },
+
+  async setRepositoryAlias(id: string, alias: string) {
+    return setRepositoryAlias(id, alias)
+  },
+  async relocateRepository(id: string, newPath: string) {
+    return relocateRepository(id, newPath)
+  },
+  async getLargeFiles(repoPath: string) {
+    return getLargeFiles(repoPath)
+  },
+  async setGlobalGitConfig(key: string, value: string | null) {
+    // Allow-listed keys only — the channel must not write arbitrary git config.
+    const allowed = new Set(['credential.helper', 'core.sshCommand'])
+    if (!allowed.has(key)) {
+      throw new Error(`Unsupported git config key: ${key}`)
+    }
+    if (value === null) {
+      try {
+        await execGit(['config', '--global', '--unset', key], {
+          cwd: app.getPath('home'),
+          timeoutMs: 10_000
+        })
+      } catch {
+        // Already unset — fine.
+      }
+      return
+    }
+    await execGit(['config', '--global', key, value], {
+      cwd: app.getPath('home'),
+      timeoutMs: 10_000
+    })
+  },
+
+  async checkGitAvailable() {
+    try {
+      const r = await execGit(['--version'], {
+        cwd: app.getPath('home'),
+        timeoutMs: 10_000
+      })
+      const match = r.stdout.match(/git version ([^\s]+)/)
+      return { available: true, version: match?.[1] ?? null }
+    } catch {
+      return { available: false, version: null }
+    }
+  },
+  async approveGitCredential(
+    repoPath: string,
+    username: string,
+    password: string
+  ) {
+    const remoteUrl = await getRemoteUrl(repoPath)
+    const host = remoteUrl !== null ? parseGitHost(remoteUrl) : null
+    if (host === null) {
+      throw new Error(
+        'Could not determine the host from the origin remote — add an origin first.'
+      )
+    }
+    await execGit(['credential', 'approve'], {
+      cwd: repoPath,
+      timeoutMs: 20_000,
+      input: credentialApproveInput(host, username, password)
+    })
+  },
+  async getReflog(repoPath: string, maxCount?: number) {
+    const n = Math.min(200, Math.max(1, maxCount ?? 50))
+    const r = await execGit(['reflog', '--date=iso', 'HEAD', '-n', String(n)], {
+      cwd: repoPath,
+      timeoutMs: 30_000,
+      successExitCodes: new Set([0, 1])
+    })
+    return parseReflog(r.stdout + r.stderr)
+  },
+
+  async checkLfs(repoPath: string) {
+    return checkLfs(repoPath)
+  },
+  async initLfs(repoPath: string) {
+    return initLfs(repoPath)
+  },
+  async trustGitCertificate(repoPath: string) {
+    // GD's untrusted-cert dialog: accept the cert for this repository only.
+    await execGit(['config', '--local', 'http.sslVerify', 'false'], {
+      cwd: repoPath,
+      timeoutMs: 10_000
+    })
+  },
+  async installCliShim() {
+    return installCliShim()
+  },
+  async uninstallCliShim() {
+    return uninstallCliShim()
+  },
+
+  async getSubmoduleStatus(repoPath: string) {
+    return getSubmoduleStatus(repoPath)
+  },
+  async updateSubmodules(repoPath: string) {
+    return updateSubmodules(repoPath)
+  },
+
+  async listAiModels() {
+    const cfg = await getAiConfig()
+    if (cfg.apiKey === null || cfg.apiKey.length === 0) {
+      throw new Error(
+        'No API key configured. Open Preferences → AI agent and add one.'
+      )
+    }
+    const base = cfg.baseUrl.replace(/\/+$/, '')
+    const res = await globalThis.fetch(`${base}/models`, {
+      headers: { Authorization: `Bearer ${cfg.apiKey}` }
+    })
+    if (!res.ok) {
+      throw new Error(`The endpoint listed models with HTTP ${res.status}.`)
+    }
+    const json = (await res.json()) as { data?: unknown }
+    const data = Array.isArray(json.data) ? json.data : []
+    const ids: string[] = []
+    for (const item of data) {
+      const id =
+        item !== null && typeof item === 'object'
+          ? (item as { id?: unknown }).id
+          : undefined
+      if (typeof id === 'string' && id.length > 0) ids.push(id)
+      if (ids.length >= 200) break
+    }
+    return ids
+  },
+
+  async openInCopilotApp(repoPath: string) {
+    return openInCopilotApp(repoPath)
+  },
+
+  async applySelectionPatch(repoPath: string, patch: string) {
+    return applySelectionPatch(repoPath, patch)
+  },
+
+  async chatCompletion(messages: ReadonlyArray<{ role: string; content: string }>) {
+    const cfg = await getAiConfig()
+    if (cfg.apiKey === null || cfg.apiKey.length === 0) {
+      throw new Error(
+        'No API key configured. Open Preferences → AI agent and add one.'
+      )
+    }
+    if (cfg.model.trim().length === 0) {
+      throw new Error('No model configured. Open Preferences → AI agent.')
+    }
+    const base = cfg.baseUrl.replace(/\/+$/, '')
+    const res = await globalThis.fetch(`${base}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.apiKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ model: cfg.model, messages })
+    })
+    if (!res.ok) {
+      const body = await res.text().catch(() => '')
+      const oneLine = body.replace(/\s+/g, ' ').trim()
+      throw new Error(
+        `The chat endpoint answered with HTTP ${res.status}${
+          oneLine.length > 0
+            ? `: ${oneLine.length > 300 ? oneLine.slice(0, 300) + '…' : oneLine}`
+            : '.'
+        }`
+      )
+    }
+    const json = (await res.json()) as {
+      choices?: Array<{ message?: { content?: unknown } }>
+    }
+    const content = json.choices?.[0]?.message?.content
+    if (typeof content !== 'string' || content.length === 0) {
+      throw new Error('The chat endpoint returned an empty reply.')
+    }
+    return content
+  },
+
   async getPackageScripts(repoPath: string) {
     return getPackageScripts(repoPath)
   },
@@ -1050,9 +1353,6 @@ const handlers: Handlers = {
     terminalManager.kill(id)
   },
 
-  // The win32 title band: menu data for its dropdowns, action forwarding
-  // through the same route the native bar's clicks use, and role items run
-  // against the window here in main (src/main/menu.ts).
   async getMenuBar() {
     return getMenuBarSpec()
   },
@@ -1112,8 +1412,6 @@ const handlers: Handlers = {
       )
     }
 
-    // The file must still be unmerged in the index — the renderer's idea of
-    // a conflict can be stale after a watcher push.
     const stages = await getConflictStages(repoPath, path)
     if (stages.size === 0) {
       throw new Error(`"${path}" is not conflicted anymore.`)
@@ -1124,16 +1422,11 @@ const handlers: Handlers = {
     try {
       content = await readFile(filePath, 'utf8')
     } catch {
-      // Deleted on one side of the conflict: the agent still merges from the
-      // index stages, so an absent working file is not fatal.
       content = ''
     }
     const tooBig = mergeSizeError(content)
     if (tooBig !== null) throw new Error(tooBig)
 
-    // The working file already carries both sides inside the markers; only
-    // the stages the file cannot show (a side that has no working presence)
-    // are added, each in its own random-tagged block.
     const stageBlocks = await readMissingStages(repoPath, path, stages, content)
 
     const controller = new AbortController()
@@ -1206,8 +1499,6 @@ export function registerIpc(): void {
           return { ok: false, error: `Untrusted IPC sender for ${channel}` }
         }
         try {
-          // The handler map is exhaustive over the channel keys, so the
-          // cast here keeps TS out of the variadic argument dance.
           const fn = handlers[channel] as (...a: unknown[]) => Promise<unknown>
           const data = await fn(...args)
           return { ok: true, data }

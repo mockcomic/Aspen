@@ -1,15 +1,3 @@
-/**
- * The 3D stage behind the diff pane's model preview.
- *
- * three.js and the one loader a model needs are imported dynamically, so the
- * viewer — three's core plus a single loader, ~1.8 MB unbundled-minified —
- * only loads when a model is actually selected, and a repository full of .pngs
- * never pays for it. Loaders are handed a LoadingManager whose URL
- * modifier answers every request from the sidecar bytes main already sent
- * (src/shared/model-resources.ts explains the matching), so a .gltf gets its
- * buffers and textures and an .obj its material library without the renderer
- * ever touching the file system.
- */
 
 import type * as Three from 'three'
 import type { FilePreview, PreviewResource } from '../../../shared/models'
@@ -22,11 +10,9 @@ import {
   repoDirOf
 } from '../../../shared/model-resources'
 
-/** What the caption reports once the stage exists. */
 export interface ModelViewerInfo {
   readonly meshes: number
   readonly triangles: number
-  /** Scan samples, when the file carries points instead of faces. */
   readonly points: number
   readonly resources: number
   readonly animations: number
@@ -73,9 +59,6 @@ export async function createModelViewer(options: {
     throw err
   }
 
-  // The first clip plays automatically, so the stage has to be big enough for
-  // the whole performance and not just the pose at import time: an FBX or Collada
-  // figure that steps across its origin would otherwise walk out of the frame.
   const mixer =
     loaded.animations.length > 0 ? new THREE.AnimationMixer(loaded.object) : null
   const box = new THREE.Box3()
@@ -86,8 +69,6 @@ export async function createModelViewer(options: {
     mixer.clipAction(clip).play()
     for (let sample = 0; sample <= 16; sample++) {
       mixer.setTime((clip.duration * sample) / 16)
-      // expandByObject refreshes the object's own ancestors, not its children,
-      // and the pose lives in the children.
       loaded.object.updateMatrixWorld(true)
       box.expandByObject(loaded.object)
     }
@@ -100,8 +81,6 @@ export async function createModelViewer(options: {
   const scene = new THREE.Scene()
   scene.add(loaded.object)
 
-  // One key, one fill, one rim: enough for PBR materials to read without an
-  // environment map, and no dependence on the asset's own lights.
   scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3f46, 1.7))
   const key = new THREE.DirectionalLight(0xffffff, 2.2)
   key.position.set(1, 1.4, 1).multiplyScalar(radius * 4)
@@ -110,8 +89,6 @@ export async function createModelViewer(options: {
   fill.position.set(-1.2, 0.6, -1).multiplyScalar(radius * 4)
   scene.add(fill)
 
-  // The grid sits on the model's own floor plane; its span follows the model,
-  // so a centimetre-scale FBX and a metre-scale glTF read the same.
   const grid = new THREE.GridHelper(radius * 4, 16, 0x8d949e, 0x5b6068)
   grid.position.set(center.x, box.isEmpty() ? center.y - radius : box.min.y, center.z)
   const gridMaterials = materialsOf(grid.material)
@@ -123,11 +100,6 @@ export async function createModelViewer(options: {
 
   const camera = new THREE.PerspectiveCamera(45, 1, radius / 1000, radius * 200 + 100)
   const viewDirection = new THREE.Vector3(0.8, 0.45, 1).normalize()
-  /**
-   * Distance that keeps the whole model inside the pane: the tightest of the
-   * vertical and horizontal fields of view, plus a little air. A narrow pane
-   * needs more distance than a square one, and the diff pane is often narrow.
-   */
   const frameDistance = (): number => {
     const vertical = THREE.MathUtils.degToRad(camera.fov)
     const horizontal = 2 * Math.atan(Math.tan(vertical / 2) * camera.aspect)
@@ -148,8 +120,6 @@ export async function createModelViewer(options: {
   controls.target.copy(center)
   controls.enableDamping = true
   controls.dampingFactor = 0.08
-  // Until the viewer touches the model, the stage keeps it framed: resizing the
-  // diff pane or the terminal drawer re-frames rather than leaving it stranded.
   let framed = true
   controls.addEventListener('start', () => {
     framed = false
@@ -257,11 +227,6 @@ export async function createModelViewer(options: {
   }
 }
 
-/**
- * The model plus everything it points at, decoded with the loader that fits.
- * Each loader sits behind its own dynamic import, so an FBX-only project never
- * downloads the Collada parser and vice versa.
- */
 async function loadModel(
   THREE: typeof Three,
   manager: Three.LoadingManager,
@@ -296,7 +261,6 @@ async function loadModel(
             new MTLLoader(manager).parse(library.text, `${repoDirOf(library.path)}/`)
           )
         } catch {
-          // A library that will not parse leaves the model untextured, not broken.
         }
       }
       return { object: loader.parse(decodeText(data)), animations: [] }
@@ -304,14 +268,11 @@ async function loadModel(
     case 'dae': {
       const { ColladaLoader } = await import('three/examples/jsm/loaders/ColladaLoader.js')
       const dae = new ColladaLoader(manager).parse(decodeText(data), baseDir)
-      // Collada reports clips on the scene; the flat `animations` property is the
-      // deprecated alias and the loader warns about it.
       return { object: dae.scene, animations: dae.scene.animations }
     }
     case 'stl': {
       const { STLLoader } = await import('three/examples/jsm/loaders/STLLoader.js')
       const geometry = new STLLoader(manager).parse(data)
-      // An STL is always a bag of triangles — the loader just does not index them.
       return { object: meshFromGeometry(THREE, geometry, 'stl'), animations: [] }
     }
     case 'ply': {
@@ -322,10 +283,6 @@ async function loadModel(
   }
 }
 
-/**
- * A neutral surface for formats that carry no materials at all (.stl/.ply). A
- * PLY with no faces is a scan, not a mesh, and shows as its samples.
- */
 function meshFromGeometry(
   THREE: typeof Three,
   geometry: Three.BufferGeometry,
@@ -356,7 +313,6 @@ function meshFromGeometry(
   )
 }
 
-/** The sidecar payload, addressable as blob URLs and as text. */
 class Sidecars {
   readonly urls = new Map<string, string>()
   private readonly entries = new Map<string, PreviewResource>()
@@ -378,17 +334,11 @@ class Sidecars {
     return this.entries.size
   }
 
-  /** The blob URL for whatever a loader just asked for, or the URL untouched. */
   urlFor(requested: string): string | undefined {
     if (/^(data|blob|https?):/i.test(requested)) return requested
     return findModelResource(this.urls, requested)
   }
 
-  /**
-   * The first sidecar of an extension, decoded. Used for an .obj's material
-   * library: main only ever sent libraries the file itself named, so the one
-   * that arrived is the one the model asked for.
-   */
   firstText(extension: string): { path: string; text: string } | null {
     for (const [path, resource] of this.entries) {
       if (extensionOf(path) === extension) return { path, text: decodeText(resource.data) }

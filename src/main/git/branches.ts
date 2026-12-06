@@ -2,15 +2,6 @@ import type { BranchInfo, BranchList } from '../../shared/models'
 import { execGit, GitExecError } from './exec'
 import { getStatus } from './status'
 
-/**
- * Local branches plus remote-tracking branches (origin/foo…).
- *
- * Besides the ref list, each branch carries its divergence from the
- * checked-out branch (`ahead`/`behind`, one `rev-list` call per branch)
- * and, for tracked locals, the upstream tracking state git reports via
- * `%(upstream:track)` — the same ↑/↓ data GitHub Desktop shows in its
- * branch menu. Detached or unborn HEAD skips the vs-current numbers.
- */
 export async function getBranches(repoPath: string): Promise<BranchList> {
   const [forEachRef, remoteRef, status] = await Promise.all([
     execGit(
@@ -38,7 +29,6 @@ export async function getBranches(repoPath: string): Promise<BranchList> {
   }))
 
   const remote = parseRefs(remoteRef.stdout)
-    // `origin/HEAD -> origin/main` is a pointer, not a branch you can check out.
     .filter(b => !b.name.endsWith('/HEAD') && !b.name.includes(' -> '))
     .map(b => {
       const slash = b.name.indexOf('/')
@@ -54,8 +44,6 @@ export async function getBranches(repoPath: string): Promise<BranchList> {
   sortBranches(local)
   sortBranches(remote)
 
-  // HEAD must point at a real commit for `rev-list ...HEAD` to work; an
-  // unborn branch (porcelain `# branch.oid (unborn)`) has no divergence yet.
   const canCompare =
     !status.detached &&
     status.branch !== '(detached)' &&
@@ -68,8 +56,6 @@ export async function getBranches(repoPath: string): Promise<BranchList> {
     return div === null ? b : { ...b, ahead: div.ahead, behind: div.behind }
   }
 
-  // One rev-list per branch — bounded so a huge branch list can't fork off
-  // hundreds of simultaneous git processes.
   const jobs: Array<() => Promise<BranchInfo>> = []
   local.forEach((b, i) =>
     jobs.push(() => withDivergence(b, `refs/heads/${b.name}`, i))
@@ -84,7 +70,6 @@ export async function getBranches(repoPath: string): Promise<BranchList> {
   return { local: localDiv, remote: remoteDiv }
 }
 
-/** Run async thunks with at most `limit` in flight, preserving order. */
 async function mapBounded<T>(
   jobs: ReadonlyArray<() => Promise<T>>,
   limit: number
@@ -104,20 +89,8 @@ async function mapBounded<T>(
   return out
 }
 
-/**
- * Cap on the branches (per list) we spawn a `rev-list` for, bounding
- * process churn on huge branch collections; rows past the cap simply
- * carry no divergence instead of stalling the whole listing.
- */
 const DIVERGENCE_LIMIT = 250
 
-/**
- * Ahead/behind of `branchRef` relative to HEAD:
- * `git rev-list --left-right --count <branchRef>...HEAD` prints
- * "<branch-only> <head-only>" — i.e. ahead and behind of the branch.
- * Full refs keep a tag with the same name from shadowing the rev.
- * Any failure (unresolvable ref, timeout) yields null, not a wrong zero.
- */
 async function divergenceVsHead(
   repoPath: string,
   branchRef: string
@@ -133,7 +106,6 @@ async function divergenceVsHead(
   }
 }
 
-/** Pure: `git rev-list --left-right --count` stdout → { ahead, behind }. */
 export function parseDivergence(
   output: string
 ): { ahead: number; behind: number } | null {
@@ -142,11 +114,6 @@ export function parseDivergence(
   return { ahead: parseInt(m[1], 10), behind: parseInt(m[2], 10) }
 }
 
-/**
- * Pure: parse a `%(upstream:track)` field. Git prints `[ahead N]`,
- * `[behind N]`, `[ahead N, behind M]` or `[gone]` (or empty for
- * untracked branches). `[gone]` and anything unrecognized → null.
- */
 export function parseUpstreamTrack(
   track: string
 ): { ahead: number; behind: number } | null {
@@ -163,18 +130,10 @@ export function parseUpstreamTrack(
   }
 }
 
-/**
- * Pure: is this `%(upstream:track)` git's `[gone]` — the branch still names an
- * upstream, but that ref no longer exists? Tracked separately from
- * {@link parseUpstreamTrack}, which reports no counts for it: the absence of
- * numbers is not the same fact as a deleted remote branch, and the second one
- * is worth a word on the desk.
- */
 export function isUpstreamGone(track: string): boolean {
   return track.trim() === '[gone]'
 }
 
-/** Mutable builder shape for a parsed `refs/heads/` record. */
 interface ParsedLocalRef {
   name: string
   head: string
@@ -190,8 +149,6 @@ function parseLocalRefs(output: string): ParsedLocalRef[] {
     .split('\n')
     .filter(l => l.trim().length > 0)
     .map(line => {
-      // refname \t oid \t upstream \t track  (track may be empty, and on
-      // some git versions the trailing tab is omitted for untracked refs)
       const [name, head, upstream, track] = line.split('\t')
       const ref: ParsedLocalRef = { name: name ?? '', head: head ?? '', current: false }
       if (upstream !== undefined && upstream.length > 0) {
@@ -226,57 +183,40 @@ function sortBranches(branches: BranchInfo[]): void {
   })
 }
 
-/**
- * Checks out a branch. `fromRemote` creates a local branch tracking that
- * remote branch (git's DWIM only applies to a bare `checkout <name>`).
- */
 export async function checkoutBranch(
   repoPath: string,
   name: string,
-  fromRemote?: string
+  fromRemote?: string,
+  force = false
 ): Promise<void> {
+  const forceFlag = force ? ['-f'] : []
   if (fromRemote !== undefined && fromRemote.length > 0) {
     const ref = `${fromRemote}/${name}`
     try {
-      await execGit(['checkout', '-B', name, '--track', ref], {
+      await execGit(['checkout', ...forceFlag, '-B', name, '--track', ref], {
         cwd: repoPath,
         timeoutMs: 30_000
       })
       return
     } catch (err) {
-      // Older git or a missing ref: fall back to the DWIM checkout, which
-      // creates the tracking branch itself when exactly one remote has it.
-      // Only substitute the fallback's error when it also fails, so real
-      // failures (dirty tree would be overwritten, …) keep their own message.
       if (!(err instanceof GitExecError)) throw err
       try {
-        await execGit(['checkout', name], { cwd: repoPath, timeoutMs: 30_000 })
+        await execGit(['checkout', ...forceFlag, name], {
+          cwd: repoPath,
+          timeoutMs: 30_000
+        })
         return
       } catch {
         throw err
       }
     }
   }
-  // Branch names can never start with '-' (git's check-ref-format), and
-  // `git checkout` does not recognize `--end-of-options` on git <= 2.43
-  // (it treats it as a pathspec and fails), so use the plain form.
-  await execGit(['checkout', name], {
+  await execGit(['checkout', ...forceFlag, name], {
     cwd: repoPath,
     timeoutMs: 30_000
   })
 }
 
-/**
- * Merges `name` (or `${fromRemote}/${name}` when a remote is given) into the
- * checked-out branch. Git itself decides fast-forward vs merge commit — the
- * same semantics as `pull` — and `--no-edit` uses the prepared merge message
- * without an interactive editor (execGit also pins `GIT_EDITOR=:`).
- *
- * A merge that stops on conflicts exits non-zero while leaving the worktree
- * mid-merge; that is the paused-merge workflow the conflicts view already
- * knows how to continue or abort, so the error (carrying git's CONFLICT
- * lines) simply travels to the renderer.
- */
 export async function mergeBranch(
   repoPath: string,
   name: string,
@@ -308,10 +248,6 @@ export async function mergeBranch(
   if (ref === status.branch) {
     throw new Error(`"${trimmed}" is already the branch you are on.`)
   }
-  // `--` after the options: branch names cannot start with '-' (git's
-  // check-ref-format), but keep the separator so a remote name like a path
-  // can never be parsed as another option. git merge treats the trailing
-  // positionals as revisions to merge (proven by the integration suite).
   try {
     const r = await execGit(['merge', '--no-edit', '--', ref], {
       cwd: repoPath,
@@ -319,11 +255,6 @@ export async function mergeBranch(
     })
     return (r.stdout + r.stderr).trim()
   } catch (err) {
-    // A conflicted merge exits 1 while leaving MERGE_HEAD behind, and
-    // GitExecError only carries git's first stderr line ("Auto-merging
-    // …"), which hides the CONFLICT lines. Detect the paused merge from the
-    // repo itself and rethrow with the full output, so the renderer can
-    // explain the state instead of toasting a truncated error.
     if (err instanceof GitExecError && err.result.exitCode === 1) {
       const after = await getStatus(repoPath)
       if (after.inProgress.merge) {
@@ -348,18 +279,10 @@ export async function createBranch(
   }
   const args = ['checkout', '-b', trimmed]
   const base = startPoint?.trim()
-  // No `--end-of-options` before the start point: `git checkout -b` does not
-  // recognize it on git <= 2.43 (it becomes a pathspec and aborts with
-  // "Cannot update paths and switch to branch"); `--` has the same failure.
-  // The plain form is what git's own docs prescribe for `branch startPoint`.
   if (base !== undefined && base.length > 0) args.push(base)
   await execGit(args, { cwd: repoPath, timeoutMs: 20_000 })
 }
 
-/**
- * Deletes a local branch. Without `force`, git's own unmerged safety check
- * applies (`-d`); the renderer surfaces that error and offers a forced retry.
- */
 export async function deleteBranch(
   repoPath: string,
   name: string,

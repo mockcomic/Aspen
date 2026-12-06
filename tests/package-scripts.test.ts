@@ -5,12 +5,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { detectPackageManager, getPackageScripts, parsePackageScripts } from '../src/main/package-scripts'
 import { scriptCommandLine } from '../src/shared/scripts'
 
-/**
- * The Scripts desk's whole read side: parsePackageScripts and
- * detectPackageManager are pure; getPackageScripts runs against real
- * temporary folders (one package.json, one lockfile each) with the
- * repository guard mocked, exactly like terminal.test.ts mocks its seams.
- */
 
 vi.mock('../src/main/git/sync', () => ({
   verifyRepository: vi.fn(async () => {})

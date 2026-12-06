@@ -11,12 +11,6 @@ import {
 } from '../src/renderer/src/divergence'
 import type { BranchInfo } from '../src/shared/models'
 
-/**
- * Pure coverage for the branch-list divergence data: the two-number
- * `rev-list --left-right --count` output, git's `%(upstream:track)` bracket
- * format, and the words the divergence chips are built from. The integration
- * suite covers the end-to-end wiring.
- */
 
 describe('parseDivergence', () => {
   it('reads "<left> <right>" as ahead/behind of the left rev', () => {
@@ -55,9 +49,7 @@ describe('parseUpstreamTrack', () => {
   })
 
   it('is not fooled by lookalikes', () => {
-    // No brackets (e.g. an unparseable format change) → no data.
     expect(parseUpstreamTrack('ahead 2')).toBeNull()
-    // Brackets with unknown contents → no data (never guess zeroes).
     expect(parseUpstreamTrack('[ahead]')).toBeNull()
     expect(parseUpstreamTrack('[]')).toBeNull()
   })
@@ -111,7 +103,6 @@ describe('branchAriaLabel', () => {
   })
 
   it('says the divergence, the checked-out state and a deleted upstream in words', () => {
-    // The chips are aria-hidden, so this string is their only announcement.
     expect(
       branchAriaLabel(
         branch({

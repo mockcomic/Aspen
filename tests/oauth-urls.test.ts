@@ -14,7 +14,6 @@ describe('pkceMaterial', () => {
     expect(a.verifier).toMatch(/^[A-Za-z0-9_-]+$/)
     expect(a.challenge).toMatch(/^[A-Za-z0-9_-]+$/)
     expect(a.state).toMatch(/^[0-9a-f]{32}$/)
-    // Fresh material on every call (verifier, challenge and state all differ).
     expect(a.verifier).not.toBe(b.verifier)
     expect(a.state).not.toBe(b.state)
   })

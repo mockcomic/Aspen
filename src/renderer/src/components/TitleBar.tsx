@@ -5,8 +5,6 @@ import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './Cont
 import type { MenuBarSpec, MenuEntrySpec } from '../../../shared/ipc'
 import logoUrl from '../../../../resources/aspen-icon.svg'
 
-/** Menu-bar entries → the shared dropdown primitive. Separators ride the
- *  next item as separatorBefore, exactly like the app's other menus. */
 function toMenuItems(entries: ReadonlyArray<MenuEntrySpec>): ContextMenuItem[] {
   const out: ContextMenuItem[] = []
   let pendingSeparator = false
@@ -20,7 +18,6 @@ function toMenuItems(entries: ReadonlyArray<MenuEntrySpec>): ContextMenuItem[] {
       accelerator: entry.accelerator,
       separatorBefore: pendingSeparator,
       onSelect: () => {
-        // Same routes the native menu bar's clicks took (src/main/menu.ts).
         if (entry.action !== undefined) {
           void call('triggerMenuAction', entry.action).catch(() => undefined)
         } else if (entry.role !== undefined) {
@@ -38,21 +35,6 @@ interface OpenMenu {
   readonly state: ContextMenuState
 }
 
-/**
- * The Windows title band. Under the Window Controls Overlay (win32 only,
- * src/main/windows.ts) the OS title bar is hidden and the caption buttons
- * float over this strip's right edge, so the band is the window's drag
- * handle — and with the classic menu bar auto-hidden, also the menu bar:
- * the logo wordmark on the left, then File/Edit/View/… labels whose
- * dropdowns reuse the app's themed ContextMenu styling (Primer panels,
- * hover rows, shortcut hints) instead of the OS-drawn menu, so the top of
- * the window is fully themed like the rest of the desk. The entries come
- * from main's single menu definition (src/main/menu.ts), so accelerators
- * and behavior match the native menu on macOS/Linux. Interactive children
- * opt back out of the drag region (see styles.css). Rendered
- * unconditionally and collapsed to nothing by CSS (`display: none`)
- * elsewhere and in the QA web shim, which never sets data-wco.
- */
 export function TitleBar(): JSX.Element {
   const [menus, setMenus] = useState<ReadonlyArray<MenuBarSpec>>([])
   const [open, setOpen] = useState<OpenMenu | null>(null)
@@ -64,7 +46,6 @@ export function TitleBar(): JSX.Element {
         if (alive) setMenus(next)
       })
       .catch(() => {
-        /* menu not built yet: the wordmark alone still reads fine */
       })
     return () => {
       alive = false
@@ -83,9 +64,6 @@ export function TitleBar(): JSX.Element {
       : null
 
   return (
-    // No aria-hidden here, even though the band is a custom widget: it is the
-    // app's only menu, its dropdown takes keyboard focus, and focus inside an
-    // aria-hidden subtree is invisible to a screen reader (axe aria-hidden-focus).
     <div className="titlebar">
       <img className="titlebar-logo" src={logoUrl} alt="" draggable={false} />
       <span className="titlebar-label">Aspen</span>
@@ -94,12 +72,6 @@ export function TitleBar(): JSX.Element {
           className="titlebar-menu"
           role="menubar"
           onKeyDown={event => {
-            // Windows menu-bar convention: Left/Right walk the labels, Down
-            // enters the highlighted one. Once a menu is open the arrow keys
-            // switch which menu is showing while focus stays inside the open
-            // panel — the same thing sliding across the labels does with a
-            // mouse, and the panel keeps its focus because only its items
-            // change, not the element.
             const items = [
               ...event.currentTarget.querySelectorAll<HTMLButtonElement>('.titlebar-item')
             ]
@@ -132,8 +104,6 @@ export function TitleBar(): JSX.Element {
                 else openAt(menu.label, event.currentTarget)
               }}
               onMouseEnter={event => {
-                // Classic menu-bar behavior: once a menu is open, sliding
-                // across the labels switches menus.
                 if (open !== null && open.label !== menu.label) {
                   openAt(menu.label, event.currentTarget)
                 }

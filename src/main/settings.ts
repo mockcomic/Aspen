@@ -1,11 +1,12 @@
 import { randomUUID } from 'crypto'
-import { existsSync } from 'fs'
+import { existsSync, renameSync } from 'fs'
 import { mkdir, readFile, writeFile } from 'fs/promises'
 import { basename, join } from 'path'
 import { app, safeStorage } from 'electron'
 import type { ThemeId } from '../shared/themes'
 import { isThemeId } from '../shared/themes'
 import type { AutoFetchMinutes } from '../shared/auto-fetch'
+import type { CheckoutStrategy } from '../shared/checkout'
 import {
   DEFAULT_AUTO_FETCH_MINUTES,
   isAutoFetchMinutes,
@@ -22,43 +23,53 @@ import {
   DEFAULT_GITHUB_CLIENT_ID,
   DEFAULT_GITLAB_CLIENT_ID
 } from './providers/config'
+import {
+  planProviderKeyWrites,
+  resolveAiProviderBase,
+  type AiProviderRecord
+} from '../shared/ai-providers'
 
-/**
- * JSON settings + repository list in userData, and secrets (the AI API key,
- * account tokens) kept in encrypted sidecar files when the OS supports it
- * (GitHub Desktop used keytar; we use Electron safeStorage).
- */
 
 interface StoredSettings {
   repositories: Repository[]
-  ai: { baseUrl: string; model: string; customInstructions: string }
-  /**
-   * OAuth app ids for browser sign-in. Empty falls back to the compiled
-   * defaults in providers/config.ts; a value entered in Preferences wins,
-   * which is how a self-built GitHub OAuth App or GitLab application is
-   * wired in without rebuilding the app.
-   */
+  ai: {
+    baseUrl: string
+    model: string
+    customInstructions: string
+    providers: AiProviderRecord[]
+    selectedProviderId: string | null
+  }
   accounts: { githubClientId: string; gitlabClientId: string }
   confirmOverrideWithGeneratedMessage: boolean
   autoRefresh: boolean
-  /**
-   * Cadence of the automatic fetch of the selected repository (minutes, 0 =
-   * manual only); the renderer owns the timer, this file only stores the
-   * choice. See src/shared/auto-fetch.ts.
-   */
   autoFetchMinutes: AutoFetchMinutes
   theme: ThemeId
-  /** Watch folder for the repository scan; '' = watching off. */
   scanFolder: string
-  /**
-   * Folders under the watch folder the user removed from the list by hand.
-   * The scan honours these so a removal is not undone on the next pass; an
-   * entry is forgotten once its folder leaves the disk.
-   */
   scanDismissed: string[]
   hintsEnabled: boolean
-  /** Silent startup Releases check + background download (see updates.ts). */
   autoUpdateChecks: boolean
+  alwaysShowWorktrees: boolean
+  pushAfterCommit: boolean
+  showCommitLengthWarning: boolean
+  commitSpellcheck: boolean
+  hideWhitespaceInDiff: boolean
+  diffTabSize: number
+  absoluteDates: boolean
+  notificationsEnabled: boolean
+  repositoryIndicators: boolean
+  useGitCredentialManager: boolean
+  useSystemOpenSsh: boolean
+  firstRunSeen: boolean
+  confirmForcePush: boolean
+  confirmDiscard: boolean
+  confirmRemoveFromDisk: boolean
+  defaultBranch: string
+  terminalShell: string
+  alwaysUseAiForConflicts: boolean
+  copilotAppPath: string
+  customEditorPath: string
+  thankYouSeen: boolean
+  checkoutStrategy: CheckoutStrategy
 }
 
 const DEFAULTS: StoredSettings = {
@@ -66,7 +77,9 @@ const DEFAULTS: StoredSettings = {
   ai: {
     baseUrl: 'https://api.openai.com/v1',
     model: 'gpt-4o-mini',
-    customInstructions: ''
+    customInstructions: '',
+    providers: [],
+    selectedProviderId: null
   },
   accounts: {
     githubClientId: DEFAULT_GITHUB_CLIENT_ID,
@@ -78,6 +91,28 @@ const DEFAULTS: StoredSettings = {
   theme: 'light',
   hintsEnabled: true,
   autoUpdateChecks: true,
+  alwaysShowWorktrees: false,
+  pushAfterCommit: false,
+  showCommitLengthWarning: true,
+  commitSpellcheck: true,
+  hideWhitespaceInDiff: false,
+  diffTabSize: 4,
+  absoluteDates: false,
+  notificationsEnabled: true,
+  repositoryIndicators: true,
+  useGitCredentialManager: true,
+  useSystemOpenSsh: true,
+  firstRunSeen: false,
+  confirmForcePush: true,
+  confirmDiscard: true,
+  confirmRemoveFromDisk: true,
+  defaultBranch: 'main',
+  terminalShell: '',
+  alwaysUseAiForConflicts: false,
+  copilotAppPath: '',
+  customEditorPath: '',
+  thankYouSeen: false,
+  checkoutStrategy: 'ask',
   scanFolder: '',
   scanDismissed: []
 }
@@ -90,6 +125,11 @@ function settingsPath(): string {
 
 function apiKeyPath(): string {
   return join(app.getPath('userData'), 'ai-api-key.bin')
+}
+
+function aiProviderKeyPath(id: string): string {
+  const safe = id.replace(/[^A-Za-z0-9._-]/g, '-')
+  return join(app.getPath('userData'), `ai-provider-${safe}.bin`)
 }
 
 async function load(): Promise<StoredSettings> {
@@ -110,17 +150,15 @@ async function load(): Promise<StoredSettings> {
           ? parsed.scanDismissed.filter(x => typeof x === 'string')
           : []
       }
-      // The settings file is user-editable and theme ids are a closed
-      // registry; anything unknown falls back to the automatic mode
-      // rather than selecting a palette with no CSS block (an unskinned
-      // :root with only font tokens).
       if (!isThemeId(cached.theme)) cached.theme = DEFAULTS.theme
-      // Same defense as the theme id: the cadence is a closed set, and a file
-      // carrying anything else (a hand-typed 7, a null from a torn write) reads
-      // back as the default rather than as silence.
       cached.autoFetchMinutes = sanitizeAutoFetchMinutes(
         cached.autoFetchMinutes
       )
+      if (!Array.isArray(cached.ai.providers)) cached.ai.providers = []
+      if (typeof cached.alwaysUseAiForConflicts !== 'boolean') {
+        cached.alwaysUseAiForConflicts = false
+      }
+      if (cached.checkoutStrategy !== 'stash') cached.checkoutStrategy = 'ask'
       return cached
     }
   } catch (err) {
@@ -149,7 +187,17 @@ export async function getPublicSettings(): Promise<PublicSettings> {
       baseUrl: s.ai.baseUrl,
       model: s.ai.model,
       customInstructions: s.ai.customInstructions,
-      hasApiKey: (await readApiKey()) !== null
+      hasApiKey: (await readApiKey()) !== null,
+      providers: await Promise.all(
+        s.ai.providers.map(async p => ({
+          id: p.id,
+          label: p.label,
+          baseUrl: p.baseUrl,
+          model: p.model,
+          hasKey: (await readSecretFile(aiProviderKeyPath(p.id))) !== null
+        }))
+      ),
+      selectedProviderId: s.ai.selectedProviderId
     },
     accounts: {
       hasGitHubClientId: ids.github.length > 0,
@@ -161,14 +209,32 @@ export async function getPublicSettings(): Promise<PublicSettings> {
     theme: s.theme,
     hintsEnabled: s.hintsEnabled,
     autoUpdateChecks: s.autoUpdateChecks,
+    alwaysShowWorktrees: s.alwaysShowWorktrees,
+    pushAfterCommit: s.pushAfterCommit,
+    showCommitLengthWarning: s.showCommitLengthWarning,
+    commitSpellcheck: s.commitSpellcheck,
+    hideWhitespaceInDiff: s.hideWhitespaceInDiff,
+    diffTabSize: s.diffTabSize,
+    absoluteDates: s.absoluteDates,
+    notificationsEnabled: s.notificationsEnabled,
+    repositoryIndicators: s.repositoryIndicators,
+    useGitCredentialManager: s.useGitCredentialManager,
+    useSystemOpenSsh: s.useSystemOpenSsh,
+    firstRunSeen: s.firstRunSeen,
+    confirmForcePush: s.confirmForcePush,
+    confirmDiscard: s.confirmDiscard,
+    confirmRemoveFromDisk: s.confirmRemoveFromDisk,
+    defaultBranch: s.defaultBranch,
+    terminalShell: s.terminalShell,
+    alwaysUseAiForConflicts: s.alwaysUseAiForConflicts,
+    copilotAppPath: s.copilotAppPath,
+    customEditorPath: s.customEditorPath,
+    thankYouSeen: s.thankYouSeen,
+    checkoutStrategy: s.checkoutStrategy,
     scanFolder: s.scanFolder
   }
 }
 
-/**
- * The client ids actually in force: a Preferences-entered id wins; an empty
- * (or cleared) one falls back to the compiled default.
- */
 export async function getAccountsConfig(): Promise<{
   githubClientId: string
   gitlabClientId: string
@@ -198,6 +264,27 @@ export async function saveSettings(patch: SettingsPatch): Promise<PublicSettings
     if (patch.ai.apiKey !== undefined) {
       await writeApiKey(patch.ai.apiKey)
     }
+    if (patch.ai.providers !== undefined) {
+      const plan = planProviderKeyWrites(s.ai.providers, patch.ai.providers)
+      for (const write of plan.keyWrites) {
+        await writeSecretFile(aiProviderKeyPath(write.id), write.key)
+      }
+      for (const removal of plan.keyRemovals) {
+        await writeSecretFile(aiProviderKeyPath(removal), '').catch(
+          () => undefined
+        )
+      }
+      s.ai.providers = plan.records
+      if (
+        s.ai.selectedProviderId !== null &&
+        !plan.records.some(p => p.id === s.ai.selectedProviderId)
+      ) {
+        s.ai.selectedProviderId = null
+      }
+    }
+    if (patch.ai.selectedProviderId !== undefined) {
+      s.ai.selectedProviderId = patch.ai.selectedProviderId
+    }
   }
   if (patch.accounts !== undefined) {
     if (patch.accounts.githubClientId !== undefined) {
@@ -220,6 +307,72 @@ export async function saveSettings(patch: SettingsPatch): Promise<PublicSettings
     s.scanFolder = trimmed.length === 0 ? '' : join(trimmed)
   }
   if (patch.hintsEnabled !== undefined) s.hintsEnabled = patch.hintsEnabled
+  if (patch.alwaysShowWorktrees !== undefined) {
+    s.alwaysShowWorktrees = patch.alwaysShowWorktrees
+  }
+  if (patch.pushAfterCommit !== undefined) {
+    s.pushAfterCommit = patch.pushAfterCommit
+  }
+  if (patch.showCommitLengthWarning !== undefined) {
+    s.showCommitLengthWarning = patch.showCommitLengthWarning
+  }
+  if (patch.commitSpellcheck !== undefined) {
+    s.commitSpellcheck = patch.commitSpellcheck
+  }
+  if (patch.hideWhitespaceInDiff !== undefined) {
+    s.hideWhitespaceInDiff = patch.hideWhitespaceInDiff
+  }
+  if (patch.diffTabSize !== undefined) {
+    s.diffTabSize = Math.min(8, Math.max(1, Math.round(patch.diffTabSize)))
+  }
+  if (patch.absoluteDates !== undefined) {
+    s.absoluteDates = patch.absoluteDates
+  }
+  if (patch.notificationsEnabled !== undefined) {
+    s.notificationsEnabled = patch.notificationsEnabled
+  }
+  if (patch.repositoryIndicators !== undefined) {
+    s.repositoryIndicators = patch.repositoryIndicators
+  }
+  if (patch.useGitCredentialManager !== undefined) {
+    s.useGitCredentialManager = patch.useGitCredentialManager
+  }
+  if (patch.useSystemOpenSsh !== undefined) {
+    s.useSystemOpenSsh = patch.useSystemOpenSsh
+  }
+  if (patch.firstRunSeen !== undefined) {
+    s.firstRunSeen = patch.firstRunSeen
+  }
+  if (patch.confirmForcePush !== undefined) {
+    s.confirmForcePush = patch.confirmForcePush
+  }
+  if (patch.confirmDiscard !== undefined) {
+    s.confirmDiscard = patch.confirmDiscard
+  }
+  if (patch.confirmRemoveFromDisk !== undefined) {
+    s.confirmRemoveFromDisk = patch.confirmRemoveFromDisk
+  }
+  if (patch.defaultBranch !== undefined) {
+    s.defaultBranch = patch.defaultBranch.trim().length > 0 ? patch.defaultBranch.trim() : 'main'
+  }
+  if (patch.terminalShell !== undefined) {
+    s.terminalShell = patch.terminalShell.trim()
+  }
+  if (patch.alwaysUseAiForConflicts !== undefined) {
+    s.alwaysUseAiForConflicts = patch.alwaysUseAiForConflicts
+  }
+  if (patch.copilotAppPath !== undefined) {
+    s.copilotAppPath = patch.copilotAppPath.trim()
+  }
+  if (patch.customEditorPath !== undefined) {
+    s.customEditorPath = patch.customEditorPath.trim()
+  }
+  if (patch.thankYouSeen !== undefined) {
+    s.thankYouSeen = patch.thankYouSeen
+  }
+  if (patch.checkoutStrategy !== undefined) {
+    s.checkoutStrategy = patch.checkoutStrategy === 'stash' ? 'stash' : 'ask'
+  }
   if (patch.autoUpdateChecks !== undefined) {
     s.autoUpdateChecks = patch.autoUpdateChecks
   }
@@ -237,16 +390,12 @@ function normalizeBaseUrl(raw: string): string {
 
 export async function listRepositories(): Promise<ManagedRepository[]> {
   const s = await load()
-  // Repositories whose folder vanished from disk stay in the list, flagged
-  // `missing`, so the repository manager can show and clean them up.
   return s.repositories.map(r => ({ ...r, missing: !existsSync(r.path) }))
 }
 
 export async function addRepository(path: string): Promise<Repository> {
   const s = await load()
   const normalized = join(path)
-  // Re-adding a folder the user had removed from under the watch folder is a
-  // deliberate take-back-over: the scan manages it again from here on.
   const key = pathKey(normalized)
   const wasDismissed = s.scanDismissed.some(d => pathKey(d) === key)
   if (wasDismissed) {
@@ -267,10 +416,6 @@ export async function addRepository(path: string): Promise<Repository> {
   return repo
 }
 
-/**
- * Removes all matching entries with a single persist and returns the removed
- * records, so the caller knows their on-disk paths (for Recycle-Bin delete).
- */
 export async function removeRepositoriesByIds(
   ids: ReadonlyArray<string>
 ): Promise<Repository[]> {
@@ -283,7 +428,64 @@ export async function removeRepositoriesByIds(
   return removed
 }
 
-/** The watch folder and the paths the scan must not re-add. */
+/** Sets (or, with an empty string, clears) a repository's display alias. */
+export async function setRepositoryAlias(
+  id: string,
+  alias: string
+): Promise<Repository | null> {
+  const s = await load()
+  const repo = s.repositories.find(r => r.id === id)
+  if (repo === undefined) return null
+  const trimmed = alias.trim()
+  const updated: Repository =
+    trimmed.length > 0
+      ? { ...repo, alias: trimmed }
+      : { ...repo, alias: undefined }
+  s.repositories = s.repositories.map(r => (r.id === id ? updated : r))
+  await persist()
+  return updated
+}
+
+/**
+ * Moves a repository folder to a new location and updates the record
+ * (GD's _relocateRepository). Cross-drive moves fail with a friendly error.
+ */
+export async function relocateRepository(
+  id: string,
+  newPath: string
+): Promise<Repository> {
+  const s = await load()
+  const repo = s.repositories.find(r => r.id === id)
+  if (repo === undefined) throw new Error('Repository not found.')
+  const trimmed = newPath.trim()
+  if (trimmed.length === 0) throw new Error('Enter the new folder path.')
+  const target = join(trimmed)
+  if (existsSync(target)) {
+    throw new Error('That folder already exists — choose an empty destination.')
+  }
+  if (!existsSync(repo.path)) {
+    throw new Error(
+      'The repository folder is missing, so it cannot be moved.'
+    )
+  }
+  try {
+    renameSync(repo.path, target)
+  } catch (err) {
+    throw new Error(
+      `Could not move the folder: ${err instanceof Error ? err.message : String(err)}`
+    )
+  }
+  const updated: Repository = {
+    ...repo,
+    path: target,
+    name: basename(target),
+    alias: repo.alias
+  }
+  s.repositories = s.repositories.map(r => (r.id === id ? updated : r))
+  await persist()
+  return updated
+}
+
 export async function getScanSettings(): Promise<{
   folder: string
   dismissed: string[]
@@ -292,7 +494,6 @@ export async function getScanSettings(): Promise<{
   return { folder: s.scanFolder, dismissed: [...s.scanDismissed] }
 }
 
-/** Remember hand-removals so the next scan pass does not undo them. */
 export async function rememberScanDismissals(
   paths: ReadonlyArray<string>
 ): Promise<void> {
@@ -308,7 +509,6 @@ export async function rememberScanDismissals(
   if (changed) await persist()
 }
 
-/** Forget dismissals whose folder left the disk (paths compared by key). */
 export async function forgetScanDismissals(
   keys: ReadonlyArray<string>
 ): Promise<void> {
@@ -332,14 +532,11 @@ export async function isAutoUpdateChecksEnabled(): Promise<boolean> {
   return (await load()).autoUpdateChecks
 }
 
-// ---------------------------------------------------------------------------
-// Secrets (never exposed to the renderer)
+export async function getDiffHideWhitespace(): Promise<boolean> {
+  return (await load()).hideWhitespaceInDiff
+}
 
-/**
- * Read a secret sidecar written by {@link writeSecretFile}: decrypted when
- * safeStorage is available, verbatim when it is not. Any unreadable,
- * undecryptable or empty file reads as null so callers treat it as absent.
- */
+
 export async function readSecretFile(path: string): Promise<string | null> {
   try {
     if (!existsSync(path)) return null
@@ -354,7 +551,6 @@ export async function readSecretFile(path: string): Promise<string | null> {
   }
 }
 
-/** Store a secret; an empty value truncates the file (i.e. clears it). */
 export async function writeSecretFile(
   path: string,
   value: string
@@ -370,9 +566,6 @@ export async function writeSecretFile(
     ? safeStorage.encryptString(trimmed)
     : Buffer.from(trimmed, 'utf8')
   await mkdir(app.getPath('userData'), { recursive: true })
-  // 0600: on systems without a keychain (safeStorage unavailable) the secret
-  // is stored verbatim — keep it owner-only on POSIX instead of the umask
-  // default.
   await writeFile(path, buf, { mode: 0o600 })
 }
 
@@ -391,6 +584,18 @@ export async function getAiConfig(): Promise<{
   apiKey: string | null
 }> {
   const s = await load()
+  const provider = resolveAiProviderBase(
+    s.ai.providers,
+    s.ai.selectedProviderId
+  )
+  if (provider !== null) {
+    return {
+      baseUrl: provider.baseUrl,
+      model: provider.model,
+      customInstructions: s.ai.customInstructions,
+      apiKey: await readSecretFile(aiProviderKeyPath(provider.id))
+    }
+  }
   return {
     baseUrl: s.ai.baseUrl,
     model: s.ai.model,

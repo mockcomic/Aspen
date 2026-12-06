@@ -1,29 +1,3 @@
-/**
- * Generates the Aspen icon set from the single design source of truth,
- * `resources/aspen-icon.svg`.
- *
- *   npm run icons
- *
- * The geometry is redrawn here (see MARK below — keep the two in step) and
- * rasterized with signed-distance fields at supersampled coverage, so the
- * build needs no image library, no Chromium and no network: `node` alone
- * produces PNG, ICO and the macOS source. The mark is exact-primitives
- * apart from the leaf silhouette: a closed polygon shared with the SVG as
- * data (resources/logo-aspen/leaf-path.json), capsules for the veins, and
- * circles for the commits — which an SDF covers better than any bitmap
- * scaler would.
- *
- * The color model, like the SVG: a flat deep-forest-green leaf with its
- * petiole; the commit graph knocked out of it in warm white; golden yellow
- * in exactly one place, the right-hand commit. At 32 px and below the pass
- * switches to the simplified cut (heavier veins, larger nodes) so the graph
- * survives at taskbar and tray size.
- *
- * Outputs (all under resources/icons/):
- *   png/{size}x{size}.png   — 16…1024, also the linux.icon directory
- *   aspen.ico               — 16…256, for win.icon and the runtime window icon
- *   aspen.png               — 1024, for mac.icon (electron-builder builds the icns)
- */
 import { mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { deflateSync } from 'zlib'
 import { join } from 'path'
@@ -36,25 +10,15 @@ const pngDir = join(iconDir, 'png')
 const PNG_SIZES = [16, 24, 32, 48, 64, 96, 128, 256, 512, 1024]
 const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256]
 
-/** Mirror of resources/aspen-icon.svg, in that file's 512-unit space. */
 const MARK = {
   canvas: 512,
   leaf: '#215c4a',
   vein: '#fbf7ea',
   accent: '#e3ac38',
-  /** The leaf silhouette as [x, y] pairs: traced from the selected ComfyUI
-   *  render (provenance in resources/logo-aspen/GENERATION.md) and
-   *  simplified to straight segments. Loaded from the shared path file so
-   *  the SVG and this rasterizer can never drift apart. */
   leafPath: JSON.parse(
     readFileSync(join(root, 'resources', 'logo-aspen', 'leaf-path.json'), 'utf8')
   ),
-  /** The petiole: a 24-unit-wide bar under the leaf, rounded r 12 at both
-   *  ends (the top end hides inside the leaf, so it reads as one shape). */
   stem: { x: 256, top: 444, bottom: 484, halfWidth: 12, radius: 12 },
-  /** The commit graph, full weight (SVG parity): r 17 capsules — a trunk
-   *  from just under the tip to the base, forking at forkY into one commit
-   *  on each side — with r 40 commit discs. */
   graph: {
     trunkX: 256,
     topY: 148,
@@ -65,8 +29,6 @@ const MARK = {
     veinWidth: 34,
     nodeRadius: 40
   },
-  /** The small-size cut: same topology, heavier strokes, so the graph
-   *  survives the 16 px and 24 px tiles instead of merging into a blob. */
   graphSmall: {
     trunkX: 256,
     topY: 150,
@@ -81,7 +43,6 @@ const MARK = {
 
 const CRC_TABLE = buildCrcTable()
 
-/* ------------------------------------------------------------------ geometry */
 
 function pointInPolygon(x, y, poly) {
   let inside = false
@@ -101,8 +62,6 @@ function distanceToSegment(x, y, [ax, ay], [bx, by]) {
   return Math.hypot(x - (ax + t * abx), y - (ay + t * aby))
 }
 
-/** Signed distance to the leaf polygon: negative inside, nearest edge
- *  distance outside. Exact for any closed non-self-intersecting polygon. */
 function distanceToLeaf(x, y, poly) {
   let nearest = Infinity
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -111,7 +70,6 @@ function distanceToLeaf(x, y, poly) {
   return pointInPolygon(x, y, poly) ? -nearest : nearest
 }
 
-/** Signed distance to the petiole (rounded box). */
 function distanceToStem(x, y) {
   const { x: cx, top, bottom, halfWidth, radius } = MARK.stem
   const half = (bottom - top) / 2
@@ -121,7 +79,6 @@ function distanceToStem(x, y) {
   return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r
 }
 
-/** The three capsule axes of the commit graph. */
 function graphAxes(g) {
   return [
     { a: [g.trunkX, g.topY], b: [g.trunkX, g.bottomY] },
@@ -130,7 +87,6 @@ function graphAxes(g) {
   ]
 }
 
-/** The three commit discs; the right-hand one carries the single accent. */
 function nodeCenters(g) {
   return [
     { x: g.trunkX, y: g.topY, accent: false },
@@ -139,20 +95,13 @@ function nodeCenters(g) {
   ]
 }
 
-/* ----------------------------------------------------------------- rasterize */
 
-/**
- * Coverage-per-sample anti-aliasing: each target pixel averages
- * samples × samples analytic coverages, which keeps the 16 px cut as crisp as
- * the 1024 px sheet without a resampler anywhere in the loop.
- */
 function rasterize(size, samples) {
   const buffer = new Uint8Array(size * size * 4)
   const leaf = parseHex(MARK.leaf)
   const vein = parseHex(MARK.vein)
   const accent = parseHex(MARK.accent)
   const scale = MARK.canvas / size
-  // One target pixel of edge falloff, expressed in 512-space.
   const softness = scale
   const g = size <= 32 ? MARK.graphSmall : MARK.graph
   const poly = MARK.leafPath
@@ -188,8 +137,6 @@ function rasterize(size, samples) {
       }
       const samplesTotal = samples * samples
       const aLeaf = leafCoverage / samplesTotal
-      // Every layer sits on the leaf: un-premultiply by the leaf's coverage
-      // so the shared edges stay one alpha value.
       const aVein = aLeaf === 0 ? 0 : veinCoverage / samplesTotal / aLeaf
       const aAccent = aLeaf === 0 ? 0 : accentCoverage / samplesTotal / aLeaf
       let [r, g2, b] = leaf
@@ -209,7 +156,6 @@ function rasterize(size, samples) {
   return buffer
 }
 
-/** Distance-to-coverage, saturated by a smoothstep so the rim stays even. */
 function coverage(distance, softness) {
   let t = 0.5 - distance / softness
   t = t < 0 ? 0 : t > 1 ? 1 : t
@@ -225,25 +171,23 @@ function parseHex(value) {
   return [0, 2, 4].map(i => parseInt(digits.slice(i, i + 2), 16))
 }
 
-/* ------------------------------------------------------------------ encoders */
 
-/** Minimal 8-bit RGBA PNG: signature + IHDR + one zlib IDAT + IEND. */
 function encodePng(size, rgba) {
   const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
   const ihdr = Buffer.alloc(13)
   ihdr.writeUInt32BE(size, 0)
   ihdr.writeUInt32BE(size, 4)
-  ihdr[8] = 8 // bit depth
-  ihdr[9] = 6 // truecolour with alpha
-  ihdr[10] = 0 // deflate
-  ihdr[11] = 0 // filter method
-  ihdr[12] = 0 // no interlace
+  ihdr[8] = 8
+  ihdr[9] = 6
+  ihdr[10] = 0
+  ihdr[11] = 0
+  ihdr[12] = 0
 
   const stride = size * 4
   const raw = Buffer.alloc((stride + 1) * size)
   for (let y = 0; y < size; y++) {
-    raw[y * (stride + 1)] = 0 // filter 0 (None) on every scanline
+    raw[y * (stride + 1)] = 0
     raw.set(rgba.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1)
   }
 
@@ -280,14 +224,10 @@ function crc32(bytes) {
   return (c ^ 0xffffffff) >>> 0
 }
 
-/**
- * ICO container with PNG image entries: ICONDIR + ICONDIRENTRY[] + payloads.
- * A 256 px entry stores its dimension as 0, which readers read as 256.
- */
 function buildIco(entries) {
   const header = Buffer.alloc(6)
-  header.writeUInt16LE(0, 0) // reserved
-  header.writeUInt16LE(1, 2) // type: icon
+  header.writeUInt16LE(0, 0)
+  header.writeUInt16LE(1, 2)
   header.writeUInt16LE(entries.length, 4)
 
   const directory = Buffer.alloc(entries.length * 16)
@@ -296,12 +236,12 @@ function buildIco(entries) {
   entries.forEach((entry, index) => {
     const at = index * 16
     const dimension = entry.size >= 256 ? 0 : entry.size
-    directory.writeUInt8(dimension, at) // width
-    directory.writeUInt8(dimension, at + 1) // height
-    directory.writeUInt8(0, at + 2) // palette count
-    directory.writeUInt8(0, at + 3) // reserved
-    directory.writeUInt16LE(1, at + 4) // color planes
-    directory.writeUInt16LE(32, at + 6) // bits per pixel
+    directory.writeUInt8(dimension, at)
+    directory.writeUInt8(dimension, at + 1)
+    directory.writeUInt8(0, at + 2)
+    directory.writeUInt8(0, at + 3)
+    directory.writeUInt16LE(1, at + 4)
+    directory.writeUInt16LE(32, at + 6)
     directory.writeUInt32LE(entry.png.byteLength, at + 8)
     directory.writeUInt32LE(offset, at + 12)
     offset += entry.png.byteLength
@@ -311,7 +251,6 @@ function buildIco(entries) {
   return Buffer.concat([header, directory, ...payloads])
 }
 
-/* ---------------------------------------------------------------------- run */
 
 mkdirSync(pngDir, { recursive: true })
 

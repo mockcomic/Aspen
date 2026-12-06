@@ -27,7 +27,6 @@ describe('parseVersionCore', () => {
     expect(parseVersionCore('1')).toBeNull()
     expect(parseVersionCore('nightly')).toBeNull()
     expect(parseVersionCore('')).toBeNull()
-    // Absurd widths must not silently become huge numbers.
     expect(parseVersionCore('99999999999999999999.0.0')).toBeNull()
   })
 })
@@ -47,8 +46,6 @@ describe('isVersionNewer', () => {
   it('is not newer for equal versions, older candidates, or equal cores with a prerelease suffix', () => {
     expect(isVersionNewer('0.1.0', '0.1.0')).toBe(false)
     expect(isVersionNewer('0.2.0', '0.1.0')).toBe(false)
-    // 0.1.0-beta.1 names the same release core; promoting a beta onto a
-    // stable install is not an update.
     expect(isVersionNewer('0.1.0', '0.1.0-beta.1')).toBe(false)
   })
 
@@ -88,6 +85,21 @@ describe('sanitizeRelease', () => {
     expect(rel?.assets[0].sha256).toBe('a'.repeat(64))
   })
 
+  it('carries the release body through as notes', () => {
+    const rel = sanitizeRelease({
+      tag_name: 'v0.4.0',
+      published_at: '2026-07-01T00:00:00Z',
+      body: '## Highlights\n- faster diffs'
+    })
+    expect(rel?.notes).toContain('faster diffs')
+    expect(
+      sanitizeRelease({
+        tag_name: 'v0.4.1',
+        published_at: '2026-07-01T00:00:00Z'
+      })?.notes
+    ).toBe('')
+  })
+
   it('round-trips its own sanitized shape (the update-info.json cache path)', () => {
     const first = sanitizeRelease({
       tag_name: 'v0.3.1',
@@ -105,8 +117,6 @@ describe('sanitizeRelease', () => {
     expect(sanitizeRelease({ tag_name: 'bad tag!', published_at: '2026-01-01T00:00:00Z' })).toBeNull()
     expect(sanitizeRelease({ tag_name: 'v1.0.0' })).toBeNull()
     expect(sanitizeRelease({ tag_name: 'v1.0.0', published_at: 'not-a-date' })).toBeNull()
-    // A tag-shaped string that is not a version survives sanitizing with a
-    // null core — decide() then treats it as "never newer", not as garbage.
     const nightly = sanitizeRelease({ tag_name: 'nightly', published_at: '2026-01-01T00:00:00Z' })
     expect(nightly?.version).toBeNull()
   })

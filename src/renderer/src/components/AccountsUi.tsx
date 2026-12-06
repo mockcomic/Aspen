@@ -16,12 +16,6 @@ import { call } from '../api'
 import { useStore, useStoreState } from '../store'
 import { relativeTime } from '../time'
 
-/**
- * Shared hosted-account UI: the settings rows, the sign-in panel (browser
- * flows, the one-step OAuth-app setup they need, and the token fallback), and
- * the clone dialog's account repository pane. Tokens never appear here — only
- * logins, badges, and one-way inputs.
- */
 
 const TOKEN_PAGES: Record<AccountProvider, string> = {
   github: 'https://github.com/settings/tokens',
@@ -33,7 +27,6 @@ function providerLabel(account: Pick<AccountInfo, 'provider' | 'apiBase'>): stri
   return 'GitLab'
 }
 
-/** 'github.com' for cloud, the instance host for self-hosted. */
 function instanceLabel(account: AccountInfo): string | null {
   const cloud =
     account.provider === 'github'
@@ -47,12 +40,10 @@ function instanceLabel(account: AccountInfo): string | null {
   }
 }
 
-/** The account's profile page on the provider's site, when derivable. */
 function profileUrl(account: AccountInfo): string | null {
   try {
     const url = new URL(account.apiBase)
     if (account.provider === 'github') {
-      // The stored apiBase is the REST root; profiles live on the site.
       if (url.hostname.toLowerCase() === 'api.github.com') {
         return `https://github.com/${encodeURIComponent(account.login)}`
       }
@@ -74,11 +65,6 @@ function initials(name: string): string {
   return (first + second).toUpperCase()
 }
 
-/**
- * The account's real avatar once main has fetched it (as a data: URL —
- * the CSP never needs a remote image source); the initials circle is the
- * loading and unavailable state.
- */
 function AccountAvatar({ account }: { account: AccountInfo }): JSX.Element {
   const state = useStoreState()
   const src = state.avatars[account.id]
@@ -92,7 +78,6 @@ function AccountAvatar({ account }: { account: AccountInfo }): JSX.Element {
   )
 }
 
-/** The signed-accounts rows in Preferences → Accounts. */
 export function AccountList(): JSX.Element {
   const state = useStoreState()
   const store = useStore()
@@ -152,15 +137,6 @@ export function AccountList(): JSX.Element {
   )
 }
 
-/**
- * Sign-in panel: the two code/browser buttons — always clickable, running the
- * real flow when an application id is configured and opening the one-step
- * setup in place when it is not (GitHub: the device one-time code only;
- * GitLab: browser OAuth) — plus the token form that works everywhere
- * (self-hosted included). Pending sign-ins render their waiting state
- * here; polling lives in the store so closing the dialog never strands the
- * flow.
- */
 export function SignInPanel({
   onSuccess
 }: {
@@ -180,16 +156,11 @@ export function SignInPanel({
   const error = state.signInError
 
   useEffect(() => {
-    // A completed or failed sign-in (by the store's poller) clears the
-    // panel's transient notice so the error/success line owns the space.
     if (challenge === null) return
     setNotice(null)
   }, [challenge])
 
-  /** Hand the flow to main: authorize page (or device code) + polling. */
   const runFlow = (which: AccountProvider): void => {
-    // The optional instance line doubles as the enterprise/self-hosted
-    // root for both providers' browser flows.
     const trimmed = instance.trim()
     void store.startBrowserSignIn(which, trimmed.length > 0 ? trimmed : undefined)
   }
@@ -199,9 +170,6 @@ export function SignInPanel({
     const configured =
       support != null &&
       (which === 'github' ? support.hasGitHubClientId : support.hasGitLabClientId)
-    // No id means the provider has nothing to authorize against yet, so the
-    // click asks for the id here instead of doing nothing: a greyed button
-    // reads as "Aspen can't sign in", which is not the truth.
     if (!configured) {
       setSetupFor(which)
       return
@@ -277,15 +245,11 @@ export function SignInPanel({
             setNotice('Code copied.')
           }}
           onUseOwnApp={(): void => {
-            // Cancel the code riding on the built-in id, then ask for the
-            // user's own; saving restarts the sign-in with it.
             store.cancelBrowserSignIn()
             setSetupFor('github')
           }}
         />
-          {/* The Copy button's promise lives in `notice` — invisible unless
-              the progress branch renders it too: a mistyped one-time code
-              wastes the whole flow, so confirm the copy. */}
+          {}
           {notice !== null && <p className="signin-notice">{notice}</p>}
         </>
       )}
@@ -346,15 +310,6 @@ export function SignInPanel({
   )
 }
 
-/**
- * The one-step OAuth-app setup a code/browser sign-in needs the first time:
- * the registration page for the server being signed into, the callback URL
- * to type in (copyable, since a single wrong character silently breaks the
- * redirect — GitLab only; GitHub's device flow registers no callback), the
- * traps, and one paste box. Saving is the same settings
- * write the Browser-sign-in-apps drawer does, so the id shows up there
- * afterwards; the caller then starts the sign-in flow immediately.
- */
 function SignInAppSetup({
   provider,
   instance,
@@ -493,12 +448,6 @@ function SignInAppSetup({
   )
 }
 
-/**
- * The waiting state of a live sign-in: GitHub's code screen (the code, a copy
- * button, and the link that opens github.com/login/device) or GitLab's
- * redirect hand-off. Polling lives in the store, so this component only
- * renders what the challenge already carries.
- */
 function BrowserSignInProgress({
   onCopy,
   onUseOwnApp
@@ -570,7 +519,6 @@ function BrowserSignInProgress({
   )
 }
 
-/** One pane of the clone dialog: an account's hosted repositories. */
 export interface RepoPaneState {
   readonly items: ReadonlyArray<RemoteRepository>
   readonly nextCursor: string | null
@@ -618,9 +566,6 @@ export function RemoteRepoPane({
 }): JSX.Element {
   const [visibility, setVisibility] = useState<VisibilityFilter>('all')
   const needle = search.trim().toLowerCase()
-  // Search is applied provider-side for both hosts (GitHub via the Search
-  // API, GitLab via ?search=); this re-filter is instant and free — it also
-  // covers description matches and partial keystrokes mid-debounce.
   const visible = pane.items.filter(r => {
     if (visibility === 'public' && r.isPrivate) return false
     if (visibility === 'private' && !r.isPrivate) return false

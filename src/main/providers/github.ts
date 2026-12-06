@@ -15,27 +15,11 @@ import {
 } from './http'
 import type { ProviderClient, ProviderIdentity, RepoPageRequest } from './types'
 
-/**
- * GitHub REST client for account browsing.
- *
- * Without a search term this pages `/user/repos` (GitHub has no text
- * parameter there) and honors `sort`. With a search term it switches to the
- * Search API — `user:{login}` plus `org:` clauses for every owner seen in
- * previously loaded pages, so organization repositories are findable too.
- * The Search API has its own rate limit; a refused call surfaces as a
- * friendly error and the list view still filters loaded items client-side.
- */
 
 export const GITHUB_COM_API = 'https://api.github.com'
 
-/** Org owners learned from /user/repos pages, per account (search scoping). */
 const seenOwners = new Map<string, Set<string>>()
 
-/**
- * Normalize whatever the user pastes (host, web URL, API root) to a REST
- * root. github.com maps to api.github.com; any other host gets `/api/v3`
- * appended when not already present (GitHub Enterprise's REST root).
- */
 export function normalizeGitHubApiBase(raw: string | undefined): string {
   const value =
     raw === undefined || raw.trim().length === 0
@@ -51,13 +35,11 @@ export function normalizeGitHubApiBase(raw: string | undefined): string {
   return `${url.origin}/api/v3`
 }
 
-/** Host a git remote/clone URL for this account uses (for the auth retry). */
 export function githubRepoHost(apiBase: string): string {
   const host = new URL(apiBase).hostname.toLowerCase()
   return host === 'api.github.com' ? 'github.com' : host
 }
 
-/** A site root for GitHub's OAuth endpoints (api.github.com → github.com). */
 export function githubSiteRoot(apiBase: string): string {
   if (apiBase === GITHUB_COM_API) return 'https://github.com'
   return new URL(apiBase).origin
@@ -77,14 +59,6 @@ export function mapGitHubIdentity(
   }
 }
 
-/**
- * The email a git commit should carry for this account. GitHub's public
- * `email` field is whatever the user chose to show and may be unverified or
- * empty; `/user/emails` is authoritative, so its primary verified address
- * wins. The documented noreply alias (`ID+login@users.noreply.github.com`)
- * is the fallback: it is GitHub-owned, routes mail, and hides the real
- * address from commit metadata — the safe default when nothing else is set.
- */
 export function pickGitHubEmail(
   user: Record<string, unknown>,
   emails: unknown
@@ -122,7 +96,6 @@ export function mapGitHubRepo(
     accountId,
     fullName,
     name: str(json.name) ?? fullName.split('/').pop() ?? fullName,
-    // `private` is the classic field; `visibility` is its string successor.
     isPrivate: bool(json.private) || json.visibility === 'private',
     cloneUrl,
     sshUrl: str(json.ssh_url),
@@ -154,14 +127,12 @@ export function mapGitHubRepoPage(
   perPage: number
 ): RemoteRepoPage {
   const items = mapRepoArray(body, accountId)
-  // GitHub has no cursor: a full page means "ask for the next number".
   return {
     items,
     nextCursor: items.length === perPage ? String(page + 1) : null
   }
 }
 
-/** A Search API page: same repo schema under `items`, same paging rule. */
 export function mapGitHubSearchPage(
   body: unknown,
   accountId: string,
@@ -178,7 +149,6 @@ export function mapGitHubSearchPage(
   }
 }
 
-/** The owner half of a `full_name`. */
 function ownerOf(repo: Pick<RemoteRepository, 'fullName'>): string {
   const cut = repo.fullName.indexOf('/')
   return cut > 0 ? repo.fullName.slice(0, cut) : repo.fullName
@@ -200,7 +170,6 @@ function rememberOwners(
   }
 }
 
-/** Query-syntax characters that would derail a pasted search term. */
 function sanitizeSearch(text: string): string {
   return text
     .replace(/["\u201c\u201d]/g, ' ')
@@ -209,10 +178,6 @@ function sanitizeSearch(text: string): string {
     .trim()
 }
 
-/**
- * The Search API query for an account: the user's own repositories plus any
- * organization already visible to them (max 5 orgs), forks included.
- */
 export function buildGitHubSearchQuery(
   login: string,
   owners: Iterable<string>,
@@ -221,15 +186,14 @@ export function buildGitHubSearchQuery(
   const cleaned = sanitizeSearch(text)
   const parts = [cleaned.length > 0 ? cleaned : '']
   for (const owner of owners) {
-    if (owner === login) continue // covered by the user: qualifier
-    if (parts.length >= 6) break // search text + ≤5 owner qualifiers
+    if (owner === login) continue
+    if (parts.length >= 6) break
     parts.push(`org:${owner}`)
   }
   parts.push(`user:${login}`, 'fork:true')
   return parts.filter(p => p.length > 0).join(' ')
 }
 
-/** The `sort`/`direction` pair for /user/repos, or none for provider default. */
 export function githubListSortParams(sort: RemoteRepoSort | undefined): string {
   switch (sort) {
     case 'pushed':
@@ -251,11 +215,6 @@ function authHeaders(token: string): Record<string, string> {
   }
 }
 
-/**
- * The POST /user/repos body for a create request. `organization` is added
- * only when the chosen owner is not the account itself — GitHub treats a
- * missing `organization` as "under the authenticated user".
- */
 export function buildGitHubCreateRepoBody(
   login: string,
   request: CreateRepoRequest
@@ -269,7 +228,6 @@ export function buildGitHubCreateRepoBody(
   return body
 }
 
-/** The POST URL that forks `parentFullName` into the caller's namespace. */
 export function githubForkUrl(apiBase: string, parentFullName: string): string {
   const encoded = parentFullName
     .split('/')
@@ -278,7 +236,6 @@ export function githubForkUrl(apiBase: string, parentFullName: string): string {
   return `${apiBase}/repos/${encoded}/forks`
 }
 
-/** The GET URL of a repository's API record (fork readiness polling). */
 export function githubRepoUrl(apiBase: string, fullName: string): string {
   const encoded = fullName
     .split('/')
@@ -287,17 +244,11 @@ export function githubRepoUrl(apiBase: string, fullName: string): string {
   return `${apiBase}/repos/${encoded}`
 }
 
-/**
- * A personal fork always keeps the parent's repository name; that lets the
- * fork flow know the fork's full name (and a good web URL for errors) even
- * when GitHub's 202 body is sparse.
- */
 export function expectedForkFullName(login: string, parentFullName: string): string {
   const parentName = parentFullName.split('/').pop() ?? parentFullName
   return `${login}/${parentName}`
 }
 
-/** Everything fork readiness polling takes from its environment. */
 export interface ForkPollingDeps {
   readonly fetchJson: (url: string, init?: RequestInit) => Promise<ApiResponse>
   readonly sleep: (ms: number) => Promise<void>
@@ -305,15 +256,6 @@ export interface ForkPollingDeps {
   readonly intervalMs: number
 }
 
-/**
- * Poll `GET /repos/{forkFullName}` until the fork's record reads back as a
- * repository — GitHub answers the POST with 202 while the copy is still
- * being made, and a push must not race that. The fresh record (with the
- * fork's real default branch and URLs) is what the caller gets. A 404 keeps
- * the loop waiting; any other failure surfaces as the provider's own
- * message; the deadline ends with a message naming the fork's page, because
- * the fork will exist — soon.
- */
 export async function pollGitHubForkReady(
   deps: ForkPollingDeps,
   apiBase: string,
@@ -355,17 +297,10 @@ const liveForkPollingDeps: ForkPollingDeps = {
   intervalMs: FORK_POLL_INTERVAL_MS
 }
 
-/** True when the request should land somewhere other than the user's own space. */
 function ownerIsDifferent(login: string, owner: string): boolean {
-  // GitHub logins (users and orgs) are case-insensitive.
   return owner.trim().length > 0 && owner.trim().toLowerCase() !== login.toLowerCase()
 }
 
-/**
- * Map a GET /user/orgs array to organization owners. Entries without a login
- * are skipped rather than half-mapped; the account's own user entry is
- * prepended by the caller, so it never appears twice here.
- */
 export function mapGitHubOrgOwners(body: unknown): ProviderOwner[] {
   const owners: ProviderOwner[] = []
   if (!Array.isArray(body)) return owners
@@ -378,7 +313,6 @@ export function mapGitHubOrgOwners(body: unknown): ProviderOwner[] {
   return owners
 }
 
-/** The owner list for the publish picker: the account itself, then its orgs. */
 export function buildGitHubOwners(
   login: string,
   orgsBody: unknown
@@ -401,10 +335,6 @@ export const githubClient: ProviderClient = {
   async validate(apiBase, token) {
     const res = await apiFetch(`${apiBase}/user`, { headers: authHeaders(token) })
     if (!res.ok) fail(res)
-    // Best-effort companion call: /user/emails is authoritative for which
-    // addresses are verified. A failure here (scope-less token, Enterprise
-    // quirk, offline mid-flow) leaves `email` null, which only costs the
-    // identity prefills — never the sign-in itself.
     let emails: unknown = null
     try {
       const emailRes = await apiFetch(`${apiBase}/user/emails`, {
@@ -412,7 +342,6 @@ export const githubClient: ProviderClient = {
       })
       if (emailRes.ok) emails = emailRes.json
     } catch {
-      /* optional enrichment, not a gate */
     }
     const identity = mapGitHubIdentity(res.json, emails)
     if (identity === null) {
@@ -426,8 +355,6 @@ export const githubClient: ProviderClient = {
     const perPage = Math.min(100, Math.max(1, request.perPage))
     const search = request.search.trim()
     if (search.length > 0) {
-      // Remembered owners come from earlier /user/repos pages; the account
-      // itself is always covered by `user:`.
       const owners = new Set<string>([account.login, ...(seenOwners.get(account.id) ?? [])])
       const query = buildGitHubSearchQuery(account.login, owners, search)
       const url =
@@ -472,13 +399,6 @@ export const githubClient: ProviderClient = {
     return created
   },
 
-  /**
-   * Fork the parent under the account's own login and wait for GitHub to
-   * finish making it (see pollGitHubForkReady). A fork that already exists
-   * from an earlier day answers the POST with a refusal — when the account's
-   * own record is verifiably that same fork, the flow converges on it
-   * instead of erroring, so re-running the verb never dead-ends.
-   */
   async forkRepo(apiBase, account, token, _authKind, parentFullName) {
     const segments = parentFullName.split('/').filter(s => s.length > 0)
     if (segments.length < 2) {
@@ -493,9 +413,6 @@ export const githubClient: ProviderClient = {
     })
     if (res.ok) return pollGitHubForkReady(liveForkPollingDeps, apiBase, token, account.id, forkFullName, forkWebUrl)
 
-    // Refused — GitHub answers "you already forked this" with a 403/409/422
-    // on the POST. Accept only a record that really is this account's fork
-    // of exactly this parent; anything else keeps the refusal message.
     const existingRes = await apiFetch(githubRepoUrl(apiBase, forkFullName), {
       headers: authHeaders(token)
     })
@@ -509,10 +426,6 @@ export const githubClient: ProviderClient = {
   }
 }
 
-/**
- * True when a repository record is a fork whose parent is `parentFullName`
- * (case-insensitive, like every GitHub path comparison).
- */
 function isForkOf(json: Record<string, unknown>, parentFullName: string): boolean {
   const parent = json.parent
   if (parent === null || typeof parent !== 'object') return false

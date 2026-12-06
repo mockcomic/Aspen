@@ -37,11 +37,6 @@ import { getPathsDiffText } from '../src/main/git/diff'
 import { abortOperation, continueOperation } from '../src/main/git/workflow'
 import { appendGitignoreRules, gitignoreRuleFor } from '../src/main/git/ignore'
 
-/**
- * Integration coverage for the git verb modules: runs the real `git` binary in
- * a throwaway repository, which is what catches wrong argv. Requires git on
- * PATH (a documented app requirement); if it is missing, beforeAll fails loud.
- */
 
 let repo = ''
 let origin = ''
@@ -56,9 +51,7 @@ function write(path: string, content: string): void {
   writeFileSync(join(repo, ...path.split('/')), content, 'utf8')
 }
 
-/** Discards every leftover change so each test starts from a clean tree. */
 async function resetClean(): Promise<void> {
-  // -x too: ignored files would otherwise survive a clean and confuse counts.
   await execGit(['reset', '--quiet', '.'], { cwd: repo })
   await execGit(['checkout', '--quiet', '.'], { cwd: repo })
   await execGit(['clean', '-qfdx'], { cwd: repo })
@@ -74,7 +67,6 @@ async function commitAll(message: string): Promise<string> {
 }
 
 beforeAll(async () => {
-  // Isolate from the developer's global/system config and hooks.
   process.env['GIT_CONFIG_GLOBAL'] = join(tmpdir(), 'aspen-it-no-global-config')
   process.env['GIT_CONFIG_SYSTEM'] = join(tmpdir(), 'aspen-it-no-system-config')
 
@@ -132,7 +124,6 @@ describe('git integration', () => {
     expect(body.startsWith('Update readme')).toBe(true)
     expect(body).toContain('More detail.')
 
-    // The unselected file is still dirty.
     expect((await getStatus(repo)).files.map(f => f.path)).toContain('notes.txt')
     await resetClean()
   })
@@ -209,7 +200,6 @@ describe('git integration', () => {
     const notes = (await getStatus(repo)).files.find(f => f.path === 'notes.txt')
     expect(notes).toBeDefined()
     expect(notes?.staged).toBe(true)
-    // The content survived the undo.
     expect(readFileSync(join(repo, 'notes.txt'), 'utf8')).toBe('work\n')
     await resetClean()
   })
@@ -248,13 +238,11 @@ describe('git integration', () => {
     await expect(undoLastCommit(repo, tip?.sha ?? '')).rejects.toThrow(
       /merge commit/i
     )
-    // The refusal must leave the merge untouched at the tip.
     expect(await git(['rev-parse', 'HEAD'])).toBe(tip?.sha)
     await git(['branch', '-D', 'undo-merge'])
   })
 
   describe('uncommitCommit', () => {
-    /** A branch with `a`, `b`, `c` commits on top of main, returning the SHAs. */
     async function seedBranch(name: string): Promise<[string, string, string]> {
       await git(['checkout', '-q', 'main'])
       await resetClean()
@@ -283,8 +271,6 @@ describe('git integration', () => {
       expect(summaries[0]).toBe('uc uc-mid third')
       expect(summaries).not.toContain('uc uc-mid second')
       expect(summaries).toContain('uc uc-mid first')
-      // The descendant was rewritten, so its SHA changed while the untouched
-      // ancestor stayed exactly where it was.
       const head = await git(['rev-parse', 'HEAD'])
       expect(head).not.toBe(c)
       expect(summaries.indexOf('uc uc-mid first')).toBe(1)
@@ -292,12 +278,10 @@ describe('git integration', () => {
         (await git(['rev-list', '--parents', '-n', '1', head])).split(/\s+/)[1]
       ).toBe(a)
 
-      // The dropped commit's changes are staged for the commit box again…
       const status = await getStatus(repo)
       const restaged = status.files.find(f => f.path === 'uc-mid-b.txt')
       expect(restaged?.staged).toBe(true)
       expect(readFileSync(join(repo, 'uc-mid-b.txt'), 'utf8')).toBe('b\n')
-      // …and nothing else reads as dirty.
       expect(status.files.map(f => f.path)).toEqual(['uc-mid-b.txt'])
 
       await cleanUpBranches('uc-mid')
@@ -306,7 +290,6 @@ describe('git integration', () => {
 
     it('treats a selected tip like the guarded soft reset, even with a dirty tree', async () => {
       const [, b, c] = await seedBranch('uc-tip')
-      // Extra uncommitted work — the soft-reset path must not touch it.
       write('uc-tip-dirty.txt', 'dirty\n')
 
       await uncommitCommit(repo, c)
@@ -321,15 +304,12 @@ describe('git integration', () => {
     it('refuses merges, roots, unknown commits and commits from other branches', async () => {
       const [, b] = await seedBranch('uc-refuse')
       await git(['checkout', '-q', 'main'])
-      // Make the merge a real merge: main must have diverged.
       write('uc-refuse-feature.txt', 'feature\n')
       await commitAll('uc refuse feature')
       await mergeBranch(repo, 'uc-refuse')
       const [tip] = await getLog(repo, { maxCount: 1 })
       expect(tip?.isMerge).toBe(true)
 
-      // A merge commit tip is refused by the delegated guarded undo, and its
-      // root parent cannot be uncommitted either.
       await expect(uncommitCommit(repo, tip?.sha ?? '')).rejects.toThrow(
         /This is a merge commit/
       )
@@ -341,8 +321,6 @@ describe('git integration', () => {
         uncommitCommit(repo, 'ffffffffffffffffffffffffffffffffffffffff')
       ).rejects.toThrow(/no longer exists in this repository/)
 
-      // A commit that exists but is not in the checked-out branch's history —
-      // true again once the merge above is reset away.
       await git(['reset', '--quiet', '--hard', 'HEAD^'])
       await expect(uncommitCommit(repo, b)).rejects.toThrow(
         /not in the current branch/
@@ -373,7 +351,6 @@ describe('git integration', () => {
       await expect(uncommitCommit(repo, b)).rejects.toThrow(
         /later merge commit is built on this one/
       )
-      // Untouched: still the merge on top of the original third commit.
       expect((await getLog(repo, { maxCount: 1 }))[0]?.isMerge).toBe(true)
       expect(
         (await getLog(repo, { maxCount: 5 })).map(entry => entry.summary)
@@ -461,7 +438,6 @@ describe('git integration', () => {
     expect(conflicted.inProgress.cherryPick).toBe(true)
     expect(conflicted.inProgress.revert).toBe(false)
 
-    // Continue refuses until the conflict is resolved.
     await expect(continueOperation(repo, 'cherryPick')).rejects.toThrow(
       /Resolve all 1 conflicted file/
     )
@@ -493,20 +469,17 @@ describe('git integration', () => {
     expect(listed[0].branch).toBe('main')
     expect(listed[0].label).toBe('stash@{0}')
 
-    // apply keeps the entry…
     await applyStash(repo, 0)
     expect((await getStatus(repo)).files).toHaveLength(2)
     expect(await listStashes(repo)).toHaveLength(1)
     await resetClean()
     expect((await getStatus(repo)).files).toHaveLength(0)
 
-    // …while pop removes it.
     await popStash(repo, 0)
     expect((await getStatus(repo)).files).toHaveLength(2)
     expect(await listStashes(repo)).toHaveLength(0)
     await resetClean()
 
-    // A stash with no message gets a generated one; drop discards it.
     write('discardme.txt', 'x\n')
     await stashAll(repo)
     expect((await getStatus(repo)).files).toHaveLength(0)
@@ -524,9 +497,6 @@ describe('git integration', () => {
     await commitAll('add body-check')
     write('body-check.txt', 'v2\n')
 
-    // A multi-line -m lands as subject + body on the stash commit. git
-    // prefixes the subject with `On <branch>: ` and flattens the *whole*
-    // message into %gs — %s/%b are what keep subject and body apart.
     await stashAll(repo, 'park the edit\n\nRaises body-check to v2.')
     let listed = await listStashes(repo)
     expect(listed).toHaveLength(1)
@@ -534,14 +504,10 @@ describe('git integration', () => {
     expect(listed[0].description).toBe('Raises body-check to v2.')
     expect(listed[0].branch).toBe('main')
 
-    // The entry's stored diff is visible for the AI summarizer.
     const diff = await getStashDiff(repo, 0)
     expect(diff).toContain('-v1')
     expect(diff).toContain('+v2')
 
-    // Rewriting keeps the changes, the entry's original date and the list
-    // size; later indices shift during the rebuild+drop but settle back to
-    // the original layout.
     const originalDate = (await listStashes(repo))[0].date
     write('second.txt', 'x\n')
     await stashAll(repo, 'second entry')
@@ -555,17 +521,12 @@ describe('git integration', () => {
     expect(retitled).toBeDefined()
     expect(retitled?.description).toBe('Same changes.')
     expect(retitled?.branch).toBe('main')
-    // commit-tree replays the original author/committer stamps, so the
-    // entry still reads as stashed when it was stashed.
     expect(retitled?.date).toBe(originalDate)
-    // The re-entered stash still carries the v2 edit.
     expect(retitled && (await getStashDiff(repo, retitled.index))).toContain('+v2')
 
     await dropStash(repo, 0)
     await dropStash(repo, 0)
     expect(await listStashes(repo)).toHaveLength(0)
-    // The dropped entries were the only holders of the v2 edit; the file on
-    // disk never saw it.
     expect(readFileSync(join(repo, 'body-check.txt'), 'utf8')).toBe('v1\n')
     await resetClean()
   })
@@ -633,7 +594,6 @@ describe('git integration', () => {
     expect(list.remote.every(b => b.remote === 'origin')).toBe(true)
     expect(list.remote.map(b => b.name)).not.toContain('HEAD')
 
-    // A remote branch with no local counterpart becomes a tracking branch.
     await git(['branch', '-D', 'conf'])
     await checkoutBranch(repo, 'conf', 'origin')
     const status = await getStatus(repo)
@@ -646,14 +606,11 @@ describe('git integration', () => {
     await resetClean()
     await git(['checkout', '-q', 'main'])
 
-    // Move main forward so older refs are strictly behind it.
     write('divergence.txt', 'main moves\n')
     await commitAll('branch divergence: main moves')
     const tip = (await execGit(['rev-parse', 'HEAD'], { cwd: repo })).stdout.trim()
     await git(['branch', 'behind-one', `${tip}^`])
 
-    // ahead-one: two local commits on top of main, pushed after the first,
-    // so its upstream is one commit behind it.
     await git(['checkout', '-q', '-b', 'ahead-one'])
     write('ahead.txt', 'ahead\n')
     await commitAll('branch divergence: ahead 1')
@@ -671,28 +628,22 @@ describe('git integration', () => {
     )
 
     expect(current?.name).toBe('main')
-    // The checked-out branch is never measured against itself.
     expect(current?.ahead).toBeUndefined()
     expect(current?.behind).toBeUndefined()
-    // main tracks origin/main and this test moved it one commit ahead.
     expect(current?.upstream).toBe('origin/main')
     expect(current?.upstreamAhead).toBe(1)
     expect(current?.upstreamBehind).toBe(0)
 
     expect(ahead).toMatchObject({ ahead: 2, behind: 0 })
     expect(behind).toMatchObject({ ahead: 0, behind: 1 })
-    // The remote-tracking ref was pushed before the second ahead commit.
     expect(remoteRow).toMatchObject({ ahead: 1, behind: 0 })
 
-    // Upstream tracking state rides along independently of vs-current.
     expect(ahead?.upstream).toBe('origin/ahead-one')
     expect(ahead?.upstreamAhead).toBe(1)
     expect(ahead?.upstreamBehind).toBe(0)
     expect(behind?.upstream).toBeUndefined()
     expect(behind?.upstreamAhead).toBeUndefined()
 
-    // Detached HEAD: vs-current divergence has no anchor, so no row carries it
-    // (upstream tracking state still parses, as it needs no HEAD).
     await git(['checkout', '-q', '--detach', 'HEAD'])
     const detached = await getBranches(repo)
     expect(
@@ -703,15 +654,12 @@ describe('git integration', () => {
     ).toBe(true)
     await git(['checkout', '-q', 'main'])
 
-    // A repository without commits must simply list (no refs exist yet, and
-    // nothing may run a rev-list against the unborn HEAD).
     const fresh = mkdtempSync(join(tmpdir(), 'aspen-unborn-'))
     await execGit(['init', '--initial-branch=main', '--quiet', fresh], {
       cwd: fresh
     })
     expect(await getBranches(fresh)).toEqual({ local: [], remote: [] })
 
-    // Leave the shared repo as we found it.
     await git(['push', '-q', 'origin', '--delete', 'ahead-one'])
     await git(['branch', '-D', 'ahead-one', 'behind-one'])
     await git(['update-ref', '-d', 'refs/remotes/origin/ahead-one'])
@@ -722,16 +670,12 @@ describe('git integration', () => {
     await commitAll('work on a branch that will be stranded')
     await git(['push', '-q', '--set-upstream', 'origin', 'stranded'])
 
-    // Tracked, in sync, and the ref is genuinely there: the probe answers no.
     const tracked = await getStatus(repo)
     expect(tracked.upstream).toBe('origin/stranded')
     expect(tracked.ahead).toBe(0)
     expect(tracked.behind).toBe(0)
     expect(tracked.upstreamGone).toBe(false)
 
-    // Someone else deletes the branch and the remote-tracking ref goes with it
-    // (a `fetch --prune`). git still reports +0 -0, which alone would read as
-    // a branch at peace.
     await git(['update-ref', '-d', 'refs/remotes/origin/stranded'])
     const gone = await getStatus(repo)
     expect(gone.upstream).toBe('origin/stranded')
@@ -739,11 +683,9 @@ describe('git integration', () => {
     expect(gone.behind).toBe(0)
     expect(gone.upstreamGone).toBe(true)
 
-    // The branch list says the same thing, from `%(upstream:track)`.
     const listed = await getBranches(repo)
     expect(listed.local.find(b => b.name === 'stranded')?.upstreamGone).toBe(true)
 
-    // Re-establish the ref: an in-sync branch is not a gone one again.
     await git(['push', '-q', '--set-upstream', 'origin', 'stranded'])
     expect((await getStatus(repo)).upstreamGone).toBe(false)
 
@@ -796,11 +738,6 @@ describe('git integration', () => {
   })
 
   describe('unpushed log', () => {
-    /**
-     * Branch `branch` with one commit the remote has, then `count` commits it
-     * does not. Returns the outgoing SHAs oldest first, so a newest-first log
-     * answer is that list reversed.
-     */
     async function seedOutgoing(
       branch: string,
       count: number
@@ -820,13 +757,8 @@ describe('git integration', () => {
     }
 
     async function cleanUpOutgoing(branch: string): Promise<void> {
-      // Clear the worktree first: `checkout main` refuses to carry staged
-      // changes over, and a case may leave exactly that behind.
       await resetClean()
       await git(['checkout', '-q', 'main'])
-      // All three deletes tolerate "already gone": this runs as a sweep before
-      // every case too, so a failed assertion cannot strand a branch, its
-      // remote ref, or the HEAD of the tests that follow.
       await execGit(['push', '-q', 'origin', '--delete', branch], {
         cwd: repo,
         successExitCodes: new Set([0, 1])
@@ -855,12 +787,8 @@ describe('git integration', () => {
 
       const only = await getLog(repo, { maxCount: 50, unpushed: 'only' })
       expect(only.map(c => c.sha)).toEqual([...shas].reverse())
-      // Restricting by the range is git's own answer, so its rows are outgoing
-      // by construction — no second walk needed to say so.
       expect(only.every(c => c.unpushed)).toBe(true)
 
-      // An unfiltered walk marks the same set, so a row's badge cannot disagree
-      // with the pill that counts it.
       const marked = await getLog(repo, { maxCount: 50, unpushed: 'mark' })
       expect(marked.filter(c => c.unpushed).map(c => c.sha)).toEqual(
         [...shas].reverse()
@@ -872,7 +800,6 @@ describe('git integration', () => {
         false
       )
 
-      // A plain query pays nothing for the question it did not ask.
       const plain = await getLog(repo, { maxCount: 50 })
       expect(plain.length).toBeGreaterThanOrEqual(marked.length)
       expect(plain.every(c => c.unpushed === false)).toBe(true)
@@ -894,19 +821,11 @@ describe('git integration', () => {
 
     it('keeps the list honest when the tracked ref is gone', async () => {
       await seedOutgoing('unp-gone', 1)
-      // The remote branch is deleted and the last-fetched value with it: git
-      // now reports +0 -0 against nothing, which would read as an empty list
-      // on a desk whose only verb is Publish.
       await git(['push', '-q', 'origin', '--delete', 'unp-gone'])
       await git(['update-ref', '-d', 'refs/remotes/origin/unp-gone'])
       expect((await getStatus(repo)).ahead).toBe(0)
 
       const only = await getLog(repo, { maxCount: 50, unpushed: 'only' })
-      // The fallback range has nothing left to subtract for this branch, so
-      // both of its commits are listed — the one the remote did receive
-      // included — along with any ancestor of the branch the remote never saw.
-      // That is the honest reading of a state with no count: the desk's only
-      // verb is Publish, and Publish sends all of it.
       const summaries = only.map(c => c.summary)
       expect(summaries).toContain('out unp-gone waiting 0')
       expect(summaries).toContain('out unp-gone pushed')
@@ -914,8 +833,6 @@ describe('git integration', () => {
     })
 
     it('calls every commit outgoing where no remote carries any', async () => {
-      // A repository with a lone commit and no remote at all: the fallback
-      // range has nothing to subtract, and "all of it" is the truth.
       const lone = mkdtempSync(join(tmpdir(), 'aspen-lone-'))
       const inLone = (args: ReadonlyArray<string>) =>
         execGit(args, { cwd: lone, timeoutMs: 30_000 })
@@ -934,7 +851,6 @@ describe('git integration', () => {
   })
 
   describe('bulk uncommit', () => {
-    /** Branch with one pushed commit and `count` outgoing ones. */
     async function seedBulk(
       branch: string,
       count: number
@@ -982,7 +898,6 @@ describe('git integration', () => {
       expect(removed).toHaveLength(3)
       expect(removed[0]).toBe(newest)
 
-      // HEAD sits on the pushed base; the three files are staged, not lost.
       const head = (await execGit(['rev-parse', 'HEAD'], { cwd: repo })).stdout.trim()
       expect(head).toBe(base)
       const status = await getStatus(repo)
@@ -1007,7 +922,6 @@ describe('git integration', () => {
 
     it('refuses when the range contains a merge', async () => {
       const { newest } = await seedBulk('bulk-merge', 1)
-      // A side branch merged into the outgoing tip: the range now holds a merge.
       await git(['checkout', '-q', '-b', 'bulk-merge-side'])
       write('bulk-merge-side.txt', 'side\n')
       await commitAll('bulk-merge side work')
@@ -1015,7 +929,6 @@ describe('git integration', () => {
       await execGit(['merge', '--no-ff', '--quiet', '-m', 'bulk-merge merge', 'bulk-merge-side'], {
         cwd: repo
       })
-      // HEAD is the merge now; expectedSha is the listed (stale) tip.
       const mergedHead = (await execGit(['rev-parse', 'HEAD'], { cwd: repo })).stdout.trim()
       await expect(uncommitAllUnpushed(repo, mergedHead)).rejects.toThrow(
         /contains a merge commit/
@@ -1053,17 +966,11 @@ describe('git integration', () => {
     expect(status.files.map(f => f.path)).not.toContain('ignored.log')
     expect(status.files.map(f => f.path)).toContain('keepme.txt')
 
-    // A directory rule keeps its trailing slash.
     expect(gitignoreRuleFor('build', true)).toBe('build/')
     await resetClean()
   })
 
   it('stage-all survives already-staged deletions', async () => {
-    // Regression: `git add -A -- <path>` aborts the whole command when a path
-    // matches neither the working tree nor the index. A deletion that is
-    // already fully staged is exactly that, so a stage-all over the sidebar
-    // file list used to fail with "fatal: pathspec … did not match any files"
-    // (exit 128) and nothing else got staged.
     await resetClean()
     write('todelete.txt', 'doomed\n')
     write('modified.txt', 'base\n')
@@ -1073,8 +980,6 @@ describe('git integration', () => {
     await execGit(['add', '-A', '--end-of-options', 'todelete.txt'], { cwd: repo })
     write('modified.txt', 'changed\n')
 
-    // Same call shape the renderer's stageAll makes: every status row,
-    // including the fully-staged deletion.
     await stagePaths(repo, ['todelete.txt', 'modified.txt'])
 
     const status = await getStatus(repo)
@@ -1086,16 +991,12 @@ describe('git integration', () => {
   })
 
   it('stage-all self-heals paths git refuses by name', async () => {
-    // A file the worktree check lets through but git rejects because it
-    // became ignored after the status snapshot (e.g. "Add to .gitignore" ran
-    // in between) must not fail the stage: addPaths drops the refused paths
-    // and retries so everything else still gets staged.
     await resetClean()
     write('.gitignore', '*.log\n')
     write('keep.txt', 'kept\n')
     await commitAll('seed ignore self-heal')
 
-    write('run.log', 'noise\n') // ignored, but present — passes existsSync
+    write('run.log', 'noise\n')
     write('sibling.txt', 'sibling\n')
 
     await expect(stagePaths(repo, ['run.log', 'sibling.txt'])).resolves.toBeUndefined()
@@ -1106,35 +1007,55 @@ describe('git integration', () => {
     await resetClean()
   })
 
+  it('stage-all self-heals paths collapsed under an ignored directory', async () => {
+    await resetClean()
+    mkdirSync(join(repo, 'cache', 'nested'), { recursive: true })
+    write('cache/data_0', 'blob\n')
+    write('cache/nested/blob.bin', 'blob\n')
+    await commitAll('seed cache files')
+
+    write('.gitignore', 'cache/\n')
+    await commitAll('ignore cache dir')
+
+    // Untrack the cache files while leaving them on disk, like `git rm --cached`.
+    await execGit(['rm', '-r', '--cached', '-q', '--', 'cache'], { cwd: repo })
+    write('sibling.txt', 'sibling\n')
+
+    // git refuses the cache paths by listing the collapsed directory "cache",
+    // not the individual files — stage-all must drop them and keep going.
+    await expect(
+      stagePaths(repo, ['cache/data_0', 'cache/nested/blob.bin', 'sibling.txt'])
+    ).resolves.toBeUndefined()
+
+    const status = await getStatus(repo)
+    expect(status.files.find(f => f.path === 'sibling.txt')?.staged).toBe(true)
+    expect(status.files.find(f => f.path === 'cache/data_0')?.staged).toBe(true)
+    expect(await git(['ls-files', '--end-of-options', 'cache'])).toBe('')
+    expect(existsSync(join(repo, 'cache', 'data_0'))).toBe(true)
+    await resetClean()
+  })
+
   it('AI diff payload survives paths missing from the working tree', async () => {
-    // Regression: Generate batched every checked path into one
-    // `git diff HEAD -- <paths>`; a single path the index does not know — a
-    // file deleted after the status snapshot (leftover .tmp-dbg-vog probes) —
-    // aborted the whole command with "fatal: <path>: no such path in the
-    // working tree." (exit 128) and the AI call never ran.
     await resetClean()
     write('README.md', '# hello payload\n')
     write('payload-new.txt', 'fresh content\n')
     mkdirSync(join(repo, '.tmp-probe'))
     write('.tmp-probe/explorer-probe.txt', 'doomed probe\n')
 
-    // Snapshot like generateCommitMessage does, then the probe file vanishes.
     const status = await getStatus(repo)
     const statusByPath = new Map(
       status.files.map(f => [f.path, { untracked: f.untracked, oldPath: f.oldPath }])
     )
     unlinkSync(join(repo, '.tmp-probe', 'explorer-probe.txt'))
 
-    // A ghost path that was never in the snapshot exercises the same guard
-    // from the renderer side (stale checkbox for a file long gone).
     const text = await getPathsDiffText(
       repo,
       [...statusByPath.keys(), '.tmp-probe/ghost.txt'],
       statusByPath
     )
-    expect(text).toContain('+# hello payload') // tracked modification, batched
-    expect(text).toContain('+fresh content') // untracked, synthesized
-    expect(text).not.toContain('doomed probe') // vanished path contributes nothing
+    expect(text).toContain('+# hello payload')
+    expect(text).toContain('+fresh content')
+    expect(text).not.toContain('doomed probe')
     await resetClean()
   })
 
@@ -1215,21 +1136,16 @@ describe('git integration', () => {
       write('mgmt-conflict.txt', 'ours\n')
       await commitAll('mgmt conflict ours')
       try {
-        // The module rewrites git's truncated first-line error into a
-        // "Merge conflict" message carrying the full CONFLICT output.
         await expect(mergeBranch(repo, 'mgmt-conf')).rejects.toThrow(
           /merge conflict/i
         )
         const paused = await getStatus(repo)
         expect(paused.inProgress.merge).toBe(true)
         expect(paused.conflictCount).toBe(1)
-        // While paused, the workflow guard (not the dirty-tree guard)
-        // answers, telling the user what to do with the merge in flight.
         await expect(mergeBranch(repo, 'main')).rejects.toThrow(
           /current merge\/rebase/
         )
       } finally {
-        // Never leave the shared repo mid-merge for the tests after this one.
         await abortOperation(repo, 'merge').catch(() => undefined)
       }
       const resumed = await getStatus(repo)
@@ -1263,8 +1179,6 @@ describe('git integration', () => {
       await commitAll('mgmt remote commit')
       await git(['push', '-q', 'origin', 'mgmt-remote'])
       await git(['checkout', '-q', 'main'])
-      // Only the remote-tracking ref remains: the merge must resolve
-      // `origin/mgmt-remote` from (name, remote) exactly like the UI sends it.
       await git(['branch', '-D', 'mgmt-remote'])
       await mergeBranch(repo, 'mgmt-remote', 'origin')
       const log = await getLog(repo, { maxCount: 10 })
@@ -1274,7 +1188,6 @@ describe('git integration', () => {
   })
 
   describe('sync verbs with no origin', () => {
-    /** A throwaway repo with one commit and no remote at all. */
     async function loneRepo(): Promise<string> {
       const dir = mkdtempSync(join(tmpdir(), 'aspen-noorigin-'))
       const g = (args: ReadonlyArray<string>) =>
@@ -1288,9 +1201,6 @@ describe('git integration', () => {
       return dir
     }
 
-    // The regression: on an origin-less repo the verbs used to run git
-    // blindly and surface `fatal: 'origin' does not appear to be a git
-    // repository`. They must refuse up front with the Publish recovery.
     const verbs = { push, pull, fetch }
     for (const [name, run] of Object.entries(verbs)) {
       it(`${name} refuses a repository with no origin, not a git fatal`, async () => {
@@ -1303,15 +1213,6 @@ describe('git integration', () => {
 
 })
 
-/**
- * The clone verb, end to end against real git. The regression these guard is
- * the destination itself: the dialog sends a parent folder plus a name, and the
- * folder usually does not exist yet — so main validates the parent and the name
- * and lets `git clone` lay the folder down, running the child from the parent
- * (which does exist). A clone that only works into a hand-made empty folder is a
- * Clone button that does not work, and a clone that mkdirs the destination
- * itself fails wherever the app process may not write there (EPERM).
- */
 describe('cloneRepository', () => {
   const tempDirs: string[] = []
 
@@ -1321,7 +1222,6 @@ describe('cloneRepository', () => {
     return dir
   }
 
-  /** A one-commit source to clone from, made fresh so each case stands alone. */
   async function seedSource(): Promise<string> {
     const source = temp('aspen-clone-src-')
     await execGit(['init', '--initial-branch=main', '--quiet', source], {
@@ -1405,8 +1305,6 @@ describe('cloneRepository', () => {
     await expect(
       cloneRepository(join(base, 'no-such-source.git'), base, 'repo')
     ).rejects.toThrow(/clone --progress .* failed \(exit 128\)/)
-    // git created the destination, so git removes it again — the retry must not
-    // be blocked by a folder the failed attempt introduced.
     expect(existsSync(join(base, 'repo'))).toBe(false)
     await cloneRepository(source, base, 'repo')
     expect(existsSync(join(base, 'repo', '.git'))).toBe(true)
@@ -1422,10 +1320,6 @@ describe('cloneRepository', () => {
   })
 
   it('never creates the destination in-process — git does', async () => {
-    // The app must not need permission to mkdir the user's folders: Electron
-    // has been observed failing that with EPERM inside ~/Documents while
-    // `git clone` into the same parent worked. Both verbs therefore hand the
-    // missing folder to git, which creates it as its own first act.
     const base = temp('aspen-init-parent-')
     const target = join(base, 'init-makes-me')
     await execGit(['init', '--quiet', target], { cwd: base })

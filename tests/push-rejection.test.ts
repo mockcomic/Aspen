@@ -10,9 +10,6 @@ import {
   isRemoteMovedAhead
 } from '../src/shared/push-rejection'
 
-// Real `git push` stderr shapes, "To <remote>" first line included — the
-// renderer only ever sees the first non-empty line of that output, which is
-// exactly why main replaces it for this rejection family.
 const FETCH_FIRST = `To github.com:owner/repo.git
  ! [rejected]          main -> main (fetch first)
 error: failed to push some refs to 'github.com:owner/repo.git'
@@ -34,8 +31,6 @@ const HOOK_FAILURE = `To github.com:owner/repo.git
  ! [pre-push rejected] main -> main (pre-push hook declined)
 error: failed to push some refs to 'github.com:owner/repo.git'`
 
-// The permission family: git's own first line is still "To <remote>", so
-// without a dedicated shape these all surfaced as that useless message.
 const DENIED_SSH = `ERROR: Permission to owner/repo.git denied to octo.
 fatal: Could not read from remote repository.
 
@@ -49,8 +44,6 @@ const WRITE_ACCESS = `remote: Write access to repository not granted.
 error: The requested URL returned error: 403 Forbidden
 fatal: unable to access 'https://github.com/owner/repo.git/'`
 
-// An ssh *authentication* failure (expired key), which the token-retry path
-// already answers — never a fork invitation.
 const PUBLICKEY_DENIED = `git@github.com: Permission denied (publickey).
 fatal: Could not read from remote repository.`
 
@@ -94,7 +87,6 @@ describe('isPushPermissionDenied', () => {
     expect(isPushPermissionDenied(BEHIND_TIP)).toBe(false)
     expect(isPushPermissionDenied(PROTECTED_BRANCH)).toBe(false)
     expect(isPushPermissionDenied(HOOK_FAILURE)).toBe(false)
-    // ssh authentication, owned by the token-retry path.
     expect(isPushPermissionDenied(PUBLICKEY_DENIED)).toBe(false)
     expect(isPushPermissionDenied('')).toBe(false)
   })

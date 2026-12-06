@@ -1,4 +1,3 @@
-/** Tiny relative-time formatter used by the history list. */
 export function relativeTime(isoDate: string): string {
   const then = new Date(isoDate).getTime()
   if (Number.isNaN(then)) return ''

@@ -3,19 +3,7 @@ import { appendFile, readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
 import type { IgnoreRequest } from '../../shared/models'
 
-/**
- * `.gitignore` editing for the context-menu Ignore submenu: pure rule
- * construction (buildIgnoreRules) plus a deduplicating multi-rule writer
- * (appendGitignoreRules). Rules are always appended to the repository-root
- * `.gitignore`, like GitHub Desktop does.
- */
 
-/**
- * Escapes the characters git's ignore format treats specially inside one
- * literal path segment: `[`, `]`, `*`, `?` as backslash escapes, plus a
- * leading `!`/`#` and trailing spaces (which git would otherwise read as
- * negation, comment or padding).
- */
 export function escapeGitignoreSegment(segment: string): string {
   let out = segment.replace(/[[\]*?\\]/g, '\\$&')
   if (out.startsWith('!') || out.startsWith('#')) out = '\\' + out
@@ -23,24 +11,17 @@ export function escapeGitignoreSegment(segment: string): string {
   return out
 }
 
-/** Repo-relative parent directory (no trailing slash); '' for root paths. */
 function parentDir(path: string): string {
   const cleaned = path.replace(/^[/\\]+/, '')
   const cut = cleaned.lastIndexOf('/')
   return cut === -1 ? '' : cleaned.slice(0, cut)
 }
 
-/** Basename of a repo-relative path. */
 function baseName(path: string): string {
   const cleaned = path.replace(/^[/\\]+/, '')
   return cleaned.slice(cleaned.lastIndexOf('/') + 1)
 }
 
-/**
- * The extension glob body for a path, or null when there is nothing to
- * glob: dot-files (`.env`, `.gitignore`) and extension-less names return
- * null so the UI hides the extension actions.
- */
 export function extensionOf(path: string): string | null {
   const name = baseName(path)
   const dot = name.lastIndexOf('.')
@@ -48,12 +29,10 @@ export function extensionOf(path: string): string | null {
   return name.slice(dot + 1)
 }
 
-/** Join repo-relative segments with single forward slashes. */
 function dirPath(...parts: string[]): string {
   return parts.filter(p => p.length > 0).join('/')
 }
 
-/** `<dir>/…/*.ext` with `depth` wildcard directory levels, cumulative. */
 function extensionDepthRules(dir: string, ext: string, depth: number): string[] {
   const rules: string[] = []
   for (let level = 0; level < depth; level++) {
@@ -63,7 +42,6 @@ function extensionDepthRules(dir: string, ext: string, depth: number): string[] 
   return rules
 }
 
-/** The rule text to append for an exact repository-relative path. */
 export function gitignoreRuleFor(path: string, isDirectory: boolean): string {
   const parts = path
     .replace(/^[/\\]+/, '')
@@ -74,12 +52,6 @@ export function gitignoreRuleFor(path: string, isDirectory: boolean): string {
   return isDirectory ? `${rule}/` : rule
 }
 
-/**
- * Builds the `.gitignore` rules for one Ignore-request against a
- * repository-relative path. `isDirectory` describes the target itself
- * (only relevant for `mode: 'file'`). Pure and fs-free so it is unit
- * testable; `allUntracked` is expanded by the caller from the status.
- */
 export function buildIgnoreRules(
   path: string,
   isDirectory: boolean,
@@ -126,7 +98,6 @@ export function buildIgnoreRules(
   }
 }
 
-/** Convert an (already escaped) gitignore rule body into an anchored regex. */
 function ruleBodyToRegExp(body: string): RegExp {
   let source = ''
   let i = 0
@@ -138,7 +109,6 @@ function ruleBodyToRegExp(body: string): RegExp {
       continue
     }
     if (ch === '*' && body[i + 1] === '*') {
-      // `**` spans directory separators; a trailing `/**` also matches ''.
       source += '.*'
       i += 2
       if (body[i] === '/') {
@@ -163,14 +133,6 @@ function ruleBodyToRegExp(body: string): RegExp {
   return new RegExp(`^${source}$`)
 }
 
-/**
- * True when a repository-relative path is covered by one rule, using the
- * gitignore conventions that matter here: a rule without a directory part
- * matches at any depth (basename, or any directory segment for a subtree
- * effect — git never descends into a directory a pattern matched); an
- * anchored rule matches the path itself or any parent directory prefix, so
- * directory matches exclude the whole subtree.
- */
 export function ruleMatchesPath(rule: string, path: string): boolean {
   const trailing = rule.endsWith('/')
   const body = trailing ? rule.slice(0, -1) : rule
@@ -186,11 +148,6 @@ export function ruleMatchesPath(rule: string, path: string): boolean {
   return segments.slice(0, -1).some(seg => re.test(seg))
 }
 
-/**
- * Number of tracked status entries the appended rules cannot hide —
- * `.gitignore` only ever affects untracked files, and the UI reports this
- * honestly instead of pretending the folder disappeared.
- */
 export function trackedInScopeOf(
   rules: ReadonlyArray<string>,
   trackedPaths: ReadonlyArray<string>
@@ -198,12 +155,6 @@ export function trackedInScopeOf(
   return trackedPaths.filter(p => rules.some(r => ruleMatchesPath(r, p))).length
 }
 
-/**
- * Appends rules to `<repoPath>/.gitignore`, creating the file when missing.
- * Already-present rules (verbatim, after trimming) are skipped. One read and
- * one append pass regardless of rule count. Returns the rules actually
- * written.
- */
 export async function appendGitignoreRules(
   repoPath: string,
   rules: ReadonlyArray<string>

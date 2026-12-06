@@ -94,9 +94,6 @@ describe('parsePorcelainStatus', () => {
   })
 
   it('keeps origPaths that start with a status-record marker char', () => {
-    // The origPath record belongs to the rename by position (porcelain-v2
-    // spec); a marker-looking first char of the PATH must not misread it as
-    // its own record.
     for (const old of ['#legacy notes.md', '1-first.ts', '!important.css', '2.txt']) {
       const out = parsePorcelainStatus(
         statusOutput('2 R. N... 100644 100644 100644 a b R100 docs/new.md', old)
@@ -108,8 +105,6 @@ describe('parsePorcelainStatus', () => {
   })
 
   it('parses unmerged (conflicted) entries', () => {
-    // Verbatim record captured from `git status --branch --porcelain=2 -z`
-    // during a conflicted merge (no <Xscore> field on u-records).
     const out = parsePorcelainStatus(
       statusOutput(
         'u UU N... 100644 100644 100644 100644 8681f8b8f32615a16703053bc1eaffb3e5e720a5 424860eef4edb9f5a2dacbbd6dc8c2d2e7645035 228068dbe790983c15535164cd483eb77ade97e4 c.txt'

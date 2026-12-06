@@ -1,15 +1,9 @@
 import { API_TIMEOUT_MS } from './config'
 
-/**
- * A thin wrapper over the global fetch (Node 20 in Electron main, same tool
- * the AI commit agent uses): one timeout budget per call, tolerant JSON
- * parsing, and provider error bodies rendered into one actionable line.
- */
 export interface ApiResponse {
   readonly status: number
   readonly ok: boolean
   readonly headers: Headers
-  /** Parsed JSON body; `{}` when the body is missing or not JSON. */
   readonly json: Record<string, unknown>
   readonly text: string
 }
@@ -46,7 +40,6 @@ export async function apiFetch(
       json = parsed as Record<string, unknown>
     }
   } catch {
-    /* non-JSON body: callers work from status + text */
   }
   return {
     status: res.status,
@@ -57,11 +50,6 @@ export async function apiFetch(
   }
 }
 
-/**
- * One-line reason for a failed hosted-API call, pulling the provider's own
- * message out of the body where present and mapping the common statuses to
- * guidance the UI can act on.
- */
 export function providerErrorMessage(
   providerName: string,
   res: ApiResponse

@@ -1,8 +1,13 @@
 import type { JSX } from 'react'
-import { useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { FileStatus, IgnoreRequest } from '../../../shared/models'
 import { workflowKindOf } from '../attention'
-import { useStore, useStoreState, type AppState } from '../store'
+import {
+  useStore,
+  useStoreState,
+  type AppState,
+  type DeskStatusFilter
+} from '../store'
 import { relativeTime } from '../time'
 import {
   ContextMenu,
@@ -12,16 +17,111 @@ import {
 } from './ContextMenu'
 import { ConfettiBurst, useCelebration } from './Celebration'
 import { useJustArmed } from '../motion'
+import rawEmojiDb from '../../../shared/emoji-db.json'
+import {
+  applyEmojiShortcode,
+  buildEmojiDb,
+  emojiShortcodeAt,
+  filterEmojiDb
+} from '../../../shared/emoji'
+
+/** GD's gemoji database (emoji.json) flattened at module load. */
+const EMOJI_DB = buildEmojiDb(
+  rawEmojiDb as ReadonlyArray<{
+    emoji?: string
+    aliases?: ReadonlyArray<string>
+    tags?: ReadonlyArray<string>
+  }>
+)
 import { showStagedBadges, unpushedStory } from '../progressive'
 import { DivergenceChips, UpstreamGoneChip } from './BranchBadges'
 import { commits, divergenceSentence, unpushedMarkTitle } from '../divergence'
+
+function EmojiPickerButton({
+  summaryRef
+}: {
+  summaryRef: RefObject<HTMLInputElement | null>
+}): JSX.Element {
+  const store = useStore()
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const wrapRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) {
+      setQuery('')
+      return
+    }
+    const handler = (e: MouseEvent) => {
+      if (
+        wrapRef.current !== null &&
+        !wrapRef.current.contains(e.target as Node)
+      ) {
+        setOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [open])
+
+  function insert(char: string): void {
+    const input = summaryRef.current
+    const value = input?.value ?? ''
+    const start = input?.selectionStart ?? value.length
+    const end = input?.selectionEnd ?? value.length
+    const next = value.slice(0, start) + char + value.slice(end)
+    store.setSummary(next)
+    setOpen(false)
+    requestAnimationFrame(() => {
+      input?.focus()
+      const caret = start + char.length
+      input?.setSelectionRange(caret, caret)
+    })
+  }
+
+  return (
+    <div className="emoji-wrap" ref={wrapRef}>
+      <button
+        className="mini"
+        title="Insert an emoji"
+        aria-label="Insert an emoji"
+        onClick={() => setOpen(o => !o)}
+      >
+        🙂
+      </button>
+      {open && (
+        <div className="emoji-popover">
+          <input
+            className="emoji-search"
+            placeholder="Search emoji…"
+            aria-label="Search emoji"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+          />
+          {filterEmojiDb(EMOJI_DB, query, 120).map(entry => (
+            <button
+              key={`${entry.emoji}-${entry.shortcodes[0] ?? ''}`}
+              className="emoji-cell"
+              title={entry.shortcodes.join(', ')}
+              onClick={() => {
+                insert(entry.emoji)
+                setQuery('')
+              }}
+            >
+              {entry.emoji}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 function matches(path: string, filter: string): boolean {
   const needle = filter.trim().toLowerCase()
   return needle.length === 0 || path.toLowerCase().includes(needle)
 }
 
-/** Case-insensitive path filter for the review queue, incl. rename sources. */
 function fileMatches(file: FileStatus, filter: string): boolean {
   return (
     matches(file.path, filter) ||
@@ -29,13 +129,16 @@ function fileMatches(file: FileStatus, filter: string): boolean {
   )
 }
 
-// ------------------------------------------------------------- ignore menu
+function commitDate(iso: string, absolute: boolean): string {
+  if (!absolute) return relativeTime(iso)
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString()
+}
+
 
 interface PathParts {
-  /** Repo-relative parent dir without trailing slash; '' at the root. */
   readonly dir: string
   readonly name: string
-  /** Extension glob body, or null for dot-files / extension-less names. */
   readonly ext: string | null
 }
 
@@ -48,11 +151,6 @@ function pathParts(path: string): PathParts {
   return { dir, name, ext }
 }
 
-/**
- * GitHub Desktop's ignore actions, deepened: exact file, name or extension
- * anywhere, the containing/root folder (whole subtree or direct contents
- * only), and the extension scoped to the folder at a bounded depth.
- */
 function ignoreSubmenu(
   file: FileStatus,
   store: ReturnType<typeof useStore>,
@@ -144,14 +242,7 @@ function ignoreSubmenu(
   return items
 }
 
-// ------------------------------------------------------------- coach banner
 
-/**
- * The one-time three-step story of a commit, shown while the install has not
- * produced a commit yet and there is something to commit. It is a rail, not
- * a gate: dismissible, retired forever by the first commit, and switchable
- * off entirely in Preferences.
- */
 function CoachBanner(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -183,7 +274,6 @@ function CoachBanner(): JSX.Element | null {
   )
 }
 
-// ------------------------------------------------------------------ review
 
 export function ChangesQueue(): JSX.Element {
   const state = useStoreState()
@@ -209,14 +299,70 @@ export function ChangesQueue(): JSX.Element {
 
   const workflow = workflowKindOf(state.status.inProgress)
   const files = state.status.files
-  const shown = files.filter(f => fileMatches(f, state.deskFilter))
-  const filtered = files.length > 0 && shown.length !== files.length
   const draftData = state.drafts.get(state.selectedRepo?.path ?? '')
+  const statusFilter = state.deskStatusFilter
+  const shown = files.filter(
+    f =>
+      fileMatches(f, state.deskFilter) &&
+      (statusFilter === 'all' ||
+        (statusFilter === 'new' && (f.kind === 'new' || f.untracked)) ||
+        (statusFilter === 'modified' && f.kind === 'modified') ||
+        (statusFilter === 'deleted' && f.kind === 'deleted') ||
+        (statusFilter === 'included' &&
+          (f.staged || draftData?.checked.has(f.path) === true)) ||
+        (statusFilter === 'other' &&
+          (f.kind === 'renamed' ||
+            f.kind === 'copied' ||
+            f.kind === 'type-changed' ||
+            f.kind === 'conflicted')))
+  )
+  const includedCount = files.filter(
+    f => f.staged || draftData?.checked.has(f.path) === true
+  ).length
+  const statusChips: Array<{
+    id: DeskStatusFilter
+    label: string
+    title: string
+    count: number
+  }> = [
+    { id: 'all', label: 'All', title: 'Every changed file', count: files.length },
+    {
+      id: 'new',
+      label: 'New',
+      title: 'Added or untracked files',
+      count: files.filter(f => f.kind === 'new' || f.untracked).length
+    },
+    {
+      id: 'modified',
+      label: 'Modified',
+      title: 'Files with modifications',
+      count: files.filter(f => f.kind === 'modified').length
+    },
+    {
+      id: 'deleted',
+      label: 'Deleted',
+      title: 'Deleted files',
+      count: files.filter(f => f.kind === 'deleted').length
+    },
+    {
+      id: 'included',
+      label: 'Included',
+      title: 'Only the files this commit will contain (staged or ticked)',
+      count: includedCount
+    },
+    {
+      id: 'other',
+      label: 'Other',
+      title: 'Renamed, copied, type-changed and conflicted files',
+      count: files.filter(f =>
+        ['renamed', 'copied', 'type-changed', 'conflicted'].includes(f.kind)
+      ).length
+    }
+  ]
+  const filtered = files.length > 0 && shown.length !== files.length
   const allChecked =
     draftData?.checked.size === files.length && files.length > 0
   const someChecked = (draftData?.checked.size ?? 0) > 0 && !allChecked
-  // Discard counts the files that still have changes, so the tooltip quotes
-  // the same intersection the action will use, not the raw tick set.
   const tickedWithChanges =
     draftData === undefined
       ? 0
@@ -224,9 +370,6 @@ export function ChangesQueue(): JSX.Element {
   const identity = state.identity
   const needsIdentity =
     identity !== null && (identity.name === null || identity.email === null)
-  // Badges appear only once the staging area actually holds something;
-  // before that every row would carry an identical "unstaged" chip and the
-  // include-checkbox is the whole story. See progressive.ts.
   const showBadges = showStagedBadges(state.status)
 
   return (
@@ -263,6 +406,22 @@ export function ChangesQueue(): JSX.Element {
       )}
 
       {files.length > 0 && <CoachBanner />}
+
+      {state.deskFilterBarOpen && (
+        <div className="changes-toolbar status-filters">
+          {statusChips.map(chip => (
+            <button
+              key={chip.id}
+              className={`chip${state.deskStatusFilter === chip.id ? ' active' : ''}`}
+              title={chip.title}
+              onClick={() => store.setDeskStatusFilter(chip.id)}
+            >
+              {chip.label}
+              {chip.count > 0 ? ` ${chip.count}` : ''}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="changes-toolbar">
         <label className="select-all">
@@ -398,15 +557,11 @@ export function ChangesQueue(): JSX.Element {
   )
 }
 
-// ---------------------------------------------------------------- history
 
 export function HistoryQueue(): JSX.Element {
   const state = useStoreState()
   const store = useStore()
   const [menu, setMenu] = useState<ContextMenuState | null>(null)
-  // The marks came from git in the same reply that drew these rows, so an
-  // unpublished branch still gets an honest number where there is no `ahead`
-  // count to quote. See progressive.unpushedStory.
   return (
     <div className="changes-list">
       <div className="changes-toolbar history-filters">
@@ -453,20 +608,37 @@ export function HistoryQueue(): JSX.Element {
       {state.commits.map(c => (
         <div
           key={c.sha}
-          className={`commit-row${state.selectedCommit?.sha === c.sha ? ' selected' : ''}`}
-          onClick={() => void store.selectCommit(c)}
+          className={`commit-row${state.selectedCommits.includes(c.sha) ? ' selected' : ''}`}
+          onClick={e => {
+            if (e.ctrlKey || e.metaKey) store.toggleCommitSelection(c)
+            else void store.selectCommit(c)
+          }}
           onContextMenu={e => {
             e.preventDefault()
-            void store.selectCommit(c)
+            if (!state.selectedCommits.includes(c.sha)) {
+              void store.selectCommit(c)
+            }
             setMenu(
               menuStateFromEvent(e, [
                 {
                   label: 'Copy full SHA',
                   onSelect: () => void store.copyText(c.sha, 'Commit SHA')
                 },
+                ...(c.tags.length > 0
+                  ? [
+                      {
+                        label: c.tags.length === 1 ? 'Copy tag' : 'Copy tags',
+                        onSelect: () => store.copyTags(c)
+                      }
+                    ]
+                  : []),
                 {
                   label: 'Create branch from commit…',
                   onSelect: () => store.createBranchFromSelectedCommit()
+                },
+                {
+                  label: 'Create tag on commit…',
+                  onSelect: () => store.openCreateTag()
                 },
                 ...(!c.isMerge
                   ? [
@@ -479,6 +651,18 @@ export function HistoryQueue(): JSX.Element {
                 {
                   label: 'Cherry-pick commit…',
                   onSelect: () => store.cherryPickSelectedCommit()
+                },
+                {
+                  label: 'Cherry-pick selected commits…',
+                  onSelect: () => store.cherryPickSelectedCommits()
+                },
+                {
+                  label: 'Reorder selected commits…',
+                  onSelect: () => store.openReorderCommits()
+                },
+                {
+                  label: 'Squash selected commits…',
+                  onSelect: () => store.openSquashCommits()
                 },
                 {
                   label: 'Revert commit…',
@@ -500,6 +684,11 @@ export function HistoryQueue(): JSX.Element {
           <span className="commit-summary">
             {c.summary}
             {c.isMerge && <span className="badge">merge</span>}
+            {c.tags.map(tag => (
+              <span className="badge tag" key={tag} title={`Tag ${tag}`}>
+                {tag}
+              </span>
+            ))}
             {c.unpushed && (
               <span
                 className="badge div mark"
@@ -527,7 +716,7 @@ export function HistoryQueue(): JSX.Element {
             </span>
           )}
           <span className="commit-meta">
-            {relativeTime(c.date)}
+            {commitDate(c.date, state.settings?.absoluteDates ?? false)}
             <br />
             <small>{c.sha.slice(0, 7)}</small>
           </span>
@@ -548,21 +737,11 @@ export function HistoryQueue(): JSX.Element {
   )
 }
 
-// ------------------------------------------------------------------ outbox
 
-/**
- * The Outbox desk's queue: the commits this branch owes the remote, newest
- * first, each with its Uncommit. The rows come from the same `getLog` walk
- * the History desk uses, restricted to the outgoing range — one definition
- * of "unpushed", shared with the ↑ chip, the tab badge, and the menu.
- */
 export function OutboxQueue(): JSX.Element {
   const state = useStoreState()
   const store = useStore()
   const [menu, setMenu] = useState<ContextMenuState | null>(null)
-  // The marks came from git in the same reply that drew these rows, so an
-  // unpublished branch still gets an honest number where there is no
-  // `ahead` count to quote. See progressive.unpushedStory.
   const story = unpushedStory(
     state.status,
     state.commits.filter(c => c.unpushed).length
@@ -685,7 +864,7 @@ export function OutboxQueue(): JSX.Element {
             </span>
           )}
           <span className="commit-meta">
-            {relativeTime(c.date)}
+            {commitDate(c.date, state.settings?.absoluteDates ?? false)}
             <br />
             <small>{c.sha.slice(0, 7)}</small>
           </span>
@@ -697,7 +876,6 @@ export function OutboxQueue(): JSX.Element {
   )
 }
 
-// --------------------------------------------------------------- conflicts
 
 export function ConflictsQueue(): JSX.Element {
   const state = useStoreState()
@@ -858,7 +1036,6 @@ export function ResolveHelp(): JSX.Element {
   )
 }
 
-// ------------------------------------------------------------------ stash
 
 export function StashQueue(): JSX.Element {
   const state = useStoreState()
@@ -994,34 +1171,58 @@ export function StashDetail(): JSX.Element {
   )
 }
 
-// ------------------------------------------------------------ commit tray
 
 export function CommitTray(): JSX.Element {
   const state = useStoreState()
   const store = useStore()
   const { nonce: celebrateNonce, celebrating } = useCelebration('commit')
+  const summaryRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (state.summaryFocusSignal > 0) summaryRef.current?.focus()
+  }, [state.summaryFocusSignal])
   const draft = state.drafts.get(state.selectedRepo?.path ?? '')
   const summary = draft?.summary ?? ''
   const description = draft?.description ?? ''
   const branch = state.status?.branch ?? 'main'
-  const overlong = summary.length > 50
+  const overlong =
+    (state.settings?.showCommitLengthWarning ?? true) && summary.length > 50
+  const [acIndex, setAcIndex] = useState(-1)
+  const summaryNeedle = summary.trim().toLowerCase()
+  const suggestions =
+    summaryNeedle.length === 0
+      ? []
+      : state.recentSummaries
+          .filter(
+            s => s.toLowerCase().includes(summaryNeedle) && s !== summary
+          )
+          .slice(0, 6)
+  // GD's :shortcode: emoji autocompletion (emoji-autocompletion-provider).
+  const [emojiQuery, setEmojiQuery] = useState<string | null>(null)
+  const [emojiAcIndex, setEmojiAcIndex] = useState(0)
+  const emojiMatches =
+    emojiQuery !== null ? filterEmojiDb(EMOJI_DB, emojiQuery, 8) : []
+  const applyEmoji = (entry: { emoji: string }): void => {
+    const caret = summaryRef.current?.selectionStart ?? summary.length
+    const applied = applyEmojiShortcode(summary, caret, entry.emoji)
+    store.setSummary(applied.text)
+    setEmojiQuery(null)
+    setEmojiAcIndex(0)
+    requestAnimationFrame(() => {
+      const el = summaryRef.current
+      el?.focus()
+      el?.setSelectionRange(applied.caret, applied.caret)
+    })
+  }
   const amending = state.amend !== null
   const busy = state.busy !== null
   const total = state.status?.files.length ?? 0
   const ahead = state.status?.ahead ?? 0
   const behind = state.status?.behind ?? 0
   const gone = state.status?.upstreamGone === true
-  // An upstream deleted on the remote still has a name, but nothing to pull
-  // from and nothing to compare against: the tray treats it as unpublished
-  // work, exactly as the strip's verb does (see progressive.syncVerb).
   const hasUpstream = state.status?.upstream !== undefined && !gone
-  // The same conversion as the strip's Sync button: a diverged branch — or a
-  // push that just bounced off a moved-ahead remote — turns the tray's Push
-  // into the compound Pull & Push verb, whose click pulls first and pushes
-  // automatically (see store.pullThenPush and progressive.syncVerb).
   const diverged = !gone && (state.pushNeedsPull || (behind > 0 && ahead > 0))
   const checked = draft?.checked ?? new Set<string>()
-  // Staged files are the commit baseline; ticking only adds to it.
   const staged = new Set(
     (state.status?.files ?? []).filter(f => f.staged).map(f => f.path)
   )
@@ -1030,9 +1231,6 @@ export function CommitTray(): JSX.Element {
     scope.size === 0
       ? 'Nothing to commit — stage a file or tick one to include it.'
       : `This commit will contain exactly:\n${[...scope].join('\n')}`
-  // Both verbs arm with a ring the instant git makes them true: staging or
-  // checking the first file arms Commit; a landed commit turns ahead 0 → n
-  // and arms Push.
   const commitEnabled = !(busy || state.aiBusy || (scope.size === 0 && !amending))
   const pushEnabled = !(
     busy ||
@@ -1058,18 +1256,122 @@ export function CommitTray(): JSX.Element {
       )}
       <div className="commit-field">
         <input
+          ref={summaryRef}
           className={`summary${overlong ? ' overlong' : ''}`}
           placeholder="Summary (required)"
           aria-label="Commit summary"
+          spellCheck={state.settings?.commitSpellcheck ?? true}
           value={summary}
-          onChange={e => store.setSummary(e.target.value)}
+          onFocus={() => void store.ensureRecentSummaries()}
+          onChange={e => {
+            store.setSummary(e.target.value)
+            setAcIndex(-1)
+            const caret = e.target.selectionStart ?? e.target.value.length
+            setEmojiQuery(emojiShortcodeAt(e.target.value, caret))
+            setEmojiAcIndex(0)
+          }}
           onKeyDown={e => {
+            if (emojiQuery !== null && emojiMatches.length > 0) {
+              if (e.key === 'ArrowDown') {
+                e.preventDefault()
+                setEmojiAcIndex(i => (i + 1) % emojiMatches.length)
+                return
+              }
+              if (e.key === 'ArrowUp') {
+                e.preventDefault()
+                setEmojiAcIndex(i =>
+                  i <= 0 ? emojiMatches.length - 1 : i - 1
+                )
+                return
+              }
+              if (
+                (e.key === 'Enter' || e.key === 'Tab') &&
+                emojiMatches[emojiAcIndex] !== undefined
+              ) {
+                e.preventDefault()
+                applyEmoji(emojiMatches[emojiAcIndex]!)
+                return
+              }
+            }
+            if (suggestions.length > 0) {
+              if (e.key === 'ArrowDown') {
+                e.preventDefault()
+                setAcIndex(i => (i + 1) % suggestions.length)
+                return
+              }
+              if (e.key === 'ArrowUp') {
+                e.preventDefault()
+                setAcIndex(i =>
+                  i <= 0 ? suggestions.length - 1 : i - 1
+                )
+                return
+              }
+              if (
+                (e.key === 'Enter' || e.key === 'Tab') &&
+                acIndex >= 0 &&
+                suggestions[acIndex] !== undefined
+              ) {
+                e.preventDefault()
+                store.setSummary(suggestions[acIndex]!)
+                setAcIndex(-1)
+                return
+              }
+            }
             if (e.key === 'Enter') {
               e.preventDefault()
               void store.commit()
+            } else if (e.key === 'Escape') {
+              setAcIndex(-1)
+              setEmojiQuery(null)
             }
           }}
         />
+        {suggestions.length > 0 && (
+          <div
+            className="summary-suggest"
+            role="listbox"
+            aria-label="Recent commit summaries"
+          >
+            {suggestions.map((s, i) => (
+              <button
+                key={s}
+                role="option"
+                aria-selected={i === acIndex}
+                className={`summary-suggest-item${i === acIndex ? ' active' : ''}`}
+                onMouseDown={e => {
+                  e.preventDefault()
+                  store.setSummary(s)
+                  setAcIndex(-1)
+                }}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
+        {emojiQuery !== null && emojiMatches.length > 0 && (
+          <div
+            className="summary-suggest emoji-suggest"
+            role="listbox"
+            aria-label="Emoji shortcodes"
+          >
+            {emojiMatches.map((m, i) => (
+              <button
+                key={`${m.emoji}-${m.shortcodes[0] ?? ''}`}
+                role="option"
+                aria-selected={i === emojiAcIndex}
+                className={`summary-suggest-item${i === emojiAcIndex ? ' active' : ''}`}
+                onMouseDown={e => {
+                  e.preventDefault()
+                  applyEmoji(m)
+                }}
+              >
+                <span className="emoji-suggest-char">{m.emoji}</span>
+                :{m.shortcodes[0] ?? ''}:
+              </button>
+            ))}
+          </div>
+        )}
         {overlong && (
           <span className="length-warning">
             {summary.length} — keep summaries under 50 characters
@@ -1081,6 +1383,7 @@ export function CommitTray(): JSX.Element {
         placeholder="Description"
         aria-label="Commit description"
         rows={3}
+        spellCheck={state.settings?.commitSpellcheck ?? true}
         value={description}
         onChange={e => store.setDescription(e.target.value)}
       />
@@ -1147,11 +1450,17 @@ export function CommitTray(): JSX.Element {
           )}
           {celebrating && <ConfettiBurst nonce={celebrateNonce} />}
         </button>
-        {/* The tray's Push joins the desk when it can act — it appears at the
-            moment a commit lands ahead of the remote (or a branch is ready to
-            publish), instead of sitting permanently dead next to Commit. When
-            the branch has diverged it converts to Pull & Push in place, and it
-            wears the same divergence chips the strip's verb does. */}
+        <span className="commit-extras">
+          <EmojiPickerButton summaryRef={summaryRef} />
+          <button
+            className="mini"
+            title="Co-authors are added to the commit as Co-authored-by trailers"
+            onClick={() => store.setCoAuthorsOpen(true)}
+          >
+            👥 Co-authors
+            {state.coAuthors.length > 0 ? ` (${state.coAuthors.length})` : ''}
+          </button>
+        </span>
         {pushEnabled && (
           <button
             className={`btn push${pushArmed ? ' arming' : ''}${diverged ? ' sync-verb' : ''}`}
@@ -1186,12 +1495,6 @@ export function CommitTray(): JSX.Element {
   )
 }
 
-/**
- * What the tray's outgoing verb says, in one place, so its label, its tooltip
- * and its accessible name can never disagree — and so the tray's story stays
- * word-for-word the strip's story (see Header's SyncButton and
- * progressive.syncVerb, which this defers to).
- */
 function pushStory(state: AppState): {
   label: string
   title: string
@@ -1236,11 +1539,7 @@ function pushStory(state: AppState): {
       }
 }
 
-// ----------------------------------------------------------------- shared
 
-// The paused-workflow precedence lives in attention.ts, so the banner and
-// the attention dialog can never disagree about which operation owns the
-// worktree. workflowLabel stays here — it is banner copy, not dialog copy.
 
 function workflowLabel(
   kind: 'merge' | 'rebase' | 'cherryPick' | 'revert',
@@ -1263,13 +1562,6 @@ function IdentityForm(): JSX.Element {
   const [name, setName] = useState(state.identity?.name ?? '')
   const [email, setEmail] = useState(state.identity?.email ?? '')
   const [saving, setSaving] = useState(false)
-  // The identity bridge: a signed-in provider already knows this person's
-  // name and a commit-worthy email (GitHub's primary verified address, or
-  // the noreply alias — see pickGitHubEmail). Signing in is auth, not
-  // authorship, so the banner persists until git config says otherwise;
-  // this turns the fix into one click instead of a lookup. Prefer the
-  // account that actually carries an email; a login-only account can only
-  // half-prefill.
   const bridged =
     state.accounts.find(a => typeof a.email === 'string' && a.email.length > 0) ??
     state.accounts[0] ??
@@ -1335,7 +1627,6 @@ function FileRow({
   checked: boolean
   selected: boolean
   showCheck?: boolean
-  /** Staged/unstaged chips; hidden until the staging area holds anything. */
   showBadges?: boolean
   onContextMenu?: (e: React.MouseEvent<HTMLDivElement>) => void
 }): JSX.Element {

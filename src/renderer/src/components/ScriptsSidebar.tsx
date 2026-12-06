@@ -2,25 +2,9 @@ import type { JSX } from 'react'
 import { scriptCommandLine, type PackageScript, type PackageManager } from '../../../shared/scripts'
 import { useStore, useStoreState } from '../store'
 
-/**
- * The Scripts desk: every entry of the repository root's package.json,
- * each with one ▶ Run button. Pressing it docks the integrated terminal,
- * opens a tab labelled with the command, and *types* the line into a fresh
- * shell (store.runScript → TerminalPanel) — so streaming output, colours,
- * Ctrl+C, and the live prompt after the script exits are the terminal's
- * existing behaviour, not new machinery.
- *
- * The tab itself only appears when the repository actually has scripts
- * (App.tsx's visibleDeskTabs), following the desk's "tabs that have
- * something to say" rule.
- */
 
 function ScriptRow({ script, manager }: { script: PackageScript; manager: PackageManager }): JSX.Element {
   const store = useStore()
-  // A name that cannot be quoted inertly (see quoteScriptName) gets no Run
-  // button: typing `manager run "<name>"` at a live shell would let $(),
-  // backticks, %VARS%, ! or quotes inside the name execute, and the name is
-  // data from a repository the user merely added.
   const command = scriptCommandLine({ manager }, script.name)
   return (
     <div className="script-row">
@@ -71,8 +55,6 @@ export function ScriptsQueue(): JSX.Element {
       </div>
     )
   }
-  // The desk's own filter narrows the script list like it does the review
-  // queue — one habit for every column on the desk.
   const needle = state.deskFilter.trim().toLowerCase()
   const shown =
     needle.length === 0

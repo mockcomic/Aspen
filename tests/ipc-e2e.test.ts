@@ -6,19 +6,6 @@ import { join } from 'path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcResult } from '../src/shared/models'
 
-/**
- * End-to-end coverage of the IPC verb layer (src/main/ipc.ts): the REAL
- * handlers registered through ipcMain.handle, the REAL git binary pushing
- * over the REAL git smart-HTTP protocol into bare repositories on disk,
- * and a scripted GitHub REST double standing in for api.github.com on
- * 127.0.0.1. This is the seam the unit suites leave dark — the wiring
- * between the account store, the provider client, and git sync — which is
- * exactly where "publish a local repo" lives.
- *
- * Electron is mocked to a userData sandbox (no keychain: secrets land as
- * verbatim sidecars, which settings.ts supports by design). No test here
- * ever touches the real network.
- */
 
 const userData = mkdtempSync(join(tmpdir(), 'aspen-e2e-userdata-'))
 const openedUrls: string[] = []
@@ -55,21 +42,18 @@ vi.mock('../src/main/windows', () => ({
   isTrustedSender: () => true
 }))
 
-// Registered real handlers, captured through the mocked ipcMain.handle.
 import { registerIpc } from '../src/main/ipc'
 import { execGit } from '../src/main/git/exec'
 
 type Handler = (event: { sender: { id: number } }, ...args: unknown[]) => Promise<IpcResult<unknown>>
 const registered = new Map<string, Handler>()
 
-/** Invoke a verb exactly as the preload bridge does, envelope included. */
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<IpcResult<T>> {
   const handler = registered.get(channel)
   if (handler === undefined) throw new Error(`verb '${channel}' never registered`)
   return (await handler({ sender: { id: 1 } }, ...args)) as IpcResult<T>
 }
 
-/** Assert success with the failure's own message in the diff, not a bare false. */
 function okCall(r: IpcResult<unknown>): void {
   expect(r, `IPC verb failed: ${JSON.stringify(r)}`).toMatchObject({ ok: true })
 }
@@ -84,14 +68,10 @@ function errorOf(r: IpcResult<unknown>): string {
   return (r as { error: string }).error
 }
 
-// -------------------------------------------------- scripted GitHub double
 
 interface GithubState {
-  /** Non-200 makes the /user validation answer that (sign-in failure). */
   userStatus: number
-  /** When set, POST /user/repos answers this instead of creating. */
   createRepoResponse: { status: number; body: unknown } | null
-  /** Repo names whose git-HTTP conversations answer 401 (revoked-token sim). */
   blockedRepos: Set<string>
   calls: { method: string; path: string; body: unknown; authorization: string | null }[]
   baseUrl: string
@@ -106,7 +86,6 @@ const gh: GithubState = {
   baseUrl: ''
 }
 
-/** Async `git` (spawnSync would park the fake server the child queries). */
 function gitText(args: string[]): Promise<{ stdout: string; code: number | null }> {
   return new Promise(resolve => {
     const child = spawn('git', args)
@@ -116,7 +95,6 @@ function gitText(args: string[]): Promise<{ stdout: string; code: number | null 
   })
 }
 
-/** Create the bare repo GitHub would have made, ready to receive pushes. */
 let servicesDir = ''
 function makeBare(name: string): string {
   const dir = join(servicesDir, `${name}.git`)
@@ -135,7 +113,6 @@ function readBody(req: import('http').IncomingMessage): Promise<Buffer> {
   })
 }
 
-/** Proxy one request to git-http-backend (CGI) and replay its response. */
 async function serveGit(
   req: import('http').IncomingMessage,
   res: import('http').ServerResponse,
@@ -143,17 +120,12 @@ async function serveGit(
 ): Promise<void> {
   const url = req.url ?? '/'
   const [pathOnly, query = ''] = url.split('?')
-  // Async spawn, not spawnSync: this runs INSIDE the request handler of a
-  // server the pushing git child is talking to, and a synchronous spawn
-  // would park the only event loop that can answer the next request.
   const { out, err } = await new Promise<{ out: Buffer; err: Buffer }>(resolve => {
     const child = spawn('/usr/lib/git-core/git-http-backend', {
       env: {
         ...process.env,
         GIT_PROJECT_ROOT: servicesDir,
         GIT_HTTP_EXPORT_ALL: '1',
-        // The backend resolves PATH_INFO against GIT_PROJECT_ROOT, so drop
-        // the /services URL prefix our clone URLs carry.
         PATH_INFO: pathOnly.replace(/^\/services/, ''),
         QUERY_STRING: query,
         REQUEST_METHOD: req.method ?? 'GET',
@@ -201,14 +173,10 @@ beforeAll(async () => {
     const body = await readBody(req)
     const authorization = (req.headers.authorization as string) ?? null
 
-    // git smart HTTP: /services/<name>.git/*
     if (path.startsWith('/services/')) {
       gh.calls.push({ method: req.method ?? '', path, body: null, authorization })
       const repoName = (path.split('/')[2] ?? '').replace(/\.git$/, '')
       if (gh.blockedRepos.has(repoName)) {
-        // Reject the whole smart-HTTP conversation: git reads a 401 on the
-        // service advertisement as an auth failure, which is the only
-        // failure family the token retry answers.
         res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="git"', 'Content-Type': 'text/plain' }).end('auth required')
         return
       }
@@ -272,14 +240,11 @@ beforeAll(async () => {
     return json(404, { message: `unhandled ${req.method} ${path}` })
   })
   await new Promise<void>(r => server!.listen(0, '127.0.0.1', r))
-  // Short keep-alive idle window: a lingering idle socket would make the
-  // afterAll close wait out Node's default (5s+) before the worker exits.
   server.keepAliveTimeout = 150
   server.requestTimeout = 30_000
   server.headersTimeout = 31_000
   gh.baseUrl = `http://127.0.0.1:${(server!.address() as { port: number }).port}`
 
-  // A pre-seeded repository so the clone verb has something to fetch.
   const seed = makeBare('seed')
   const work = mkdtempSync(join(tmpdir(), 'aspen-e2e-seedwork-'))
   spawnSync('git', ['init', '--quiet', '-b', 'main', work])
@@ -331,13 +296,11 @@ beforeEach(() => {
   openedUrls.length = 0
 })
 
-// ------------------------------------------------------------------ verbs
 
 const TOKEN = '***'
 let accountId = ''
 let reposParent = ''
 
-/** A fresh local repo with one commit on main, no remotes. */
 async function newLocalRepo(name: string, withOrigin?: string): Promise<string> {
   const dir = join(reposParent, name)
   await execGit(['init', '--quiet', '-b', 'main', dir], { cwd: reposParent, timeoutMs: 30_000 })
@@ -411,18 +374,15 @@ describe('publishRepository', () => {
     )
     expect(created.fullName).toBe('octo/site')
 
-    // The POST body is what GitHub acts on: no `organization` for self-owner.
     const post = gh.calls.find(c => c.path === '/api/v3/user/repos')
     expect(post?.method).toBe('POST')
     expect(post?.body).toEqual({ name: 'site', description: '', private: false })
 
-    // The push went out pinned to the publishing account's own token.
     const pushCall = gh.calls.find(c => c.path === '/services/site.git/git-receive-pack')
     expect(pushCall?.authorization).toBe(
       `Basic ${Buffer.from(`octo:${TOKEN}`, 'utf8').toString('base64')}`
     )
 
-    // origin + upstream tracking landed on the local repo...
     expect(dataOf<string | null>(await invoke('getRemoteUrl', repo))).toBe(created.cloneUrl)
     const st = dataOf<{ branch: string; upstream?: string; ahead: number; behind: number }>(
       await invoke('getStatus', repo)
@@ -432,7 +392,6 @@ describe('publishRepository', () => {
     expect(st.ahead).toBe(0)
     expect(st.behind).toBe(0)
 
-    // ...and the tip is really in the bare repository on the other side.
     const head = (
       await execGit(['rev-parse', 'HEAD'], { cwd: repo, timeoutMs: 10_000 })
     ).stdout.trim()
@@ -502,8 +461,6 @@ describe('publishRepository', () => {
 
   it('keeps origin and points at Push when the token push is refused', async () => {
     const repo = await newLocalRepo('flaky')
-    // The publish push and its helper retry both hit the blocked repo; the
-    // only account for 127.0.0.1 is this one, so the retry can't fix it.
     gh.blockedRepos.add('flaky')
     const r = await invoke('publishRepository', repo, accountId, {
       owner: 'octo',
@@ -612,8 +569,6 @@ describe('the envelope itself', () => {
   })
 
   it('registers every verb the preload bridge leans on', () => {
-    // A channel missing from the handler map would fail at click time in
-    // the shipped app; this is the tripwire.
     expect([...registered.keys()]).toEqual(
       expect.arrayContaining([
         'publishRepository',

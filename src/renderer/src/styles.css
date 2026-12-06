@@ -3,42 +3,6 @@
   --mono: 'Cascadia Code', 'Consolas', 'SFMono-Regular', Menlo, monospace;
 }
 
-/*
- * Primer, played straight. This is GitHub Desktop's own color system — the
- * palette, the borders, the button faces and the diff washes are GitHub's
- * values, not an approximation of them. Roles, in GitHub's words:
- *
- *   --accent / --accent-emphasis   the single blue: links, focus, selection,
- *                                  the active tab, and the commit verb
- *   --success / --add-text         additions, staged work, success — nothing else
- *   --danger                       deletions, conflicts, destructive verbs
- *   --caution                      soft warnings you can continue past
- *   --ai                           the agent alone: the one accent that is
- *                                  allowed to be decorative, and the violet
- *                                  it speaks in as text
- *   --ai-face / --ai-face-hover    the agent's fillable face: a deeper shade
- *                                  of the same violet, chosen per palette so
- *                                  that --on-accent ink clears 4.5:1 at rest
- *                                  and on hover (tests/themes.test.ts holds
- *                                  every palette to that floor — a verb
- *                                  painted in its own background color is
- *                                  not a verb)
- *   --pull-face / --push-face      the sync verbs' own hues: amber for
- *                                  incoming, green for outgoing — the
- *                                  filled faces the Pull/Push buttons wear
- *
- * Chrome (strip, queue, tray, toolbars, status bar) is --bg-panel; the work
- * surface is --bg; every boundary is a 1px --border hairline.
- *
- * Two attributes drive the palette: html[data-theme-base] selects one of
- * the two Primer blocks below (every theme inherits its family for
- * anything it does not redefine), and html[data-theme] names the active
- * palette block — either 'light'/'dark' (no override: the base itself) or
- * one of the named themes further down. Both attributes are always
- * present. Every named block must define the full roster below; the
- * registry in shared/themes.ts and tests/themes.test.ts keep that honest,
- * along with the window-chrome colors main paints from the same values.
- */
 html[data-theme-base='light'] {
   --bg: #ffffff;
   --bg-panel: #f6f8fa;
@@ -87,7 +51,6 @@ html[data-theme-base='light'] {
   --hunk-gutter: #b6e3ff;
   --hunk-text: #0969da;
   --scrim: rgba(31, 35, 40, 0.5);
-  /* Primer's overlay shadow, and the 1px lift every button carries at rest. */
   --shadow: 0 12px 28px rgba(140, 149, 159, 0.3), 0 2px 4px rgba(140, 149, 159, 0.1);
   --btn-shadow: 0 1px 0 rgba(31, 35, 40, 0.04);
   --btn-bg: #f6f8fa;
@@ -101,9 +64,6 @@ html[data-theme-base='light'] {
   --focus-ring: 0 0 0 3px rgba(9, 105, 218, 0.3);
   --row-on-accent: #ffffff;
   --row-on-accent-muted: rgba(255, 255, 255, 0.82);
-  /* A control or badge sitting on the accent keeps one set of alphas, and the
-     word-level diff marks and the scrollbar keep theirs: literals stay in the
-     token block, never in a component rule. */
   --on-accent: #ffffff;
   --on-accent-chip: rgba(255, 255, 255, 0.1);
   --on-accent-chip-border: rgba(255, 255, 255, 0.45);
@@ -115,8 +75,6 @@ html[data-theme-base='light'] {
 }
 
 html[data-theme-base='dark'] {
-  /* GitHub Desktop's dark desk: Primer dark's #0d1117 ground, with the
-     same blue doing the same jobs it does in the light theme. */
   --bg: #0d1117;
   --bg-panel: #161b22;
   --bg-header: #161b22;
@@ -187,20 +145,7 @@ html[data-theme-base='dark'] {
   --scroll-thumb-hover: rgba(110, 118, 129, 0.7);
 }
 
-/* ---------------------------------------------------------------- themes */
-/*
- * Named palettes from shared/themes.ts. Each block is a complete re-ink of
- * its family above: the roster is identical on purpose, so a theme never
- * leaves a lone foreign token behind, and roles keep the jobs Primer gave
- * them (accent = navigation/selection, green/red = diff state, the
- * --syntax-* set re-lights the blob view exactly as the real thing does).
- * Washes (add/del/hunk/word marks) are the theme's own state colors at
- * low alpha over the ground — the same visual weight Primer achieves with
- * flattened solids.
- */
 
-/* Gruvbox (morhetz/gruvbox), dark hard variant: the retro groove's warm
-   grey-browns, with gruvbox's own blue dark as the fillable accent. */
 html[data-theme='gruvbox-dark'] {
   --bg: #1d2021;
   --bg-panel: #282828;
@@ -272,8 +217,6 @@ html[data-theme='gruvbox-dark'] {
   --scroll-thumb-hover: rgba(168, 153, 132, 0.7);
 }
 
-/* Gruvbox light, the same groove on parchment: the *_0 dim variants keep
-   state colors legible on the warm ground. */
 html[data-theme='gruvbox-light'] {
   --bg: #fbf1c7;
   --bg-panel: #ebdbb2;
@@ -345,8 +288,6 @@ html[data-theme='gruvbox-light'] {
   --scroll-thumb-hover: rgba(124, 111, 100, 0.7);
 }
 
-/* Nord (arctic-introduction): the frost blues for navigation, the
-   aurora greens/reds for state, polar-night grounds beneath. */
 html[data-theme='nord'] {
   --bg: #2e3440;
   --bg-panel: #3b4252;
@@ -418,8 +359,6 @@ html[data-theme='nord'] {
   --scroll-thumb-hover: rgba(135, 147, 167, 0.7);
 }
 
-/* Atom's One Dark (atom/one-dark-syntax): the slate UI ground with the
-   syntax palette doing double duty as state. */
 html[data-theme='one-dark'] {
   --bg: #282c34;
   --bg-panel: #21252b;
@@ -491,8 +430,6 @@ html[data-theme='one-dark'] {
   --scroll-thumb-hover: rgba(127, 132, 142, 0.7);
 }
 
-/* Atom's One Light: the paper UI ground, ink text and the same syntax
-   set re-lit for daylight. */
 html[data-theme='one-light'] {
   --bg: #fafafa;
   --bg-panel: #f0f0f1;
@@ -564,8 +501,6 @@ html[data-theme='one-light'] {
   --scroll-thumb-hover: rgba(111, 113, 121, 0.7);
 }
 
-/* Everforest (sainnhe/everforest), dark medium: the soft green-grey forest
-   in shade. Its own blue is bright, so filled controls carry ground ink. */
 html[data-theme='everforest-dark'] {
   --bg: #2f383e;
   --bg-panel: #343f44;
@@ -637,8 +572,6 @@ html[data-theme='everforest-dark'] {
   --scroll-thumb-hover: rgba(147, 162, 151, 0.7);
 }
 
-/* Everforest light medium: sunlit birch, the same roles in the lighter
-   steps of the palette. */
 html[data-theme='everforest-light'] {
   --bg: #f5f2e3;
   --bg-panel: #e6e2d0;
@@ -710,8 +643,6 @@ html[data-theme='everforest-light'] {
   --scroll-thumb-hover: rgba(130, 145, 129, 0.7);
 }
 
-/* Dracula (dracula/theme): the classic vampire purple-green on
-   background-dark, pink for the self-expressive roles. */
 html[data-theme='dracula'] {
   --bg: #282a36;
   --bg-panel: #21222c;
@@ -783,8 +714,6 @@ html[data-theme='dracula'] {
   --scroll-thumb-hover: rgba(154, 164, 184, 0.7);
 }
 
-/* Solarized (ethanschoonover/solarized), the hexadic accuracy set on the
-   base03 sea — state colors are the palette's own yellow-green and red. */
 html[data-theme='solarized-dark'] {
   --bg: #002b36;
   --bg-panel: #073642;
@@ -856,7 +785,6 @@ html[data-theme='solarized-dark'] {
   --scroll-thumb-hover: rgba(101, 123, 131, 0.75);
 }
 
-/* Solarized light on base3 parchment. */
 html[data-theme='solarized-light'] {
   --bg: #fdf6e3;
   --bg-panel: #eee8d5;
@@ -928,9 +856,6 @@ html[data-theme='solarized-light'] {
   --scroll-thumb-hover: rgba(131, 148, 150, 0.7);
 }
 
-/* Tokyo Night (enkia/tokyo-night-vscode-theme): the neon city in
-   indigo, cyan-blue for navigation and the peach/purple syntax steps
-   for constants and entities. */
 html[data-theme='tokyo-night'] {
   --bg: #1a1b26;
   --bg-panel: #16161e;
@@ -1002,8 +927,6 @@ html[data-theme='tokyo-night'] {
   --scroll-thumb-hover: rgba(130, 139, 176, 0.7);
 }
 
-/* Catppuccin Mocha: the warmest of the community pastels, so soft that
-   the diff washes carry slightly more alpha than the rest. */
 html[data-theme='catppuccin-mocha'] {
   --bg: #1e1e2e;
   --bg-panel: #181825;
@@ -1101,7 +1024,6 @@ body {
   flex-direction: column;
 }
 
-/* ---------------------------------------------------------------- desk chrome */
 input,
 textarea,
 select {
@@ -1128,8 +1050,6 @@ button {
   font-family: inherit;
 }
 
-/* Primer's button: a subtle face, a 15%-ink hairline, a 1px lift shadow, and
-   nothing else. Hover changes the color, never the position. */
 .btn {
   border: 1px solid var(--btn-border);
   background: var(--btn-bg);
@@ -1150,7 +1070,6 @@ button {
   border-color: var(--btn-border-hover);
 }
 
-/* Pressed: GitHub Desktop's buttons darken one step and stay put. */
 .btn:active:not(:disabled) {
   background: var(--btn-bg-active);
 }
@@ -1168,8 +1087,6 @@ button {
   box-shadow: var(--focus-ring);
 }
 
-/* The commit verb: GitHub's accent-emphasis button. The blue carries the app's
-   one loud action; green is left to the git facts it produces. */
 .btn.primary {
   background: var(--primary);
   border-color: var(--btn-border);
@@ -1185,8 +1102,6 @@ button {
   background: var(--accent-active);
 }
 
-/* A confirmation that throws work away answers in Alarm Red: the blue verb
-   always means something was kept, never that something was lost. */
 .btn.primary.destructive {
   background: var(--danger-face);
   border-color: var(--btn-border);
@@ -1201,28 +1116,16 @@ button {
   background: var(--danger-face-hover);
 }
 
-/* A filled verb keeps its label readable at full strength; an unavailable
-   commit takes Primer's disabled face instead of a washed-out hue. */
 .btn.primary:disabled {
   background: var(--btn-disabled-bg);
   border-color: var(--btn-border);
   color: var(--btn-disabled-ink);
 }
 
-/* The AI agent's own signature: Primer's done-purple — the one accent in the
-   system that is allowed to be decorative, so the machine that writes your
-   message for you reads as the different machine in the room. Every filled
-   agent verb takes this one face and the theme's accent ink — never --ai as
-   the label, since a label painted with its own background is no label — and
-   the palette's --ai-face is chosen deep enough that the ink clears 4.5:1 both
-   at rest and on the hover below. The agent's quiet form is `.mini.ai`: violet
-   as text, with no face of its own. */
 .btn.ai {
   background: var(--ai-face);
   border-color: var(--btn-border);
   color: var(--on-accent);
-  /* The sparkle is a letterform in the label's own ink, not a gold emoji: a
-     color with no role may not ride in on a glyph. */
   font-variant-emoji: text;
 }
 
@@ -1231,12 +1134,6 @@ button {
   border-color: var(--btn-border);
 }
 
-/* The sync verbs keep their own hue so the desk reads by color alone:
-   green is outgoing — the push adds to the remote, the same green the
-   diff gives additions — and amber is incoming, a pull that will touch
-   your working tree and worth a second of caution. Blue stays the
-   commit verb's own; fetch, which changes nothing locally, stays a
-   neutral button. */
 .btn.pull {
   background: var(--pull-face);
   border-color: var(--btn-border);
@@ -1259,8 +1156,6 @@ button {
   border-color: var(--btn-border);
 }
 
-/* A filled verb that is unavailable takes Primer's disabled face, exactly
-   like the commit button: grayed means grayed the same way everywhere. */
 .btn.pull:disabled,
 .btn.push:disabled,
 .btn.ai:disabled {
@@ -1269,10 +1164,6 @@ button {
   color: var(--btn-disabled-ink);
 }
 
-/* The compound Pull & Push verb wears Push Green: what the user aimed for is
-   the push, the pull is the road there. The direction sits in the arrow of each
-   divergence chip and in the button's own face, so the face stays one hue (the
-   desk reads by colour alone; two gradients would say nothing legible). */
 .btn.sync-verb {
   background: var(--push-face);
   border-color: var(--btn-border);
@@ -1296,10 +1187,6 @@ button {
   color: var(--text-muted);
   font-size: 16px;
   cursor: pointer;
-  /* The glyph is a picture, not a line of text, so it is centered in its box
-     rather than hung off the baseline — and the box is a target you can hit
-     (the bare character alone was an ~11×16 sliver) with the control radius
-     the hover field already implies. */
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1330,11 +1217,7 @@ button {
   padding: 0;
 }
 
-/* ---------------------------------------------------------------- header */
 
-/* GitHub Desktop's toolbar: the same subtle chrome as the queue and the tray,
-   held off the work by one hairline. The strip is not tinted per desk; the
-   active tab and the verb's color say what GitHub Desktop's says. */
 .header {
   display: flex;
   align-items: center;
@@ -1346,19 +1229,6 @@ button {
   flex: 0 0 auto;
 }
 
-/*
- * Window frame, Windows: main hides the OS title bar and floats the
- * caption buttons in a Window Controls Overlay painted from --bg-header
- * (src/main/windows.ts). The title band below is the window's drag
- * handle and the overlay's ground — a quiet strip all its own, so the
- * command bar beneath stays 100% clickable and Min/Max/Close never sit
- * on top of an app button. Its height must equal titleBarHeight in
- * src/main/windows.ts so the caption buttons and the band end on the
- * same line. The paddings follow the caption safe area through
- * env(titlebar-area-*), which also covers left-side buttons (RTL /
- * some Linux setups); without the overlay (data-wco unset) the band is
- * display:none and the layout is exactly the old one.
- */
 .titlebar {
   display: none;
 }
@@ -1367,7 +1237,7 @@ html[data-wco] .titlebar {
   display: flex;
   align-items: center;
   flex: 0 0 auto;
-  height: 40px; /* matches titleBarHeight in src/main/windows.ts */
+  height: 40px;
   -webkit-app-region: drag;
   background: var(--bg-header);
   padding-left: calc(12px + env(titlebar-area-x, 0px));
@@ -1384,9 +1254,6 @@ html[data-wco] .titlebar {
   white-space: nowrap;
 }
 
-/* The desktop mark (resources/aspen-icon.svg) leading the wordmark — the
-   same asset the taskbar button and tray use, so the window reads as the
-   app at a glance. */
 .titlebar-logo {
   width: 16px;
   height: 16px;
@@ -1395,11 +1262,6 @@ html[data-wco] .titlebar {
   -webkit-user-drag: none;
 }
 
-/*
- * The band's menu labels: same template the classic menu bar uses, popped
- * as native menus by main (src/main/menu.ts popupMenuAt). Draggable
- * regions swallow pointer events, so they explicitly opt back out.
- */
 .titlebar-menu {
   display: flex;
   align-items: center;
@@ -1429,11 +1291,6 @@ html[data-wco] .titlebar {
   color: var(--accent);
 }
 
-/*
- * Right-aligned shortcut hint for the band's dropdowns (ContextMenu
- * carries the accelerator span). Row layout applies only inside
- * .context-menu, so the app's other popover items are untouched.
- */
 .context-menu .popover-item {
   flex-direction: row;
   align-items: center;
@@ -1469,7 +1326,6 @@ html[data-wco] .titlebar {
   font-size: 12px;
 }
 
-/* The visible Ctrl K affordance, riding inside the strip filter's right edge. */
 .kbd-hint {
   margin-left: -64px;
   font-family: var(--mono);
@@ -1484,11 +1340,6 @@ html[data-wco] .titlebar {
   align-self: center;
 }
 
-/* The route this checkout travels. Mono because it quotes the repository, and
-   a flex row rather than literal spaces, so the arrow, the remote and a
-   `deleted` chip keep one rhythm. The branch name takes the ellipsis: in a
-   route line the reference is the expendable half, and the strip's right edge
-   is not. It carries no counts — those belong to the verb they describe. */
 .route-readout {
   display: inline-flex;
   align-items: center;
@@ -1589,10 +1440,6 @@ html[data-wco] .titlebar {
   font-weight: 600;
 }
 
-/* Keyboard cursor in the popovers' pickers (the repository switcher): the same
-   inset accent border the repository hub uses, so the pointer's hover ground
-   and the keys' ring stay two separate answers — and the ring can sit on the
-   already-active row without hiding it. */
 .popover-item.cursor {
   outline: 1px solid var(--accent);
   outline-offset: -3px;
@@ -1610,9 +1457,6 @@ html[data-wco] .titlebar {
   text-overflow: ellipsis;
 }
 
-/* Repository picker rows: the name (with an optional terminal-active dot) on
-   the first line, the path muted below. `.popover-item` is a flex column, so
-   the name line is its own inline row to keep the dot beside the text. */
 .repo-line {
   display: inline-flex;
   align-items: center;
@@ -1620,9 +1464,6 @@ html[data-wco] .titlebar {
   min-width: 0;
 }
 
-/* Marks a repository that currently has an integrated terminal open — docked,
-   or undocked but with a shell still running. A plain accent dot, let it sit
-   in front of the name without stealing the active-row accent colour. */
 .terminal-active-dot {
   width: 8px;
   height: 8px;
@@ -1632,10 +1473,6 @@ html[data-wco] .titlebar {
   box-shadow: 0 0 0 1px var(--bg);
 }
 
-/* Branch rows: name on the left, the divergence chips pushed to the right
-   edge. `.popover-item` is a flex column, so the chips share a line with the
-   name inside this wrapper; the first chip takes the auto margin, which pulls
-   the whole pair — and a `deleted` chip on its own — to the edge. */
 .branch-line {
   display: flex;
   align-items: baseline;
@@ -1647,8 +1484,6 @@ html[data-wco] .titlebar {
   margin-left: auto;
 }
 
-/* The row's own text and its chips are different voices, so the name is the
-   part that truncates and the pills never shrink. */
 .branch-line .branch-name {
   min-width: 0;
   overflow: hidden;
@@ -1671,10 +1506,6 @@ html[data-wco] .titlebar {
   width: calc(100% - 8px);
 }
 
-/* The repository switcher's filter row: the field flexes beside the Add
-   disclosure. The override is scoped to the row, so every bare .popover-filter
-   (the branch picker, the add-remote form, the dialogs) keeps its full-width
-   face untouched. */
 .popover-filter-row {
   display: flex;
   align-items: center;
@@ -1693,9 +1524,6 @@ html[data-wco] .titlebar {
   flex: 0 0 auto;
 }
 
-/* The Add menu: an inline disclosure between the filter row and the list, so
-   the popover's own scroll box never clips a floating sub-menu. Same surface
-   language as .popover — border, shadow, item rows ride the base styles. */
 .repo-add-menu {
   display: flex;
   flex-direction: column;
@@ -1708,7 +1536,6 @@ html[data-wco] .titlebar {
   box-shadow: var(--shadow);
 }
 
-/* ---------------------------------------------------------------- layout */
 
 .body {
   flex: 1 1 auto;
@@ -1716,10 +1543,6 @@ html[data-wco] .titlebar {
   min-height: 0;
 }
 
-/* The desk's two docked panels size from these variables so dragging the
-   divider between them retunes the layout without touching any rule; the
-   inline value a user drag writes on .work-area wins over the narrow-desk
-   media query below, which is the point — explicit intent beats breakpoint. */
 .work-area {
   --queue-w: 340px;
   --tray-w: 300px;
@@ -1742,11 +1565,6 @@ html[data-wco] .titlebar {
   background: var(--bg);
 }
 
-/* ------------------------------------------------------------ resizers */
-/* The draggable hairlines between the desk's zones. They sit in the flex row
-   but pull themselves out of the width budget with negative margins, so the
-   panels measure exactly as before the feature. The grip appears only on
-   hover, focus, or mid-drag — the boundary stays a plain hairline at rest. */
 
 .resizer {
   position: relative;
@@ -1779,8 +1597,6 @@ body.desk-resizing .resizer::after {
   outline: none;
 }
 
-/* One gesture class on <body> so the cursor and text selection survive the
-   pointer racing off the 5px strip and over the diff. */
 body.desk-resizing {
   cursor: col-resize;
   user-select: none;
@@ -1791,10 +1607,6 @@ body.desk-resizing .main-pane {
   pointer-events: none;
 }
 
-/* ------------------------------------------------------------ desk switch */
-/* GitHub Desktop's segmented control: the active tab is a lifted chip on the
-   subtle rail, named by its label color and weight as well as the chip, so
-   hue is never the only signal. The chip jumps; it does not travel. */
 
 .desk-switch {
   position: relative;
@@ -1839,7 +1651,6 @@ body.desk-resizing .main-pane {
   box-shadow: var(--focus-ring);
 }
 
-/* Primer's counter: a bordered pill on the canvas, never a tinted blob. */
 .tab-badge {
   font-family: var(--mono);
   font-size: 10.5px;
@@ -1863,8 +1674,6 @@ body.desk-resizing .main-pane {
   border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
 }
 
-/* Conflicts waiting: the label itself goes alarm-red wherever you are sitting,
-   so the interruption is legible before the badge count is read. */
 .desk-tab.danger {
   color: color-mix(in srgb, var(--danger) 75%, var(--text-muted));
 }
@@ -1895,7 +1704,6 @@ body.desk-resizing .main-pane {
   text-align: center;
 }
 
-/* ---------------------------------------------------------------- changes */
 
 .changes-list {
   flex: 1 1 auto;
@@ -1911,8 +1719,6 @@ body.desk-resizing .main-pane {
   border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
-  /* Rows are position: relative and later in the DOM, so without a z-index
-     they paint over this bar while it sticks during scroll. */
   z-index: 1;
   background: var(--bg-panel);
 }
@@ -1956,16 +1762,11 @@ body.desk-resizing .main-pane {
   border-bottom: 1px solid transparent;
 }
 
-/* GitHub Desktop names a file by its status symbol, never by a colored rail:
-   the symbol already says what changed, so the row needs no second signal. */
 
 .file-row:hover {
   background: var(--bg-hover);
 }
 
-/* A selected row inverts to white on GitHub's accent, exactly as GitHub
-   Desktop's lists do. State survives the inversion because the mark is a
-   distinct symbol, not a hue. */
 .file-row.selected {
   background: var(--bg-selected);
   color: var(--row-on-accent);
@@ -1993,8 +1794,6 @@ body.desk-resizing .main-pane {
   color: var(--danger);
 }
 
-/* Staging is committing, so the box answers in GitHub's green while every
-   other control in the app answers in the interaction blue. */
 .file-row input[type='checkbox'] {
   width: auto;
   flex: 0 0 auto;
@@ -2050,11 +1849,7 @@ body.desk-resizing .main-pane {
   font-weight: 600;
 }
 
-/* ---------------------------------------------------------------- scripts */
 
-/* The Scripts desk's queue rows: one Run button, the script name, and the
-   command it runs — the same two-line idiom the file rows use, where the
-   muted line is context rather than state. */
 .script-row {
   position: relative;
   display: flex;
@@ -2097,8 +1892,6 @@ body.desk-resizing .main-pane {
   white-space: nowrap;
 }
 
-/* The lockfile-detected manager, shown once in the section head so every
-   row's typed command is honest about which verb ▶ presses. */
 .script-manager {
   margin-left: 8px;
   font-family: var(--mono);
@@ -2138,16 +1931,6 @@ body.desk-resizing .main-pane {
   cursor: default;
 }
 
-/* ------------------------------------------------------- divergence chips */
-/* The app's one way to write an ahead/behind count: the counter pill above,
-   in the mono voice that quotes the repository, with tabular digits held to a
-   two-digit width so a count turning 9 → 10 never resizes the control around
-   it. Hue is not garnish — it names the verb the number points at, borrowed
-   from that verb's own face token, so a re-inked theme re-lights the chips and
-   its Pull/Push buttons together and in step.
-   The order is always ↓ then ↑: the incoming work lands before the outgoing
-   work goes, which is exactly what the compound verb does.
-   Counts never animate. They simply read differently when they change. */
 .badge.div {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
@@ -2171,9 +1954,6 @@ body.desk-resizing .main-pane {
   background: color-mix(in srgb, var(--push-face) 12%, transparent);
 }
 
-/* A secondary comparison (a branch's own upstream, beside that branch's
-   vs-current pair) gives up the hue and keeps the shape. Hue means "relative
-   to the branch you are on"; a plain pill means "relative to its own remote". */
 .badge.div.quiet {
   opacity: 0.72;
   color: var(--text-muted);
@@ -2181,8 +1961,6 @@ body.desk-resizing .main-pane {
   background: var(--bg-header);
 }
 
-/* A deleted upstream cannot be counted, so it says so. Caution amber: a state
-   you can keep working past, with exactly one recovery — push again. */
 .badge.div.gone {
   min-width: 0;
   letter-spacing: 0.02em;
@@ -2191,9 +1969,6 @@ body.desk-resizing .main-pane {
   background: color-mix(in srgb, var(--caution) 12%, transparent);
 }
 
-/* Inside a filled verb the button's own face already carries the hue, so the
-   chips take the inverted on-accent pill the selected rows already use — the
-   glyph keeps the direction, the button keeps the colour. */
 .btn.pull .badge.div,
 .btn.push .badge.div,
 .btn.sync-verb .badge.div {
@@ -2216,20 +1991,15 @@ body.desk-resizing .main-pane {
   opacity: 1;
 }
 
-/* Keyboard equivalent of the hover reveal, matching the commit rows: the
-   discard × is a real tab stop, and a focused control you cannot see is a
-   control nobody finds. */
 .file-row:focus-within .discard,
 .discard:focus-visible {
   opacity: 1;
 }
 
-/* Discard is a decision, so the × says so in GitHub's red and nothing else. */
 .discard:hover {
   color: var(--danger);
 }
 
-/* ------------------------------------------------------------ commit tray */
 
 .commit-tray {
   flex: 0 0 var(--tray-w);
@@ -2256,8 +2026,6 @@ body.desk-resizing .main-pane {
   font-weight: 600;
 }
 
-/* The numbers in the scope line are git truth, so they speak the diff's own
-   colors — green for what ships as additions, red for deletions. */
 .scope-adds {
   color: var(--add-text);
 }
@@ -2329,21 +2097,12 @@ body.desk-resizing .main-pane {
   }
 }
 
-/* ------------------------------------------------- success celebration */
-/* The desk's one authored moment — GitHub Desktop celebrates a commit, and so
-   does this. When Commit or Push truly succeeds, the verb that did it pops with
-   a ring in Success Green (the verb itself is blue, so the ring must not be)
-   and sheds a brief burst of confetti tinted only with state colors. Bound to
-   outcomes, never idle. */
 
 .btn.celebrating {
-  position: relative; /* anchor for the confetti layer */
+  position: relative;
   animation: btn-celebrate 500ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* A commit empties the tray, so the verb is often already disabled mid-
-   celebration; it keeps its face and label so the moment plays at full
-   strength rather than greying out under the confetti. */
 .btn.celebrating:disabled {
   background: var(--primary);
   border-color: var(--btn-border);
@@ -2397,8 +2156,6 @@ body.desk-resizing .main-pane {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* No flight, no pop — the success ring still fires so the outcome stays
-     legible, and the confetti fades in place instead of launching. */
   .btn.celebrating {
     animation: btn-celebrate-quiet 500ms ease-out;
   }
@@ -2426,15 +2183,6 @@ body.desk-resizing .main-pane {
   }
 }
 
-/* ----------------------------------------------- the verbs arm themselves */
-/* The desk's story is compose → commit → push, and the story advances at the
-   moment a verb flips from “cannot” to “can”: checking the first file arms
-   Commit; a landed commit turns ahead 0 → n and arms Push — the baton pass at
-   the far end of the celebration, where the green ring on the verb below the
-   confetti reads as “and now, the next move”. That flip is the app pointing at
-   the user's action, so the button throws exactly one short ring in its own
-   hue (the focus-ring family, per-verb colored like its face). Bound to state
-   transitions; it never loops and never fires on first paint. */
 
 .btn.commit.arming,
 .btn.push.arming {
@@ -2463,17 +2211,12 @@ body.desk-resizing .main-pane {
   }
 }
 
-/* Press: the two completing verbs answer the click with a hair of scale —
-   commitment, the same family as their celebration pop, a quarter of its
-   size. Every other control in the app still darkens one step and stays put. */
 .btn.commit:active:not(:disabled),
 .btn.push:active:not(:disabled) {
   transform: scale(0.97);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* The arm ring is state feedback, so it keeps its bloom and loses only the
-     swell; the press commit loses its scale and keeps its color step. */
   .btn.commit.arming,
   .btn.push.arming {
     animation: btn-arm-quiet 400ms ease-out;
@@ -2494,14 +2237,6 @@ body.desk-resizing .main-pane {
   }
 }
 
-/* ---------------------------------------------------------------- motion */
-/* Aspen moves the way GitHub Desktop moves: almost not at all. Controls
-   answer the cursor with color alone — the two completing verbs alone aside,
-   which press on a hair of scale and arm on a ring — floated layers fade in at
-   a hair of scale, the desk swap fades the incoming pane in, a running
-   operation spins, and a commit or push that lands throws confetti. Nothing
-   lifts, travels, staggers or pops. Three tiers — 90/140/200 ms — and the one
-   long celebration. */
 
 :root {
   --motion-instant: 90ms;
@@ -2510,7 +2245,6 @@ body.desk-resizing .main-pane {
   --ease-arrive: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* --- controls answer the cursor, in color alone -------------------------- */
 
 .btn {
   transition:
@@ -2521,10 +2255,6 @@ body.desk-resizing .main-pane {
     transform var(--motion-instant) ease-out;
 }
 
-/* Hover and press answer with color alone, the way GitHub Desktop's buttons
-   do: a control in a toolbar never moves out of its row. The two completing
-   verbs are the one exception below — press is the desk's most repeated
-   gesture, and they answer it with a hair of commitment. */
 
 .icon-btn,
 .mini,
@@ -2544,9 +2274,6 @@ body.desk-resizing .main-pane {
     color var(--motion-fast) ease-out;
 }
 
-/* The selected-tab chip, positioned in App.tsx by --tab-x/--tab-w. It jumps to
-   the active tab — GitHub Desktop has no travelling selection, so only its
-   arrival is acknowledged, never a journey. */
 .desk-indicator {
   position: absolute;
   z-index: 0;
@@ -2593,7 +2320,6 @@ select {
     color var(--motion-instant) ease-out;
 }
 
-/* --- floated layers arrive, never blink in ------------------------------ */
 
 @keyframes layer-in {
   from {
@@ -2642,9 +2368,6 @@ select {
   transform-origin: top left;
 }
 
-/* Right-cluster popovers (the strip's "Open in" menu) hang from their own
-   right edge so they open inward and never clip off-screen; the repo/branch
-   pickers on the left keep the base left alignment. */
 .header-right .popover {
   left: auto;
   right: 0;
@@ -2653,25 +2376,10 @@ select {
 }
 
 .context-menu {
-  /* `backwards`, never `both`: a filled animation on `transform` keeps the
-     element's transform flag on permanently (an identity matrix), which makes
-     the menu the containing block for its fixed-position submenu and clips it
-     inside the menu's own overflow. `backwards` still prevents the first-frame
-     flash but releases the transform once the entry animation finishes. */
   animation: layer-in var(--motion-fast) var(--ease-arrive) backwards;
-  /* Where the menu was summoned from, in the panel's own coordinates: the
-     component places the panel at the cursor, clamps it into the viewport, and
-     hands back the offset the clamp cost. Expanding from the fixed top-left
-     corner instead made every menu that had to move appear to grow from
-     somewhere the click wasn't. The 0px fallback is the old top-left
-     corner, and it only ever applies to the frame before the layout effect has
-     measured the panel. */
   transform-origin: var(--menu-origin-x, 0px) var(--menu-origin-y, 0px);
 }
 
-/* The panel takes focus so the first arrow press has somewhere to come from,
-   but it is a container: the ring belongs on the item under it, not on the
-   whole menu. */
 .context-menu:focus {
   outline: none;
 }
@@ -2688,30 +2396,17 @@ select {
   animation: toast-in var(--motion-layer) var(--ease-arrive) both;
 }
 
-/* --- the desk view swap -------------------------------------------------- */
 
-/* GitHub Desktop's lists do not animate their rows in: a newly changed file is
-   simply there. The desk swap is exactly one fade, on the two regions that
-   actually change — the queue and the main pane, keyed on the view so it replays
-   once per switch. The strip, tab rail, tray and status bar are the same faces
-   in every desk, so they are never animated: nothing that did not change is
-   allowed to move, which is what made the old whole-window snapshot shimmer. */
 .pane-enter {
   animation: scrim-in var(--motion-fast) ease-out both;
 }
 
-/* Ahead/behind counts simply read differently when they change: GitHub Desktop
-   never bounces a number to tell you it moved, and neither do the divergence
-   chips (see them under the commit-tray badges). */
 
 .empty-state {
   animation: scrim-in var(--motion-fast) ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* Nothing travels in this world to begin with: the fades, the chip's
-     arrival, and the spinner are all the motion there is, and all of them
-     stay. */
   .popover,
   .context-menu,
   .dialog,
@@ -2726,7 +2421,6 @@ select {
   }
 }
 
-/* ---------------------------------------------------------------- diff */
 
 .diff-view {
   flex: 1 1 auto;
@@ -2743,15 +2437,11 @@ select {
   text-align: center;
   color: var(--text-muted);
   padding: 40px;
-  /* GitHub Desktop's empty pane is plain canvas with centered guidance: the
-     heading that names the pane is ink, and only the guidance is muted. */
   background: var(--bg);
 }
 
 .empty-state h2 {
   color: var(--text);
-  /* Centered heading: balance the two lines instead of orphaning one word,
-     and never let a long path or branch token blow the pane's width out. */
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
@@ -2776,8 +2466,6 @@ select {
   table-layout: auto;
 }
 
-/* A new file's diff arrives rather than appearing mid-scroll — the whole table
-   fades as one layer so a thousand-row diff costs one composited animation. */
 .diff-view .diff-table {
   animation: scrim-in var(--motion-fast) ease-out both;
 }
@@ -2873,7 +2561,6 @@ select {
   vertical-align: top;
 }
 
-/* prism token colors (theme-agnostic-ish) */
 .content .token.comment,
 .content .token.prolog,
 .content .token.cdata {
@@ -2913,7 +2600,6 @@ select {
   color: var(--syntax-constant);
 }
 
-/* ---------------------------------------------------------------- history */
 
 .commit-row {
   display: flex;
@@ -2947,20 +2633,11 @@ select {
   border-color: var(--on-accent-chip-border);
 }
 
-/* The outgoing mark: the divergence chips' ↑ glyph with the number taken out,
-   pinned to the one commit that number describes. It keeps the Push hue for
-   the same reason the chip does — hue names the verb this work is waiting on —
-   and takes `.gone`'s `min-width: 0`, because a lone glyph claims no digit box.
-   */
 .badge.div.mark {
   min-width: 0;
   letter-spacing: 0.02em;
 }
 
-/* A commit row's own verbs arrive the way the discard × does: the ground change
-   is the hover answer, so an appearing control is found, never seen to move.
-   Keyboard focus reveals them too — a control invisible until focused is a
-   control nobody finds. */
 .commit-row .commit-row-actions {
   opacity: 0;
   transition: opacity var(--motion-instant) ease-out;
@@ -2971,8 +2648,6 @@ select {
   opacity: 1;
 }
 
-/* Avatars are GitHub's neutral discs: the initials stand in for a fetched
-   photo, and nothing about them competes with the commit subject. */
 .avatar {
   flex: 0 0 24px;
   height: 24px;
@@ -3081,14 +2756,7 @@ select {
   min-width: 0;
 }
 
-/* ---------------------------------------------------------------- chrome bits */
 
-/* -------------------------------------------------- integrated terminal */
-/* The docked terminal: a bar that matches the other pane headers, and one
-   host per open tab, sized by --term-h (set on .app, written straight during
-   the drag). xterm paints into .terminal-host; its own CSS comes from the
-   package. Only the active tab's host is laid out — the others stay mounted
-   so their shells survive a tab switch. */
 
 .resizer.resizer-horizontal {
   flex: 0 0 5px;
@@ -3152,8 +2820,6 @@ body.desk-resizing.desk-resizing-row {
   gap: 8px;
 }
 
-/* The tabs, in the same segmented tab language as the clone dialog and the
-   desk switcher: the active tab owns the accent and a hairline underline. */
 .terminal-tabs {
   display: flex;
   align-items: center;
@@ -3191,7 +2857,6 @@ body.desk-resizing.desk-resizing-row {
   padding: 0;
 }
 
-/* The position in the strip, kept quiet so the shell label stays the lead. */
 .terminal-tab-index {
   margin-left: 5px;
   font-weight: 400;
@@ -3220,8 +2885,6 @@ body.desk-resizing.desk-resizing-row {
   color: var(--danger);
 }
 
-/* One row so several hosts share the width instead of stacking; the hidden
-   ones take no space at all, and xterm refits when one comes back. */
 .terminal-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -3244,7 +2907,6 @@ body.desk-resizing.desk-resizing-row {
   height: 100%;
 }
 
-/* ----------------------------------------------------------- status bar */
 .status-bar {
   position: relative;
   flex: 0 0 auto;
@@ -3256,15 +2918,9 @@ body.desk-resizing.desk-resizing-row {
   background: var(--bg-panel);
   color: var(--text-muted);
   font-size: 11.5px;
-  /* The bar is all machine truth — changed-file counts, the stash count, the
-     refresh clock — and it re-renders as you work. Tabular digits keep the
-     clock and the counts from twitching each time they tick over. */
   font-variant-numeric: tabular-nums;
 }
 
-/* The machine-thinking signal: the accent blue, with the ring riding the item's own
-   currentColor. The AI variant answers in Agent Violet, so the two kinds of
-   waiting — git working and the agent writing — look different. */
 .status-item.busy {
   position: relative;
   color: var(--accent);
@@ -3292,13 +2948,6 @@ body.desk-resizing.desk-resizing-row {
   margin-left: auto;
 }
 
-/* ------------------------------------------------- working-tree scrim */
-/* The blocking overlay for a branch switch (see BusyOverlay in App.tsx).
-   Under the dialog layer (z 100) so anything the switch itself raises —
-   a conflict prompt, an error confirmation — lands on top of it; toasts
-   (z 300+) float above everything. `cursor: progress` plus the scrim eat
-   every pointer event, which is the whole point: the desk is interactive
-   again only once the re-read has landed. */
 
 .busy-overlay {
   position: fixed;
@@ -3343,7 +2992,6 @@ body.desk-resizing.desk-resizing-row {
   }
 }
 
-/* ---------------------------------------------------------------- dialogs */
 
 .dialog-overlay {
   position: fixed;
@@ -3380,9 +3028,6 @@ body.desk-resizing.desk-resizing-row {
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-  /* Titles here are branch and file names, which can be long and
-     unbreakable: the heading takes the room left of the close button and
-     wraps its own words before the button is pushed out of the panel. */
   flex: 1 1 auto;
   min-width: 0;
   text-wrap: balance;
@@ -3418,8 +3063,6 @@ body.desk-resizing.desk-resizing-row {
   font-size: 11.5px;
 }
 
-/* The merge dialog's branch picker: a scrollable list of .popover-item rows
-   inside a dialog, mirroring how the branch popover renders branches. */
 .dialog-branch-list {
   max-height: 260px;
   overflow-y: auto;
@@ -3480,10 +3123,7 @@ body.desk-resizing.desk-resizing-row {
   color: var(--accent);
 }
 
-/* ------------------------------------------------- hosted accounts / clone tabs */
 
-/* The clone dialog's source tabs: the same segmented tab language as the
-   desk switcher — the active tab owns the accent and a hairline underline. */
 .clone-tabs {
   display: flex;
   gap: 2px;
@@ -3531,7 +3171,6 @@ body.desk-resizing.desk-resizing-row {
   flex: 1 1 auto;
 }
 
-/* All / Public / Private visibility chips in the remote-repo toolbar. */
 .repo-filter-chips {
   flex: 0 0 auto;
   display: flex;
@@ -3593,8 +3232,6 @@ body.desk-resizing.desk-resizing-row {
   background: var(--bg-hover);
 }
 
-/* Picked rides the app's own accent selection surface, inverted per theme,
-   exactly like the file/commit/stash rows. */
 .remote-repo.picked {
   background: var(--bg-selected);
   color: var(--row-on-accent);
@@ -3681,8 +3318,6 @@ body.desk-resizing.desk-resizing-row {
   justify-content: center;
 }
 
-/* The real avatar (main-proxied data: URL) rides the same circle as the
-   initials fallback. */
 img.account-avatar {
   object-fit: cover;
 }
@@ -3734,10 +3369,6 @@ img.account-avatar {
   gap: 8px;
 }
 
-/* First-run OAuth-app setup, opened in place by a browser sign-in button:
-   the callback URL to type (selectable + copyable, because one wrong
-   character silently loses the redirect), the registration steps, and one
-   paste box. Role tokens only, so every community palette re-inks it. */
 .signin-setup {
   display: flex;
   flex-direction: column;
@@ -3781,7 +3412,7 @@ img.account-avatar {
 
 .signin-setup-id {
   flex: 1 1 auto;
-  width: auto; /* the global 100% would eat the row and push Save out */
+  width: auto;
 }
 
 .signin-token {
@@ -3792,7 +3423,7 @@ img.account-avatar {
 
 .signin-provider {
   flex: 0 0 auto;
-  width: auto; /* the global 100% would eat the row and push Sign in out */
+  width: auto;
 }
 
 .signin-token-input {
@@ -3870,13 +3501,7 @@ img.account-avatar {
   margin-top: 8px;
 }
 
-/* ------------------------------------------------------- preferences two-pane */
 
-/* Preferences: sections on a panel-toned rail, one section's fields in the
-   pane — GitHub Desktop's own preferences shape, drawn in this app's
-   selection grammar: hover wash on the rows, solid accent + white label on
-   the active one. The body stops scrolling for itself; the pane owns scroll
-   so the rail never shifts under the pointer. */
 
 .dialog-body.settings-body {
   padding: 0;
@@ -3959,12 +3584,11 @@ img.account-avatar {
 .settings-pane {
   flex: 1;
   min-width: 0;
-  overflow: hidden auto; /* vertical scroll without a horizontal track */
+  overflow: hidden auto;
   padding: 14px 16px;
   outline: none;
 }
 
-/* The rail swap: an opacity fade only, the desk switch's own register. */
 .settings-pane > section {
   margin-bottom: 0;
   animation: section-in var(--motion-fast) ease-out both;
@@ -3976,10 +3600,6 @@ img.account-avatar {
   }
 }
 
-/* Info dot + tooltip: the visible hint carries what the field needs; the
-   dot carries the deeper story (registration steps, scopes, privacy notes)
-   on hover or keyboard focus. Bubble in the popover family: canvas face,
-   hairline, Float shadow, fade at a hair of scale. */
 
 .info-tip {
   position: relative;
@@ -4055,7 +3675,6 @@ img.account-avatar {
   transform: none;
 }
 
-/* ---------------------------------------------------------------- empty state / toasts */
 
 .empty-state {
   flex: 1 1 auto;
@@ -4068,8 +3687,6 @@ img.account-avatar {
 }
 
 .onboarding h1 {
-  /* GitHub's own register for this line: a plain semibold heading, not a
-     display moment. */
   font-size: 22px;
   font-weight: 600;
   margin: 0 0 8px;
@@ -4110,9 +3727,6 @@ img.account-avatar {
   font-size: 12.5px;
 }
 
-/* GitHub's banners: the whole card takes the state's subtle ground and the
-   label takes its strong tone, so severity reads at a glance and the color
-   pairing is GitHub's own, never gray text on a colored field. */
 .toast.error {
   background: var(--del-bg);
   border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
@@ -4140,8 +3754,6 @@ img.account-avatar {
   height: 10px;
 }
 
-/* The scrollbar is GitHub's neutral thumb: present when you scroll, invisible
-   when you are reading. */
 ::-webkit-scrollbar-thumb {
   background: var(--scroll-thumb);
   border-radius: 6px;
@@ -4155,7 +3767,6 @@ img.account-avatar {
   background: transparent;
 }
 
-/* -------------------------------------------------- word-level diff spans */
 
 .content .word-ins {
   background: var(--word-add);
@@ -4169,7 +3780,6 @@ img.account-avatar {
   text-decoration-color: var(--word-del-strike);
 }
 
-/* ------------------------------------------------------ split diff view */
 
 .diff-view.nowrap .content {
   white-space: pre;
@@ -4238,14 +3848,7 @@ img.account-avatar {
   white-space: pre-wrap;
 }
 
-/* --------------------------------------------------------- media preview */
 
-/*
- * The panel that replaces the "Binary file" state for image/video/audio
- * files (components/DiffView.tsx, MediaPreview). The stage is inset so the
- * media reads as a viewer, not as page canvas; transparent images keep the
- * theme's own inset tone behind them.
- */
 .media-preview-view {
   overflow: hidden;
 }
@@ -4280,15 +3883,7 @@ img.account-avatar {
   font-size: 12px;
 }
 
-/* ------------------------------------------------------------- 3D models */
 
-/*
- * The WebGL stage inside the media panel (components/ModelPreview.tsx). The
- * canvas owns the panel — a model needs the whole diff pane to be legible — so
- * the toggles float over it and the loading/error notes are centered on it. The
- * stage keeps its own inset gradient: a flat theme background behind a shaded
- * model reads as a rendering error.
- */
 .model-preview {
   position: relative;
   flex: 1 1 auto;
@@ -4315,7 +3910,6 @@ img.account-avatar {
   height: 100%;
   outline: none;
   cursor: grab;
-  /* OrbitControls handles the pointer; without this, a drag pans the pane. */
   touch-action: none;
 }
 
@@ -4372,15 +3966,9 @@ img.account-avatar {
   margin: 0;
 }
 
-/* -------------------------------------------------------- context menu */
 
 .context-menu {
   position: fixed;
-  /* The title-band menus render inside .titlebar, whose -webkit-app-region:
-     drag would swallow every pointer event on the open dropdown (Electron
-     treats descendants as drag too unless they opt out). Without this the
-     File/Edit/View menus open but no item can be clicked. Outside a drag
-     region the declaration is a no-op, so right-click menus are unaffected. */
   -webkit-app-region: no-drag;
   z-index: 300;
   background: var(--bg);
@@ -4397,22 +3985,17 @@ img.account-avatar {
   border-radius: 6px;
 }
 
-/* Long menus (the Ignore submenu's parent list) scroll instead of running
-   off the bottom; nested submenus are fixed-position and unaffected. */
 .context-menu {
   max-height: 80vh;
   overflow-y: auto;
 }
 
-/* Side panel of a one-level submenu (.context-menu gives it the shared
-   surface; it stacks above the parent and positions from the viewport). */
 .context-submenu {
   z-index: 301;
   max-height: 80vh;
   overflow-y: auto;
 }
 
-/* Group heading inside a context menu — a label, not an action. */
 .menu-heading {
   color: var(--text-muted);
   font-size: 11px;
@@ -4422,7 +4005,6 @@ img.account-avatar {
   padding: 6px 10px 2px;
 }
 
-/* ------------------------------------------------------- workflow banner */
 
 .workflow-banner {
   margin: 8px 10px;
@@ -4464,7 +4046,6 @@ img.account-avatar {
   color: var(--text-muted);
 }
 
-/* The Outbox queue label carries its bulk verb on the far edge. */
 .queue-label:has(.outbox-uncommit-all) {
   display: flex;
   align-items: baseline;
@@ -4487,12 +4068,7 @@ img.account-avatar {
   color: var(--danger);
 }
 
-/* -------------------------------------------------------- attention dialog */
 
-/* The conflicted-file list inside the attention dialog: repo paths in the
-   mono stack (verbatim text stays verbatim), each row carrying the same
-   quick resolves the file rows use. Hairline-separated 6px card, matching
-   the banner family rather than inventing a new one. */
 .attention-files {
   list-style: none;
   margin: 10px 0 0;
@@ -4534,7 +4110,6 @@ img.account-avatar {
   color: var(--accent);
 }
 
-/* --------------------------------------------------------------- stash */
 
 .stash-row {
   display: flex;
@@ -4563,8 +4138,6 @@ img.account-avatar {
   color: var(--row-on-accent-muted);
 }
 
-/* The message and the row's own verbs ride the row's white: the red Drop verb
-   would be illegible painted straight onto the accent. */
 .stash-row.selected .stash-message {
   color: var(--row-on-accent);
 }
@@ -4587,8 +4160,6 @@ img.account-avatar {
   max-width: 640px;
 }
 
-/* A stash is parked work, not a state of the worktree: it is named in plain
-   ink, and only its verbs carry color. */
 .stash-detail-head {
   display: flex;
   align-items: baseline;
@@ -4613,7 +4184,6 @@ img.account-avatar {
   margin-top: 4px;
 }
 
-/* The stash commit's message body, as stored (multi-line, plain text). */
 .stash-detail-description {
   margin-top: 10px;
   font-size: 13px;
@@ -4656,9 +4226,7 @@ img.account-avatar {
   font-size: 12.5px;
 }
 
-/* ------------------------------------------------------- AI merge agent */
 
-/* The same machine as ✨ Generate, speaking in Agent Violet from the row. */
 .mini.ai {
   color: var(--ai);
   font-variant-emoji: text;
@@ -4674,14 +4242,6 @@ img.account-avatar {
   text-decoration: none;
 }
 
-/* The bulk verb: one agent working the whole conflicted list, so it wears the
-   filled agent face exactly like the tray's ✨ Generate — the same verb at a
-   wider scope, not a different one. This rule used to re-ink `.btn.ai` to --ai
-   here, unscoped, and reached back into the commit tray to paint the filled
-   Generate label in its own background color (in the palettes where --ai and
-   --ai-face are the same value, that erased the label outright). The quiet form
-   of the verb is `.mini.ai` just above: Agent Violet as text, no face, for the
-   conflicted row it sits in. */
 .batch-actions {
   display: flex;
   align-items: center;
@@ -4689,8 +4249,6 @@ img.account-avatar {
   flex-wrap: wrap;
 }
 
-/* The progress line is the batch's only motion, and Stop is honest — files the
-   pass already merged stay merged. */
 .batch-progress {
   display: inline-flex;
   align-items: center;
@@ -4720,8 +4278,6 @@ img.account-avatar {
   color: var(--text);
 }
 
-/* One-click suggested answers; picking one only fills the box below it, so
-   a short answer stays a tap and a long one stays a sentence. */
 .merge-options {
   display: flex;
   flex-wrap: wrap;
@@ -4773,7 +4329,6 @@ img.account-avatar {
   color: var(--text-muted);
 }
 
-/* ------------------------------------------------------- commit box extras */
 
 .amend-bar {
   display: flex;
@@ -4810,9 +4365,6 @@ img.account-avatar {
   font-size: 12px;
 }
 
-/* The History desk's filter verbs. A filter you press is a control, so it takes
-   the control radius and the button face; the pill silhouette stays reserved
-   for counters, which report state and cannot be pressed. */
 .history-toggles {
   display: flex;
   gap: 4px;
@@ -4830,9 +4382,6 @@ img.account-avatar {
   background: var(--bg-header);
   border: 1px solid var(--btn-border);
   border-radius: 6px;
-  /* The same 1px rest lift every other control reads from the theme, not the
-     light palette's value baked in — a dark theme's lift is nothing at all, and
-     a hardcoded one gave this chip a shadow no sibling carries. */
   box-shadow: var(--btn-shadow);
   padding: 3px 8px;
   cursor: pointer;
@@ -4852,20 +4401,12 @@ img.account-avatar {
   box-shadow: var(--focus-ring);
 }
 
-/* On, it borrows the chip recipe the staged badge already uses — a 12% wash
-   under a 45% ring — in the interaction hue rather than the success one,
-   because this is a filter the user set, not a state git reported. One blue
-   still does all interaction, so a re-inked theme re-lights this with its own
-   accent alongside the tabs and links. */
 .toggle-chip[aria-pressed='true'] {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
-/* The count is a counter, so it keeps the divergence chips' shape and mono
-   voice — tabular digits at the same two-digit floor — and gives up the hue the
-   way a `.quiet` pair does: the chip itself is the thing under the cursor. */
 .toggle-chip .count {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
@@ -4889,7 +4430,6 @@ img.account-avatar {
   margin: 8px 10px;
 }
 
-/* ------------------------------------------------------------- popovers */
 
 .popover-heading {
   padding: 6px 10px 2px;
@@ -4921,7 +4461,6 @@ img.account-avatar {
   display: inline-flex;
 }
 
-/* ------------------------------------------------------------ app chrome */
 
 .toast-text {
   overflow-wrap: anywhere;
@@ -4934,8 +4473,6 @@ img.account-avatar {
 .app-banner {
   padding: 8px 14px;
   font-size: 12.5px;
-  /* A GitHub banner: the state's own subtle ground, its strong tone for the
-     text, and no gray label floating on a colored field. */
   background: var(--del-bg);
   border-bottom: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
   color: var(--del-text);
@@ -5020,7 +4557,6 @@ img.account-avatar {
   color: var(--text);
 }
 
-/* ---------------------------------------------------- commit action rows */
 
 .commit-actions-inline {
   display: flex;
@@ -5033,7 +4569,6 @@ img.account-avatar {
   color: var(--text-muted);
 }
 
-/* ------------------------------------------------------- donation section */
 
 .donate-row {
   display: flex;
@@ -5047,10 +4582,20 @@ img.account-avatar {
   user-select: text;
 }
 
-/* ---------------------------------------------------------- updates section */
 
-/* The About dialog's download meter: a track the width of the dialog body
-   with a Commit-Green fill, mirroring the token language everywhere else. */
+.update-notes {
+  max-height: 28vh;
+  overflow-y: auto;
+  background: var(--bg-header);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
 .update-progress {
   height: 6px;
   border-radius: 3px;
@@ -5076,7 +4621,6 @@ img.account-avatar {
   font-size: 12px;
 }
 
-/* ---------------------------------------------------------------- toasts */
 
 .toast {
   display: flex;
@@ -5105,9 +4649,6 @@ img.account-avatar {
   font-size: 14px;
   line-height: 1;
   cursor: pointer;
-  /* Same handling as every other glyph-only verb: the × is centered in a box
-     that is comfortable to hit, not left on the text baseline at 2px of
-     padding. The toast is tall enough that this costs the layout nothing. */
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -5120,10 +4661,7 @@ img.account-avatar {
   color: var(--text);
 }
 
-/* ------------------------------------------------- repository manager */
 
-/* Machine-truth cells (branch names, ahead/behind counts) quote the
-   repository, so they take the mono voice. */
 .mono {
   font-family: var(--mono);
 }
@@ -5142,15 +4680,11 @@ img.account-avatar {
   display: flex;
 }
 
-/* The hub's filter is a standing control, not a popover's transient one, so it
-   takes the shared input treatment at its own width. */
 .repo-manager-filter {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-/* The result count rides inside the filter's right edge like the strip's
-   Ctrl K chip, so it never nudges the neighbouring buttons. */
 .repo-manager-shown {
   position: absolute;
   right: 8px;
@@ -5172,7 +4706,6 @@ img.account-avatar {
   padding-right: 92px;
 }
 
-/* The machine-thinking signal, in the same accent blue as the status bar's. */
 .repo-manager-busy {
   display: inline-flex;
   align-items: center;
@@ -5182,7 +4715,6 @@ img.account-avatar {
   white-space: nowrap;
 }
 
-/* One quiet rail under the toolbar: the watch-folder state and its verbs. */
 .repo-scan-bar {
   display: flex;
   align-items: center;
@@ -5208,7 +4740,6 @@ img.account-avatar {
   unicode-bidi: plaintext;
 }
 
-/* Bulk actions exist only while a selection exists — no reserved dead row. */
 .repo-manager-selectbar {
   display: flex;
   align-items: center;
@@ -5225,7 +4756,6 @@ img.account-avatar {
   white-space: nowrap;
 }
 
-/* Names the one repository the Open verb takes when several are picked. */
 .btn-target {
   color: var(--text-muted);
   max-width: 104px;
@@ -5249,7 +4779,6 @@ img.account-avatar {
   box-shadow: var(--focus-ring);
 }
 
-/* Header and rows share one column grid so every label sits above its data. */
 .repo-table-head,
 .repo-manager-row,
 .repo-group-row {
@@ -5260,8 +4789,6 @@ img.account-avatar {
   padding: 0 10px;
 }
 
-/* The sticky header-surface bar of the diff title and changes-toolbar family;
-   the scroll box's own radius clips its corners. */
 .repo-table-head {
   position: sticky;
   top: 0;
@@ -5316,8 +4843,6 @@ img.account-avatar {
   border-radius: 4px;
 }
 
-/* The sort caret is a glyph, not type: it stays on the 10.5px floor like the
-   header labels it rides with. */
 .repo-sort .caret {
   line-height: 1;
 }
@@ -5337,8 +4862,6 @@ img.account-avatar {
   background: var(--bg-hover);
 }
 
-/* Selection is GitHub's accent, and the row inverts to white on it exactly as
-   the queue's rows do; hover deepens the accent instead of washing it out. */
 .repo-manager-row.selected {
   background: var(--bg-selected);
   color: var(--row-on-accent);
@@ -5369,7 +4892,6 @@ img.account-avatar {
   accent-color: var(--on-accent);
 }
 
-/* Keyboard cursor: the accent border is the only active signal. */
 .repo-manager-row.cursor {
   outline: 1px solid var(--accent);
   outline-offset: -3px;
@@ -5389,8 +4911,6 @@ img.account-avatar {
   opacity: 0.8;
 }
 
-/* The checkbox speaks when the pointer or the keyboard cursor arrives, and
-   stays at rest otherwise; the accent surface carries the selected state. */
 .repo-manager-row:hover .repo-check-cell input,
 .repo-manager-row.cursor .repo-check-cell input,
 .repo-manager-row.selected .repo-check-cell input {
@@ -5427,7 +4947,6 @@ img.account-avatar {
   font-size: 11px;
 }
 
-/* The folder name is the identifier, so the parent path is what gives way. */
 .repo-path-dir {
   flex: 0 1 auto;
   min-width: 0;
@@ -5459,8 +4978,6 @@ img.account-avatar {
   color: var(--text);
 }
 
-/* Uncommitted work sits on the soft-warning rung — the same Caution Amber the
-   modified glyph uses in the changes list. Conflicts escalate to Alarm Red. */
 .repo-dirty.modified {
   color: var(--caution);
 }
@@ -5471,8 +4988,6 @@ img.account-avatar {
 }
 
 .repo-sync {
-  /* The chips bring their own hues and their own mono; the cell only lays them
-     out on the column's right edge, with the dash for "nothing to report". */
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
@@ -5503,7 +5018,6 @@ img.account-avatar {
   opacity: 0;
 }
 
-/* Hover-revealed — and revealed to the keyboard cursor, which has no hover. */
 .repo-manager-row:hover .row-open:not(:disabled),
 .repo-manager-row.cursor .row-open:not(:disabled) {
   opacity: 1;
@@ -5580,7 +5094,6 @@ img.account-avatar {
   margin: 0;
 }
 
-/* One quiet line: the caption never grows the footer, whatever the window. */
 .repo-manager-foot-hint {
   flex: 1 1 auto;
   min-width: 0;
@@ -5601,15 +5114,12 @@ img.account-avatar {
   border-color: var(--danger);
 }
 
-/* ---------------------------------------------------------------- selection & narrow desk */
 
 ::selection {
   background: color-mix(in srgb, var(--accent) 25%, transparent);
 }
 
 @media (max-width: 1160px) {
-  /* The defaults shrink; an explicit width from a drag rides on .work-area's
-     inline style and wins, which is the intended precedence. */
   .work-area {
     --queue-w: 290px;
     --tray-w: 260px;
@@ -5621,7 +5131,6 @@ img.account-avatar {
     flex-direction: column;
   }
 
-  /* Stacked, the widths no longer mean anything — the dividers retire. */
   .resizer {
     display: none;
   }
@@ -5638,8 +5147,6 @@ img.account-avatar {
     max-height: 46%;
     border-left: none;
     border-top: 1px solid var(--border);
-    /* Stacked, the tray must not push the commit verb below the fold: the
-       description yields space first, and the tray scrolls as the guarantee. */
     overflow-y: auto;
   }
 
@@ -5650,13 +5157,7 @@ img.account-avatar {
   }
 }
 
-/* ------------------------------------------------- progressive disclosure */
-/* The newcomer pass adds no new visual language: the split Sync verb is
-   Primer's joined-button pair, the coaching banner reuses the workflow
-   banner's hunk wash, the step chips are counter pills, and the tray hint
-   is muted status text. Every rule below reuses existing tokens only. */
 
-/* Split Sync: one verb button and its caret, joined by a single hairline. */
 .sync-split {
   display: inline-flex;
   align-items: stretch;
@@ -5665,11 +5166,6 @@ img.account-avatar {
 .sync-split .btn.sync {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
-  /* The verb label changes with the repository's state, and so does the
-     button's width — but a toolbar control the cursor is already sitting on
-     must not slide sideways underneath it. The floor is the widest chipless
-     state (Fetch origin, Publish, Push ↑1), so the everyday commit → push
-     baton pass costs the strip no movement at all. */
   min-width: 138px;
   justify-content: flex-start;
 }
@@ -5681,7 +5177,6 @@ img.account-avatar {
   padding: 5px 8px;
 }
 
-/* A caret on a filled verb face keeps the verb's own foreground. */
 .sync-split .btn.sync-caret.pull .caret,
 .sync-split .btn.sync-caret.push .caret,
 .sync-split .btn.sync-caret.sync-verb .caret {
@@ -5689,8 +5184,6 @@ img.account-avatar {
   opacity: 0.8;
 }
 
-/* Strip menus (the sync caret, the ⋯ overflow): label left, accelerator
-   chip right — the band dropdown's own row layout. */
 .strip-menu .popover-item {
   display: flex;
   flex-direction: row;
@@ -5708,7 +5201,6 @@ img.account-avatar {
   background: transparent;
 }
 
-/* The add-remote form, expanded inline inside the overflow menu. */
 .popover-form {
   display: flex;
   flex-direction: column;
@@ -5716,8 +5208,6 @@ img.account-avatar {
   padding: 6px 10px;
 }
 
-/* Coaching banner: workflow-banner's hunk wash, with a dismiss verb on the
-   heading row and numbered steps — a sequence the reader genuinely needs. */
 .coach-head {
   display: flex;
   align-items: baseline;
@@ -5757,14 +5247,11 @@ img.account-avatar {
   flex: 0 0 auto;
 }
 
-/* The tray's one honest nudge while the commit box cannot act. */
 .scope-hint {
   font-size: 11.5px;
   color: var(--text-muted);
 }
 
-/* First-run desk: captions under the two entry verbs, and the four-step
-   story under them. */
 .onboarding-action {
   display: flex;
   flex-direction: column;
@@ -5812,10 +5299,951 @@ img.account-avatar {
   justify-content: center;
 }
 
-/* The Preferences pointer note: same banner family, dialog spacing. */
 .settings-note {
   margin: 0 0 4px;
   font-size: 12px;
+}
+
+/* --- Wave 1 operation dialogs (tags, reset, checkout, worktrees) --- */
+
+.badge.tag {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  cursor: default;
+}
+
+.radio-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 6px 4px;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.radio-row:hover {
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.radio-row input[type='radio'] {
+  margin-top: 3px;
+  flex: 0 0 auto;
+}
+
+.field-hint.warning {
+  color: var(--danger);
+}
+
+.worktree-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: stretch;
+  cursor: default;
+}
+
+.worktree-row:hover {
+  background: transparent;
+}
+
+.worktree-row .branch-line {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.worktree-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+.worktree-add {
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.worktree-add-head {
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.worktree-folder-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.worktree-folder-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.worktree-new-branch {
+  margin-top: 6px;
+}
+
+.compare-summary {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.compare-list {
+  max-height: 320px;
+}
+
+.gh-list {
+  max-height: 340px;
+}
+
+.gh-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: stretch;
+  cursor: default;
+}
+
+.gh-row:hover {
+  background: transparent;
+}
+
+.gh-row-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+.check-badge {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-header);
+}
+
+.check-badge.success {
+  color: var(--add-text);
+  border-color: color-mix(in srgb, var(--add-text) 45%, var(--border));
+}
+
+.check-badge.failure {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+}
+
+.check-badge.pending {
+  color: var(--text-muted);
+}
+
+.commit-extras {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.emoji-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.emoji-popover {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+  padding: 6px;
+  background: var(--bg-popover, var(--bg-header));
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+  width: 264px;
+}
+
+.emoji-cell {
+  border: none;
+  background: transparent;
+  border-radius: 4px;
+  font-size: 16px;
+  line-height: 1;
+  padding: 3px;
+  cursor: pointer;
+}
+
+.emoji-cell:hover {
+  background: var(--bg-hover, rgb(255 255 255 / 10%));
+}
+
+.coauthor-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.status-filters {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.chip {
+  border: 1px solid var(--border);
+  background: var(--bg-header);
+  color: var(--text-muted);
+  border-radius: 999px;
+  font-size: 11px;
+  padding: 2px 9px;
+  cursor: pointer;
+}
+
+.chip.active {
+  color: var(--text);
+  border-color: var(--accent, var(--border));
+  background: color-mix(in srgb, var(--accent, #888) 18%, var(--bg-header));
+}
+
+.check-mark {
+  width: 20px;
+  text-align: center;
+  color: var(--danger);
+  cursor: help;
+  user-select: none;
+}
+
+.diff-line.has-check .content {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+
+.diff-find {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-header);
+}
+
+.diff-find-input {
+  flex: 1;
+  min-width: 120px;
+}
+
+.diff-find-count {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  min-width: 34px;
+  text-align: center;
+}
+
+.diff-view mark {
+  background: color-mix(in srgb, var(--accent, #fc0) 45%, transparent);
+  color: inherit;
+  border-radius: 2px;
+}
+
+.summary-suggest {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin-top: 4px;
+  overflow: hidden;
+  background: var(--bg-popover, var(--bg-header));
+}
+
+.summary-suggest-item {
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 5px 9px;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.summary-suggest-item.active,
+.summary-suggest-item:hover {
+  background: color-mix(in srgb, var(--accent, #888) 20%, transparent);
+}
+
+.shortcuts-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 24px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.shortcuts-grid h3 {
+  margin: 10px 0 4px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.shortcut-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+  font-size: 12.5px;
+}
+
+.shortcut-row kbd {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 1px 5px;
+  background: var(--bg-header);
+  white-space: nowrap;
+}
+
+.inline-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.inline-actions input {
+  flex: 1;
+  min-width: 0;
+}
+
+.hook-failed-output {
+  max-height: 40vh;
+  overflow: auto;
+  background: var(--bg-header);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.ack-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ack-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ack-name {
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+.ack-note {
+  font-size: 11.5px;
+}
+
+.reflog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.reflog-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12px;
+  padding: 3px 6px;
+  border-radius: 4px;
+}
+
+.reflog-row:nth-child(odd) {
+  background: var(--bg-header);
+}
+
+.reflog-sha {
+  font-family: var(--font-mono, monospace);
+  color: var(--text-muted);
+}
+
+.reflog-ref {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.reflog-message {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.submodule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.submodule-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12px;
+  padding: 3px 6px;
+  border-radius: 4px;
+}
+
+.submodule-row:nth-child(odd) {
+  background: var(--bg-header);
+}
+
+.submodule-sha {
+  font-family: var(--font-mono, monospace);
+  color: var(--text-muted);
+}
+
+.submodule-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono, monospace);
+}
+
+.submodule-describe {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.provider-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.provider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  padding: 4px 6px;
+  border-radius: 4px;
+}
+
+.provider-row:nth-child(odd) {
+  background: var(--bg-header);
+}
+
+.provider-label {
+  font-weight: 600;
+}
+
+.provider-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+}
+
+.provider-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.provider-add input {
+  flex: 1;
+  min-width: 120px;
+}
+
+.head-checks-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: 11.5px;
+  padding: 2px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.head-checks-chip.ok {
+  color: var(--green, #2da44e);
+}
+
+.head-checks-chip.warn {
+  color: var(--yellow, #bf8700);
+}
+
+.head-checks-chip.bad {
+  color: var(--red, #cf222e);
+}
+
+.secret-scan-item {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin: 8px 0;
+}
+
+.secret-scan-location {
+  font-size: 11.5px;
+}
+
+.chat-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.chat-endpoint {
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-messages {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.chat-empty {
+  font-size: 12.5px;
+  line-height: 1.5;
+  max-width: 520px;
+}
+
+.chat-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 720px;
+}
+
+.chat-msg.user {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.chat-role {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  opacity: 0.7;
+}
+
+.chat-content {
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+}
+
+.chat-msg.user .chat-content {
+  background: var(--bg-header);
+}
+
+.chat-input {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+}
+
+.chat-input textarea {
+  flex: 1;
+  resize: vertical;
+  min-height: 40px;
+}
+
+.image-diff-view {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.image-diff-modes {
+  display: flex;
+  gap: 4px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.image-diff-modes .mini.active {
+  background: var(--bg-header);
+  font-weight: 600;
+}
+
+.image-diff-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 12px;
+  gap: 8px;
+}
+
+.image-two-up {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.image-two-up figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+}
+
+.image-two-up figcaption {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  opacity: 0.7;
+}
+
+.image-two-up img {
+  max-width: 46vw;
+  max-height: 60vh;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.image-swipe,
+.image-onion {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+  width: 100%;
+  max-width: 900px;
+}
+
+.image-swipe-stack,
+.image-onion-stack {
+  position: relative;
+  display: grid;
+}
+
+.image-swipe-stack img,
+.image-onion-stack img {
+  grid-area: 1 / 1;
+  width: 100%;
+  max-height: 65vh;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-input);
+}
+
+.image-swipe input[type='range'],
+.image-onion input[type='range'] {
+  width: 100%;
+}
+
+.image-difference {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+}
+
+.image-diff-canvas {
+  max-width: 100%;
+  max-height: 65vh;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  image-rendering: pixelated;
+}
+
+.image-diff-count {
+  font-size: 11.5px;
+}
+
+.diff-table .select-mark {
+  width: 22px;
+  text-align: center;
+  padding: 0 2px;
+}
+
+.diff-table .select-mark input {
+  margin: 0;
+  cursor: pointer;
+}
+
+.gh-row-clickable {
+  cursor: pointer;
+}
+
+.gh-row-clickable:hover {
+  background: var(--bg-hover, rgba(255, 255, 255, 0.06));
+}
+
+.issue-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.issue-detail-title {
+  margin: 0;
+  font-size: 15px;
+}
+
+.issue-detail-meta {
+  font-size: 12px;
+  opacity: 0.75;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.issue-detail-body {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 10px 12px;
+  background: var(--bg-input, rgba(0, 0, 0, 0.15));
+}
+
+.md-body {
+  font-size: 12.5px;
+  line-height: 1.55;
+  word-break: break-word;
+}
+
+.md-body p {
+  margin: 0 0 8px;
+}
+
+.md-body .md-heading {
+  margin: 10px 0 6px;
+  font-size: 13.5px;
+}
+
+.md-body .md-quote {
+  margin: 6px 0;
+  padding: 4px 10px;
+  border-left: 3px solid var(--border);
+  opacity: 0.85;
+}
+
+.md-body .md-code {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: var(--bg-code, rgba(0, 0, 0, 0.3));
+  overflow-x: auto;
+  font-size: 12px;
+}
+
+.md-body code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--bg-code, rgba(0, 0, 0, 0.3));
+  font-size: 11.5px;
+}
+
+.md-body .md-img {
+  max-width: 100%;
+  border-radius: 4px;
+}
+
+.md-body ul {
+  margin: 4px 0 8px;
+  padding-left: 20px;
+}
+
+.issue-comments-heading {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+
+.issue-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.issue-comment {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 8px 10px;
+}
+
+.issue-comment-meta {
+  font-size: 11px;
+  opacity: 0.7;
+  margin-bottom: 4px;
+}
+
+.issue-comment-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: relative;
+}
+
+.issue-comment-box textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 60px;
+  font: inherit;
+  font-size: 12.5px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-input, rgba(0, 0, 0, 0.15));
+  color: inherit;
+}
+
+.mention-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  max-height: 160px;
+  overflow-y: auto;
+  background: var(--bg-panel, #222);
+}
+
+.mention-item {
+  text-align: left;
+  padding: 5px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 12.5px;
+}
+
+.mention-item:hover {
+  background: var(--bg-hover, rgba(255, 255, 255, 0.08));
+}
+
+.issue-comment-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.pulls-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.pulls-pane .gh-list {
+  max-height: none;
+}
+
+.branches-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.branches-list {
+  max-height: none;
+}
+
+.emoji-popover {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 280px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.emoji-search {
+  flex-basis: 100%;
+  margin-bottom: 6px;
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-input, rgba(0, 0, 0, 0.15));
+  color: inherit;
+}
+
+.emoji-suggest-char {
+  margin-right: 6px;
 }
 
 

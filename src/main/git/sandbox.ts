@@ -3,48 +3,11 @@ import { mkdir, readFile, rename, stat, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
 import type { GitExecOptions, GitExecResult } from './exec'
 
-/**
- * Windows command-sandbox support.
- *
- * When Aspen — or `npm run dev` — is started from an agent/command
- * sandbox, the whole process tree runs at Low process integrity and the
- * sandbox manager removes write access to the repository's `.git`
- * directory. The `git` child processes this app spawns then fail with
- *
- *   fatal: Unable to create '<repo>/.git/index.lock': Permission denied
- *
- * on the first write, while reads (status, diff, log) keep working. GitHub
- * Desktop never hits this because it is launched normally, at Medium
- * integrity.
- *
- * Two hardening layers:
- *
- * 1. `isGitWriteBlocked` + `GitWriteBlockedError` turn the raw exit-128
- *    fatal into an actionable explanation (surfaced to the renderer through
- *    `friendlyGitError` on the IPC error channel).
- * 2. A file-queue git broker (`scripts/git-broker.mjs`): a helper process
- *    started *outside* the sandbox — typically a Task Scheduler logon task
- *    created once with `node scripts/git-broker.mjs --install-task` — that
- *    runs at normal integrity. `execGit` re-runs blocked commands through it
- *    transparently: a request JSON is written into `<queue>/requests` and the
- *    result is polled from `<queue>/responses`. Only plain file I/O crosses
- *    the boundary, deliberately: sandboxed Low-IL processes also lose access
- *    to RPC/named-pipe brokers (verified on Windows — schtasks/WMI service
- *    calls from inside the sandbox fail outright).
- */
 
-/**
- * Matches git's own "a .git write was denied" family of messages
- * (index.lock, config.lock, packed-refs writes, …). Requires all three
- * groups so a permission error about some *other* path — or an unrelated
- * "unable to create" — is not misclassified.
- */
 export function isGitWriteBlocked(result: GitExecResult): boolean {
   const text = `${result.stderr}\n${result.stdout}`
   return (
     /(permission denied|access is denied)/i.test(text) &&
-    // Full absolute paths (C:/repo/.git/index.lock) and the relative form
-    // git itself uses for config locks (.git/config.lock) both count.
     /\.git[\\/]/.test(text) &&
     /(unable to create|could not lock|cannot create|cannot open|cannot write|could not write|failed to write)/i.test(
       text
@@ -57,12 +20,6 @@ function firstLine(s: string): string {
   return line?.trim() ?? 'unknown error'
 }
 
-/**
- * Raised when git reported a blocked `.git` write *and* the elevated broker
- * cannot help (not installed / not running / the queue itself is not
- * writable). The message names both escape hatches so the toast is a fix,
- * not just a complaint.
- */
 export class GitWriteBlockedError extends Error {
   public constructor(command: string, original: GitExecResult) {
     super(
@@ -79,19 +36,15 @@ export class GitWriteBlockedError extends Error {
 }
 
 export interface GitBrokerSettings {
-  /** Where requests/responses live; null disables queue lookups entirely. */
   queueDir: string | null
   enabled: boolean
-  /** ms to wait for a live broker to claim a request before giving up. */
   livenessMs: number
 }
 
 const DEFAULT_LIVENESS_MS = 8000
 const POLL_MS = 120
-/** Grace past the per-request timeout for a broker that died mid-command. */
 const CLAIM_GRACE_MS = 30_000
 const DEFAULT_REQUEST_TIMEOUT_MS = 300_000
-/** Mirrors exec.ts's direct-path output cap. */
 const DEFAULT_MAX_OUTPUT = 64 * 1024 * 1024
 
 let settings: GitBrokerSettings = {
@@ -100,12 +53,10 @@ let settings: GitBrokerSettings = {
   livenessMs: DEFAULT_LIVENESS_MS
 }
 
-/** Called once from the main-process entry point with the userData path. */
 export function configureGitBroker(patch: Partial<GitBrokerSettings>): void {
   settings = { ...settings, ...patch }
 }
 
-/** The env override wins so tests and portable setups need no code change. */
 export function gitBrokerQueueDir(): string | null {
   const fromEnv = process.env['ASPEN_BROKER_DIR'] ?? process.env['GITDESK_BROKER_DIR']
   if (fromEnv !== undefined && fromEnv.trim().length > 0) {
@@ -117,7 +68,6 @@ export function gitBrokerQueueDir(): string | null {
   return settings.queueDir
 }
 
-/** Queue wire contract — see scripts/git-broker.mjs for the other side. */
 export interface GitBrokerRequest {
   id: string
   kind: 'git'
@@ -156,13 +106,6 @@ function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
-/**
- * Runs one git command through the elevated broker, or resolves null when it
- * cannot help (no queue configured, queue not writable, no live broker
- * claiming within `livenessMs`, or a claimed command that never answers).
- * Callers treat null as "keep the original failure" — false negatives only
- * mean the friendlier error path runs, never a wrong success.
- */
 export async function tryRunGitViaBroker(
   command: string,
   args: ReadonlyArray<string>,
@@ -193,11 +136,9 @@ export async function tryRunGitViaBroker(
     await mkdir(join(queue, 'requests'), { recursive: true })
     await mkdir(join(queue, 'processing'), { recursive: true })
     await mkdir(join(queue, 'responses'), { recursive: true })
-    // Atomic publish: the broker must never claim a half-written request.
     await writeFile(`${reqFile}.tmp`, JSON.stringify(request), 'utf8')
     await rename(`${reqFile}.tmp`, reqFile)
   } catch {
-    // Not even the queue is writable from this sandbox — no broker path.
     return null
   }
 
@@ -241,13 +182,10 @@ export async function tryRunGitViaBroker(
 
     const elapsed = Date.now() - started
     if (!claimed && elapsed > settings.livenessMs) {
-      // No broker picked it up — clean our own request so the queue stays
-      // tidy for whoever installs a broker later.
       await unlink(reqFile).catch(() => undefined)
       return null
     }
     if (claimed && elapsed > requestBudget + CLAIM_GRACE_MS) {
-      // A broker claimed the request then died mid-command.
       await unlink(runFile).catch(() => undefined)
       return null
     }

@@ -2,24 +2,12 @@ import { spawn } from 'child_process'
 import { readFile, stat } from 'fs/promises'
 import { safeJoin } from './repo-path'
 
-/**
- * Raw bytes of a repository path — the working-tree file, or the blob in a
- * commit's tree. Media and model previews are the only consumers: execGit
- * decodes stdout as UTF-8, which destroys binary payloads, so reads go through
- * a pipe straight into a Buffer instead.
- */
 
 export interface FileBytes {
-  /** Size on disk / in the object store, known even when the bytes were refused. */
   readonly byteLength: number
-  /** Null when the file exceeds `sizeLimit` — the caller says so instead of hanging. */
   readonly bytes: Buffer | null
 }
 
-/**
- * Bytes of `path`, or null when it cannot be read (missing file, a path with
- * `..` segments, a commit that does not contain it, a directory).
- */
 export async function readRepoFileBytes(
   repoPath: string,
   path: string,
@@ -28,7 +16,6 @@ export async function readRepoFileBytes(
 ): Promise<FileBytes | null> {
   if (sha === undefined) {
     try {
-      // safeJoin also answers the containment question.
       const file = safeJoin(repoPath, path)
       const info = await stat(file)
       if (!info.isFile()) return null
@@ -38,10 +25,6 @@ export async function readRepoFileBytes(
       return null
     }
   }
-  // Read the blob straight out of the object store — byte-exact regardless of
-  // checkout state, working-tree filters or line endings. `cat-file -s` is the
-  // cheap size probe so oversized files are refused without being streamed
-  // through the pipe.
   const size = await gitCatFileSize(repoPath, sha, path)
   if (size === null) return null
   if (size > sizeLimit) return { byteLength: size, bytes: null }
@@ -49,10 +32,6 @@ export async function readRepoFileBytes(
   return bytes === null ? null : { byteLength: size, bytes }
 }
 
-/**
- * Minimal raw-output git runner: read-only plumbing, so no sandbox rerun is
- * needed (see src/main/git/sandbox.ts for why writes get one).
- */
 function runGitRaw(
   repoPath: string,
   args: ReadonlyArray<string>

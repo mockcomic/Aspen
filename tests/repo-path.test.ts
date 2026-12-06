@@ -10,9 +10,7 @@ describe('safeJoin', () => {
   })
 
   it('allows nesting but refuses traversal out of the repository', () => {
-    // Staying inside via .. is fine…
     expect(safeJoin(root, 'a/../b/c.txt')).toBe(resolve(root, 'b', 'c.txt'))
-    // …but escaping the root is refused.
     expect(() => safeJoin(root, '../outside.txt')).toThrow(/outside the repository/)
     expect(() => safeJoin(root, 'a/../../outside.txt')).toThrow(
       /outside the repository/
@@ -23,8 +21,6 @@ describe('safeJoin', () => {
   })
 
   it('treats a leading-slash payload as repository-relative, never an escape', () => {
-    // Splitting on '/' drops the leading slash, so `/etc/passwd` lands
-    // *inside* the repo — it cannot break out to the real absolute path.
     expect(safeJoin(root, '/etc/passwd')).toBe(resolve(root, 'etc', 'passwd'))
   })
 

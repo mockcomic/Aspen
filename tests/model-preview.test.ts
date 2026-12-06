@@ -5,11 +5,6 @@ import { join } from 'path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { collectModelResources } from '../src/main/git/preview'
 
-/**
- * The sidecar walk against real files in a throwaway folder: a .gltf whose
- * buffer and images live beside it, an .obj two hops from its textures through
- * a .mtl, and the references a repository does not actually contain.
- */
 
 let root = ''
 
@@ -52,8 +47,6 @@ describe('collectModelResources', () => {
     ])
     expect(Buffer.from(result.resources[0].data).toString('utf8')).toBe('GEOMETRY')
     expect(result.resources[0].byteLength).toBe(8)
-    // A reference to a file the repository does not have is dropped, and the
-    // preview still stands: the model renders, just without that texture.
     expect(result.resourcesTruncated).toBeUndefined()
   })
 
@@ -90,17 +83,11 @@ describe('collectModelResources', () => {
         JSON.stringify({ buffers: [{ uri: '../../escape.bin' }], images: [] })
       )
     )
-    // The escape never reaches the reader: resolveModelUri stops it at the door.
     expect(outside).not.toBe(root)
     expect(result.resources).toEqual([])
   })
 })
 
-/**
- * The same walk over a commit's tree, which is what the History tab asks for.
- * Sidecars must come out of the object store — reading the working tree here
- * would preview a version of the asset that is not in the commit being read.
- */
 describe('collectModelResources from a commit', () => {
   let gitRoot = ''
   let sha = ''
@@ -120,7 +107,6 @@ describe('collectModelResources from a commit', () => {
     git('add', '-A')
     git('commit', '-qm', 'the model')
     sha = git('rev-parse', 'HEAD').trim()
-    // Dirty the working tree: the commit preview must ignore this.
     await write('art/robot.bin', 'REWRITTEN IN THE WORKING TREE')
   })
 

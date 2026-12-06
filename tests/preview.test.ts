@@ -19,7 +19,6 @@ describe('previewKindFor', () => {
     expect(previewKindFor('data.bin')).toBeNull()
     expect(previewKindFor('README')).toBeNull()
     expect(previewKindFor('file.')).toBeNull()
-    // A dot in a directory segment is not an extension boundary.
     expect(previewKindFor('v1.2/png')).toBeNull()
     expect(previewKindFor('.png')).toEqual({ kind: 'image', mime: 'image/png' })
   })
@@ -32,7 +31,6 @@ describe('previewKindFor', () => {
     expect(previewKindFor('art/robot.stl')?.kind).toBe('model')
     expect(previewKindFor('art/robot.ply')?.kind).toBe('model')
     expect(previewKindFor('art/robot.dae')?.kind).toBe('model')
-    // A material library is only ever fetched as a model's sidecar.
     expect(previewKindFor('art/body.mtl')).toBeNull()
   })
 

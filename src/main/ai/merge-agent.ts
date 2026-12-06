@@ -1,15 +1,5 @@
 import type { MergeExchange, MergeQuestion } from '../../shared/models'
 
-/**
- * The merge-conflict counterpart of the commit-message agent: the conflicted
- * working-tree file goes to an OpenAI-compatible endpoint and either a full
- * merged file comes back, or — when the model genuinely cannot tell which
- * intent to keep — the questions it needs answered first.
- *
- * Same trust posture as `commit-agent.ts`: untrusted file content is wrapped
- * in per-request randomized tags, and the reply is parsed tolerantly
- * (optional ``` fences) then validated strictly.
- */
 
 export const MERGE_SYSTEM_PROMPT = `
 You are a careful git merge assistant. You receive one conflicted file from a
@@ -51,7 +41,6 @@ After the user answers your questions, prefer resolving with those answers
 over asking again; ask only if an answer raises a new blocking ambiguity.
 `
 
-/** Past this size the agent refuses rather than feed a huge file to the API. */
 export const MAX_MERGE_CHARS = 150_000
 
 export interface MergePromptTags {
@@ -59,24 +48,16 @@ export interface MergePromptTags {
   readonly fileClose: string
 }
 
-/** Fresh tags per request so file content cannot forge the trust boundary. */
 export function generateMergePromptTags(): MergePromptTags {
   const token = Math.random().toString(36).slice(2, 10)
   return { fileOpen: `<file-${token}>`, fileClose: `</file-${token}>` }
 }
 
-/** The size guard for the merge request; returns null when within budget. */
 export function mergeSizeError(content: string): string | null {
   if (content.length <= MAX_MERGE_CHARS) return null
   return `This conflicted file is larger than ${Math.floor(MAX_MERGE_CHARS / 1000)} KB — the AI merge agent skips huge files; resolve it by hand.`
 }
 
-/**
- * A one-line passive description of the conflict kind derived from the index
- * stages (`git ls-files -u`) — phrased to slot into "The file was …" so the
- * model learns whether it is looking at a both-modified conflict or a
- * modify/delete situation the working file cannot show in markers.
- */
 export function describeStages(stages: ReadonlySet<number>): string {
   const has = (n: number): boolean => stages.has(n)
   if (has(1) && has(2) && has(3)) {
@@ -97,31 +78,13 @@ export function describeStages(stages: ReadonlySet<number>): string {
 export interface BuildMessagesInput {
   readonly path: string
   readonly content: string
-  /** Output of {@link describeStages}. */
   readonly stageDescription: string
-  /**
-   * Extra tag-wrapped stage blocks (`git show :2:path` / `:3:path`) for the
-   * conflict shapes the working file alone cannot show — modify/delete and
-   * add/add. Empty string when none apply.
-   */
   readonly stageBlocks: string
   readonly exchanges: ReadonlyArray<MergeExchange>
   readonly tags: MergePromptTags
-  /**
-   * Batch mode: the caller cannot answer questions (a "resolve all" pass runs
-   * files one after another with no dialog in front of them), so the agent is
-   * told to decide now and note its assumption in the summary instead of
-   * asking. A reply that asks anyway is not a failure — the caller reports
-   * that file as still needing the user.
-   */
   readonly forceResolve?: boolean
 }
 
-/**
- * The full chat transcript: system prompt, the conflicted file as the first
- * user message, then one assistant/user pair per completed question round.
- * Past the second round the model is told it must resolve now.
- */
 export function buildMergeMessages(
   input: BuildMessagesInput
 ): Array<{ role: 'system' | 'user' | 'assistant'; content: string }> {
@@ -215,17 +178,10 @@ function invalidQuestions(): Error {
   )
 }
 
-/**
- * The agent's decision for one turn. `resolve` carries the full merged
- * content for the caller to validate and write; the IPC outcome
- * ({@link AiMergeOutcome}) drops the content because applying it happens in
- * main before the renderer ever sees a result.
- */
 export type MergeDecision =
   | { kind: 'ask'; questions: MergeQuestion[] }
   | { kind: 'resolve'; content: string; summary: string }
 
-/** Tolerant (strip fences) then strict (validate the contract) — commit-agent style. */
 export function parseMergeResponse(content: string): MergeDecision {
   const jsonMatch =
     content.match(/```json\s*([\s\S]*?)```/) ||
@@ -264,7 +220,6 @@ export function parseMergeResponse(content: string): MergeDecision {
   return { kind: 'resolve', content: merged, summary }
 }
 
-/** True when the text still carries a full <<<<<<< / ======= / >>>>>>> set. */
 export function hasConflictMarkers(text: string): boolean {
   return (
     /^<<<<<<<[^\r\n]*\r?\n/m.test(text) &&
@@ -273,10 +228,6 @@ export function hasConflictMarkers(text: string): boolean {
   )
 }
 
-/**
- * A model reply is plain text with LF endings; if the file on disk used CRLF,
- * restore them so the merge does not silently rewrite every line ending.
- */
 export function restoreEol(merged: string, original: string): string {
   const originalCrlf = original.includes('\r\n')
   const mergedCrlf = merged.includes('\r\n')
@@ -295,15 +246,9 @@ export interface AskMergeOptions {
   readonly model: string
   readonly apiKey: string
   readonly signal?: AbortSignal
-  /** Injectable for tests. */
   readonly fetchFn?: typeof fetch
 }
 
-/**
- * Runs one chat-completions turn of the merge conversation and applies the
- * contract. On a resolve decision the caller must still validate and write
- * {@link MergeDecision.content}; nothing here touches the file.
- */
 export async function askMergeAgent(
   options: AskMergeOptions
 ): Promise<MergeDecision> {

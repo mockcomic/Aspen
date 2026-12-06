@@ -1,24 +1,3 @@
-/**
- * The engine behind Aspen's self-update — the Nucleus doctrine (there:
- * src/main/update.js) in Aspen's house style. NO Electron imports: the
- * glue in src/main/updates.ts supplies app paths and the push channel, and
- * the unit tests (tests/updates-core.test.ts) drive everything here with
- * injected fetch/fs/spawn and a temp directory.
- *
- * Invariants to preserve when editing (they are the security model):
- * - Asset URLs are pinned to our repo's download path or GitHub's asset CDN
- *   over https (ASSET_URL_RE), and a followed redirect must land back on
- *   FINAL_URL_HOSTS. The renderer never steers a URL.
- * - Authenticity = the ed25519-signed update-manifest.json + .sig pair
- *   verified against the committed public key. Unsigned / tampered /
- *   half-pair releases FAIL CLOSED: still shown, still openable, but
- *   download() refuses to fetch and runInstaller() refuses to spawn.
- * - runInstaller() only spawns paths this module sha256-verified THIS
- *   session (verifiedDownloads).
- * - sanitizeRelease round-trips BOTH the GitHub API shape and our own
- *   cached shape — the update-info.json cache is fed back through it.
- *   `authenticated` deliberately does NOT survive the cache.
- */
 import { createHash, createPublicKey, verify as ed25519Verify } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import {
@@ -50,24 +29,17 @@ import {
 } from '../shared/updates'
 
 const FETCH_TIMEOUT_MS = 12_000
-const DOWNLOAD_TIMEOUT_MS = 10 * 60_000 // a ~120 MB installer over a slow link
-const JSON_MAX_BYTES = 256 * 1024 // one release JSON never needs to be bigger
+const DOWNLOAD_TIMEOUT_MS = 10 * 60_000
+const JSON_MAX_BYTES = 256 * 1024
 const MANIFEST_MAX_BYTES = 64 * 1024
-const DOWNLOAD_MAX_BYTES = 512 * 1024 * 1024 // enforced DURING the transfer
+const DOWNLOAD_MAX_BYTES = 512 * 1024 * 1024
 
-/* The trust anchor for update authenticity: the PUBLIC half of a release-time
-   ed25519 keypair (scripts/update-keygen.mjs generates it; the private half
-   lives outside the repo at ~/.aspen/update-signing.key). Bundled at build
-   time via ?raw (electron-vite inlines the exact bytes), so an empty or
-   unreadable file is a build-time accident, not a runtime hole; absent or
-   blank fails CLOSED — every release is browse-only, never auto-run. */
 import TRUSTED_KEY_RAW from './update-key.pub.pem?raw'
 const TRUSTED_KEY_PEM: string | null =
   typeof TRUSTED_KEY_RAW === 'string' && TRUSTED_KEY_RAW.includes('BEGIN PUBLIC KEY')
     ? TRUSTED_KEY_RAW
     : null
 
-/* ------------------------------ fetch policy ------------------------------ */
 
 export interface FetchInit {
   readonly headers?: Record<string, string>
@@ -79,8 +51,6 @@ export interface FetchLike {
   (url: string, init?: FetchInit): Promise<Response>
 }
 
-/** A transport with a per-call timeout budget (explicit signals win; a
- *  fetch stand-in without AbortSignal support degrades to no timeout). */
 function makeFetch(timeoutMs: number): FetchLike {
   return (url, init) =>
     fetch(url, {
@@ -93,10 +63,7 @@ function makeFetch(timeoutMs: number): FetchLike {
 const defaultFetch: FetchLike = makeFetch(FETCH_TIMEOUT_MS)
 const downloadFetch: FetchLike = makeFetch(DOWNLOAD_TIMEOUT_MS)
 
-/* ------------------------------- module state ------------------------------ */
 
-/** Response bodies are read through a hard cap — a lying host cannot stream
- *  the world into memory (or onto disk) on an update path. */
 async function readCapped(
   res: Response,
   maxBytes: number
@@ -124,21 +91,15 @@ async function readCapped(
   return { buf: Buffer.concat(chunks), overflow: false, failed: false }
 }
 
-/* ------------------------------- module state ------------------------------ */
 
 let infoCachePath: string | null = null
 let latest: SanitizedRelease | null = null
 let lastCheckMs = 0
 let lastError: string | null = null
-let checking: Promise<CheckOutcome> | null = null // concurrent checks share one request
+let checking: Promise<CheckOutcome> | null = null
 
-/** Absolute paths download() sha256-verified THIS session. runInstaller()
- *  spawns NOTHING outside this set: a failed, unverified or never-downloaded
- *  file cannot reach child_process even if a caller asks it to (manual
- *  installation from the Downloads folder is always still the user's option). */
 const verifiedDownloads = new Set<string>()
 
-/** Point the cache at (or away from) disk; called once from initUpdates. */
 export function configure(cacheDir: string | null): void {
   infoCachePath = cacheDir === null ? null : join(cacheDir, 'update-info.json')
   loadCache()
@@ -148,10 +109,6 @@ function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-/* Read the cache back through the SAME sanitizer — a hand-edited or stale
-   file can at worst yield null, never smuggle a field the API contract
-   lacks. `authenticated` is stripped: a cached release is browse-only until
-   the next check re-verifies its manifest (seconds after launch). */
 function loadCache(): void {
   if (infoCachePath === null) return
   try {
@@ -164,7 +121,6 @@ function loadCache(): void {
       if (typeof ms === 'number' && Number.isFinite(ms) && ms > 0) lastCheckMs = ms
     }
   } catch {
-    /* absent/garbage = the first check tells the whole story */
   }
 }
 
@@ -174,18 +130,12 @@ function saveCache(): void {
     mkdirSync(dirname(infoCachePath), { recursive: true })
     const tmp = infoCachePath + '.tmp'
     writeFileSync(tmp, JSON.stringify({ lastCheckMs, release: latest }, null, 1), 'utf8')
-    renameSync(tmp, infoCachePath) // same atomic discipline as the settings store
+    renameSync(tmp, infoCachePath)
   } catch {
-    /* the cache is a convenience, never a requirement */
   }
 }
 
-/* --------------------------- signed manifests ----------------------------- */
 
-/** Verify manifest bytes against the base64 detached signature and the
- *  pinned key. Pure: `{ keyPem }` injectable for tests (null key = fail
- *  closed). The reason strings are shown to the user, so they say WHAT
- *  failed, not how the crypto works. */
 export function verifyManifest(
   bytes: Buffer,
   sigB64: string,
@@ -210,7 +160,6 @@ export function verifyManifest(
   }
   let ok = false
   try {
-    // ed25519: no algorithm parameter (null), signature over the exact bytes.
     ok = ed25519Verify(null, bytes, pub, sig)
   } catch {
     ok = false
@@ -225,8 +174,6 @@ export function verifyManifest(
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return fail('manifest is not an object')
   const m = raw as Record<string, unknown>
   if (m.schema !== 1) return fail('manifest schema is not understood by this build')
-  // The repo was renamed from BetterGitHub (2026-11); manifests signed for
-  // the old name are still authentic — accept both during the crossover.
   const LEGACY_REPOS = ['mockcomic/BetterGitHub']
   if (m.repo !== UPDATE_REPO && !LEGACY_REPOS.includes(String(m.repo))) {
     return fail('manifest was signed for a different repository')
@@ -250,10 +197,6 @@ export function verifyManifest(
   return { ok: true, manifest: { schema: 1, tag: m.tag, generatedAt: String(m.generatedAt), assets } }
 }
 
-/** Fetch one asset: pinned URL (the list is already sanitized), https-only
- *  redirects back onto the update hosts, hard byte cap. The exact bytes, or
- *  null on any transport failure (fail-SOFT at the caller: no manifest
- *  degrades to browse-only, never to an error or an unsigned auto-install). */
 async function fetchAssetBytes(
   asset: SanitizedAsset,
   doFetch: FetchLike,
@@ -281,7 +224,6 @@ async function fetchAssetBytes(
   }
 }
 
-/* --------------------------------- check ---------------------------------- */
 
 export interface CheckOutcome {
   readonly ok: boolean
@@ -292,31 +234,20 @@ export interface CheckOutcome {
 
 export interface CheckOptions {
   appVersion: string
-  /** mtime (ms) of the running app's install directory — the caller's proxy
-   *  for "when was THIS build made" for the same-version new-build rule. */
   appPublishMs?: number
   fetchImpl?: FetchLike
   headers?: Record<string, string>
-  /** Test seam for the trust anchor. */
   verifyKeyPem?: string | null
 }
 
-/**
- * One request to the Releases API, sanitized, manifest-verified, and folded
- * into the module's state. Failures leave the LAST GOOD answer in place —
- * prefer stale truth over a transient network blip; the next successful
- * check replaces it.
- */
 export async function check(opts: CheckOptions): Promise<CheckOutcome> {
   const doFetch = opts.fetchImpl ?? defaultFetch
-  if (checking !== null) return checking // share one in-flight check
+  if (checking !== null) return checking
   const run = (async (): Promise<CheckOutcome> => {
     try {
       const res = await doFetch(RELEASES_API_URL, {
         headers: {
           Accept: 'application/vnd.github+json',
-          // GitHub's API rejects UA-less requests; version-tagged so a flood
-          // of checks is attributable in server logs.
           'User-Agent': `aspen/update-check (${opts.appVersion || 'dev'})`,
           ...(opts.headers ?? {})
         }
@@ -338,11 +269,6 @@ export async function check(opts: CheckOptions): Promise<CheckOutcome> {
         latest = null
         return { ok: true, status: 'none' }
       }
-      /* Authenticity: the release may carry the signed manifest pair.
-         Verifying it is best-effort FETCH but STRICT VERDICT — a half pair,
-         a transport failure, or a failed signature leaves the release
-         browse-only (authenticated:false). The absence of proof is never
-         treated as proof: there is no unsigned fallback. */
       rel.authenticated = false
       rel.authReason = rel.manifestPair === 'none' ? 'no manifest' : 'no valid manifest'
       if (rel.manifestPair === 'pair') {
@@ -383,8 +309,6 @@ export async function check(opts: CheckOptions): Promise<CheckOutcome> {
   return run
 }
 
-/** What the UI may be told right now, purely from local state. A failed
- *  check AFTER a good one keeps showing the last-known answer. */
 export function snapshot(appVersion: string, appPublishMs?: number): {
   release: SanitizedRelease | null
   verdict: ReturnType<typeof decide>
@@ -401,13 +325,10 @@ export function snapshot(appVersion: string, appPublishMs?: number): {
   return { release: latest, verdict, lastCheckMs, error: latest === null ? lastError : null }
 }
 
-/* ---------------------------- download + hand-off -------------------------- */
 
 export interface DownloadOptions {
   asset: SanitizedAsset
-  /** The release's authenticated verdict — the ONLY reason a fetch may start. */
   authenticated: boolean
-  /** Where to write the installer (the Downloads folder). */
   destDir: string
   tag?: string
   fetchImpl?: FetchLike
@@ -419,13 +340,6 @@ export type DownloadResult =
   | { ok: true; path: string; size: number; sha256: string; verified: true }
   | { ok: false; error: string }
 
-/**
- * Stream one sanitized asset to `destDir`, verify it against the manifest's
- * sha256, and leave the finished file on disk (nothing is executed here).
- * Bytes are capped DURING the transfer and a failure always cleans up its
- * .part. Injectable fetch + real fs into a caller-chosen folder, so this is
- * unit-testable with a fake response.
- */
 export async function download(opts: DownloadOptions): Promise<DownloadResult> {
   const { asset } = opts
   if (
@@ -436,10 +350,6 @@ export async function download(opts: DownloadOptions): Promise<DownloadResult> {
   ) {
     return { ok: false, error: 'no downloadable file in that release' }
   }
-  /* Authenticity before bytes: only a release whose signed manifest verified
-     may download. An unauthenticated release is browse-only — no unsigned
-     fallback, ever. And an authenticated release with no digest for THIS
-     asset (a contradiction we cannot resolve) is not runnable. */
   if (opts.authenticated !== true) {
     return { ok: false, error: 'that update is not authenticated; open the release page instead' }
   }
@@ -452,7 +362,7 @@ export async function download(opts: DownloadOptions): Promise<DownloadResult> {
   const maxBytes = opts.maxBytes !== undefined && Number.isFinite(+opts.maxBytes) && +opts.maxBytes > 0
     ? +opts.maxBytes
     : DOWNLOAD_MAX_BYTES
-  const base = basename(asset.name) // TAG_RE-checked: no path, no dot-dot
+  const base = basename(asset.name)
   const finalPath = join(destDir, base)
   const partPath = finalPath + '.part'
   const total = Number.isFinite(+(asset.size ?? NaN)) && +(asset.size as number) > 0 ? +(asset.size as number) : null
@@ -468,10 +378,6 @@ export async function download(opts: DownloadOptions): Promise<DownloadResult> {
     })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     if (!res.body) throw new Error('empty response')
-    /* Followed redirects must still end on the update hosts over https: a
-       302 to a stranger or a plain-http drop downgrades the trust chain
-       before the checksum ever runs. A fetch stand-in without res.url never
-       moved. */
     const finalUrl = typeof res.url === 'string' && res.url !== '' ? res.url : asset.url
     let u: URL
     try {
@@ -486,12 +392,8 @@ export async function download(opts: DownloadOptions): Promise<DownloadResult> {
     try {
       rmSync(partPath, { force: true })
     } catch {
-      /* stale .part from a killed run */
     }
     out = createWriteStream(partPath)
-    // A destroyed stream can still emit 'error' asynchronously (EBADF on
-    // Windows, late writes); swallow it — the download's own verdict is
-    // whatever the try/catch produced, never a stray unhandled error.
     out.on('error', () => undefined)
     const reader = res.body.getReader()
     for (;;) {
@@ -503,7 +405,6 @@ export async function download(opts: DownloadOptions): Promise<DownloadResult> {
       if (bytes > maxBytes) throw new Error('download over byte cap')
       hash.update(chunk)
       if (!out.write(chunk)) {
-        // honor backpressure
         await new Promise<void>(resolve => out!.once('drain', () => resolve()))
       }
       const pct = total !== null ? Math.min(100, Math.floor((bytes / total) * 100)) : null
@@ -519,41 +420,29 @@ export async function download(opts: DownloadOptions): Promise<DownloadResult> {
     try {
       rmSync(finalPath, { force: true })
     } catch {
-      /* a re-download replaces it */
     }
-    renameSync(partPath, finalPath) // same folder, so atomic
-    verifiedDownloads.add(finalPath) // the ONLY paths runInstaller will spawn
+    renameSync(partPath, finalPath)
+    verifiedDownloads.add(finalPath)
     return { ok: true, path: finalPath, size: bytes, sha256: digest, verified: true }
   } catch (err) {
     if (out !== null) {
       try {
         out.destroy()
       } catch {
-        /* already gone */
       }
     }
     try {
       rmSync(partPath, { force: true })
     } catch {
-      /* nothing to clean */
     }
     return { ok: false, error: messageOf(err) }
   }
 }
 
-/** Re-check the URL shape at the last gate (defense in depth: the asset
- *  already came through sanitizeRelease). */
 function assetLooksDownloadable(url: string): boolean {
   return ASSET_URL_RE.test(url)
 }
 
-/**
- * Launch the downloaded installer DETACHED and return immediately: the
- * caller quits Aspen so the update can replace the running files. The path
- * is one this module just wrote (never a renderer string), and no shell is
- * involved, so a filename with spaces cannot be re-parsed into arguments.
- * `spawnImpl` is injectable so the unit test never starts a real process.
- */
 export function runInstaller(
   filePath: string,
   opts: { spawnImpl?: typeof spawn } = {}
@@ -572,8 +461,6 @@ export function runInstaller(
 
 export const RELEASE_PAGE_FALLBACK = RELEASES_URL
 
-/* Test-only state wipe (the module is a singleton like the other main-side
-   services; each scenario must start from a blank slate). */
 export function _reset(): void {
   latest = null
   lastCheckMs = 0

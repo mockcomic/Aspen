@@ -3,24 +3,6 @@ import { getStatus } from './status'
 import { addPaths } from './staging'
 import { unpushedRange } from './log'
 
-/**
- * Commits the staged baseline — everything already in the index — plus the
- * full working-tree content of the files the user ticked, with a
- * summary/description message.
- *
- * Selection is purely additive: `selectedPaths` are `git add`-ed and then a
- * plain `git commit` ships the whole index. That means staged-but-unselected
- * files are always in the commit, and a partially staged file contributes
- * exactly its staged portion (the unstaged remainder survives the commit).
- * Nothing outside `stagedPaths ∪ selectedPaths` can slip in, because a
- * non-empty scope is required up front and the index is precisely that set.
- *
- * Two `-m` flags produce the classic
- *   summary
- *   <blank line>
- *   description
- * layout, matching the model GitHub Desktop's commit box produces.
- */
 export async function commitPaths(
   repoPath: string,
   summary: string,
@@ -36,11 +18,6 @@ export async function commitPaths(
     throw new Error('Nothing to commit — stage some files or tick at least one.')
   }
 
-  // Make sure every ticked file is present in the index (add covers
-  // deletions and new files). Paths already fully staged (including
-  // deletions) are skipped by addPaths rather than failing the add; a
-  // staged-and-modified file gets its whole content staged because the
-  // user explicitly selected it.
   await addPaths(repoPath, selectedPaths)
 
   const args = ['commit', '-m', trimmed]
@@ -50,9 +27,6 @@ export async function commitPaths(
   try {
     await execGit(args, { cwd: repoPath, timeoutMs: 30_000 })
   } catch (err) {
-    // The renderer's staged list can be stale (another app moved the index
-    // while the box was open): turn git's empty-index refusal into the same
-    // guidance an empty scope gets.
     if (
       err instanceof GitExecError &&
       /no changes added to commit|nothing added to commit|nothing to commit/i.test(
@@ -68,11 +42,6 @@ export async function commitPaths(
     .stdout.trim()
 }
 
-/**
- * Rewrites the tip commit with a new message (and the given paths), the
- * "Edit latest commit" flow. Uses the same `--only` semantics as a commit so
- * checking files still scopes what the amendment includes.
- */
 export async function amendCommit(
   repoPath: string,
   summary: string,
@@ -88,8 +57,6 @@ export async function amendCommit(
   if (head.length === 0) {
     throw new Error('This repository has no commits yet.')
   }
-  // Same tip-moved guard as undo: never amend somebody else's commit when a
-  // pull/watcher moved the tip while the amend box was open.
   if (expectedSha !== undefined && expectedSha.length > 0 && !sameSha(head, expectedSha)) {
     throw new Error(
       'The latest commit has changed since the amend started, so the amendment was cancelled.'
@@ -111,14 +78,6 @@ export async function amendCommit(
     .stdout.trim()
 }
 
-/**
- * GitHub Desktop's "Undo" / the history view's "Uncommit": move HEAD back one
- * commit while keeping the changes staged, so the commit box can be refilled.
- * Refuses when the tip is no longer the commit we promised to remove
- * (someone else committed/pulled while the dialog was open), for merge
- * commits (the soft reset would silently flatten the merge), and for the
- * root commit (HEAD^ does not exist).
- */
 export async function undoLastCommit(
   repoPath: string,
   expectedSha: string
@@ -137,7 +96,6 @@ export async function undoLastCommit(
     ['rev-list', '--parents', '-n', '1', 'HEAD'],
     { cwd: repoPath, timeoutMs: 10_000 }
   ).catch(() => null)
-  // `rev-list --parents` prints "<commit> <parent>…"; the tail is the parents.
   const parentShas =
     lineage === null
       ? []
@@ -160,22 +118,6 @@ export async function undoLastCommit(
   return head
 }
 
-/**
- * The history view's "Uncommit", generalized: remove any commit from the
- * current branch and move its changes back to the commit box (staged).
- *
- * The tip commit reuses undoLastCommit's guarded soft reset, which also
- * tolerates a dirty tree. An older commit is dropped by rebasing its
- * descendants onto its parent (`rebase --onto <sha>^ <sha>`) and its diff is
- * re-applied to the index with `cherry-pick --no-commit`; if either step
- * fails, the branch is rolled back to its original position untouched.
- *
- * Refusals: merge commits (uncommitting flattens the merge), the root commit,
- * commits outside this branch's history, branches whose descendants contain a
- * merge (a plain rebase would flatten it too), and an older commit with a
- * dirty tree or a paused operation — rewriting history must not swallow or
- * collide with uncommitted work.
- */
 export async function uncommitCommit(
   repoPath: string,
   sha: string
@@ -193,7 +135,6 @@ export async function uncommitCommit(
   }
   const commitSha = resolved.stdout.trim()
 
-  // Tip: exactly the guarded soft reset the Undo flow already performs.
   if (sameSha(head, commitSha)) {
     await undoLastCommit(repoPath, commitSha)
     return
@@ -204,7 +145,6 @@ export async function uncommitCommit(
     {
       cwd: repoPath,
       timeoutMs: 10_000,
-      // Exit 1 is the documented "not an ancestor" answer, not a failure.
       successExitCodes: new Set([0, 1])
     }
   )
@@ -218,7 +158,6 @@ export async function uncommitCommit(
     ['rev-list', '--parents', '-n', '1', commitSha],
     { cwd: repoPath, timeoutMs: 10_000 }
   )
-  // `rev-list --parents` prints "<commit> <parent>…"; the tail is the parents.
   const parentShas = lineage.stdout
     .trim()
     .split(/\s+/)
@@ -275,12 +214,6 @@ export async function uncommitCommit(
   }
 }
 
-/**
- * Best-effort rollback for a failed mid-history uncommit. The tree was
- * verified clean before the first command ran, so the final `reset --hard`
- * cannot clobber uncommitted work; the preceding aborts only ever cancel the
- * sequencer states this function itself could have created.
- */
 async function restoreAfterFailedUncommit(
   repoPath: string,
   origHead: string
@@ -288,7 +221,6 @@ async function restoreAfterFailedUncommit(
   const tolerate = {
     cwd: repoPath,
     timeoutMs: 30_000,
-    // "no cherry-pick/rebase in progress" is the expected steady state.
     successExitCodes: new Set([0, 128])
   }
   await execGit(['cherry-pick', '--abort'], tolerate).catch(() => undefined)
@@ -299,7 +231,6 @@ async function restoreAfterFailedUncommit(
   }).catch(() => undefined)
 }
 
-/** `git revert --no-edit <sha>` (merge commits need -m and are refused). */
 export async function revertCommit(
   repoPath: string,
   sha: string
@@ -320,7 +251,6 @@ export async function revertCommit(
   })
 }
 
-/** `git cherry-pick <sha>`. Callers check for a clean tree first. */
 export async function cherryPickCommit(
   repoPath: string,
   sha: string
@@ -345,20 +275,6 @@ async function revParseHead(repoPath: string): Promise<string> {
 }
 
 
-/**
- * The Outbox desk's "Uncommit all": one guarded soft reset that removes
- * every unpushed commit at once, leaving their combined diff staged. The
- * range is the same one the list was built from (`log.unpushedRange`), so
- * the desk's rows and this operation can never disagree.
- *
- * One step rewrites more than one commit, so the guards are stricter than
- * the single uncommit's: HEAD must still be the newest listed commit, the
- * outgoing set must contain no merge (a soft reset would silently flatten
- * it), and the set must be a straight line from the boundary parent to
- * HEAD — anything else refuses without touching history and leaves the
- * per-commit Uncommit as the way through. An empty range is success, not
- * an error: there was simply nothing to undo.
- */
 export async function uncommitAllUnpushed(
   repoPath: string,
   expectedSha: string
@@ -406,10 +322,6 @@ export async function uncommitAllUnpushed(
     )
   }
 
-  // Linear-set guard: the walk from the boundary parent to HEAD must be
-  // exactly the outgoing set. A second, already-pushed parent hanging off
-  // the range (the multi-root `HEAD --not --remotes` shape) would smuggle
-  // pushed work into the staged diff, so it refuses here too.
   const span = await execGit(
     ['rev-list', '--count', `${parentSha}..HEAD`],
     { cwd: repoPath, timeoutMs: 10_000 }
@@ -427,7 +339,6 @@ export async function uncommitAllUnpushed(
   return shas
 }
 
-/** Compares two SHAs tolerating an abbreviated expected value. */
 function sameSha(head: string, expected: string): boolean {
   const a = head.toLowerCase()
   const b = expected.toLowerCase()

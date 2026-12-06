@@ -5,13 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { execGit } from '../src/main/git/exec'
 import { getPreview, PREVIEW_SIZE_LIMIT } from '../src/main/git/preview'
 
-/**
- * Integration coverage for the media-preview reader: real `git` in a
- * throwaway repository, exercising the working-tree and `git cat-file`
- * paths with actual binary bytes.
- */
 
-// 1x1 red pixel PNG.
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PzWvWQAAAABJRU5ErkJggg==',
   'base64'
@@ -49,7 +43,6 @@ describe('getPreview', () => {
   })
 
   it('returns the committed blob for a given sha, byte-exact', async () => {
-    // Clobber the working-tree copy; the commit must still read clean.
     writeFileSync(join(repo, 'assets', 'dot.png'), 'not a png anymore')
     const preview = await getPreview(repo, 'assets/dot.png', pngSha)
     expect(preview).not.toBeNull()

@@ -4,36 +4,16 @@ import { access, readFile, stat } from 'fs/promises'
 import { homedir } from 'os'
 import { posix as pathPosix, win32 as pathWin32 } from 'path'
 import type { ExternalApp } from '../shared/models'
+import { getPublicSettings } from './settings'
 
-/**
- * Runtime detection + launch of the targets behind the command strip's
- * "Open in" button: the OS file manager and the source editors actually
- * installed on this machine.
- *
- * GitHub Desktop keeps its "Open in …" editor list in settings and launches
- * whatever the user configured. Aspen has no such setting yet, so this
- * module inverts the problem: a data-driven catalog is probed at runtime and
- * only hits are ever surfaced — a row in the dropdown can never be a dead
- * click. The core is pure over injected probes (see {@link DetectDeps}) so it
- * is unit-testable without Electron; the {@link getDetectedApps} /
- * {@link openRepoInApp} surface at the bottom is what src/main/ipc.ts wires
- * to IPC.
- */
 
-/** The three platforms the catalog knows; everything else probes as linux. */
 export type ExternalPlatform = 'win32' | 'darwin' | 'linux'
 
-/** How one detected app gets launched with the repository root as argument. */
 export type LaunchSpec =
-  /** `<command> <repoPath>` — a resolved executable (POSIX) or native .exe. */
   | { readonly kind: 'exec'; readonly command: string }
-  /** `cmd.exe /d /s /c <shim> <repoPath>` — a Windows .cmd/.bat CLI shim. */
   | { readonly kind: 'cmdShim'; readonly shim: string }
-  /** `open -a <appName> <repoPath>` — appName is the full path to the .app. */
   | { readonly kind: 'macOpen'; readonly appName: string }
-  /** `open <repoPath>` — the Finder opens the folder itself. */
   | { readonly kind: 'macFolder' }
-  /** `explorer.exe <repoPath>` — the Windows shell opens the folder itself. */
   | { readonly kind: 'explorer' }
 
 export interface DetectedApp {
@@ -41,46 +21,23 @@ export interface DetectedApp {
   readonly launch: LaunchSpec
 }
 
-/**
- * The injected probes. The production implementation reads PATH/real files;
- * tests stub them. All are async and never throw — absence is `null` or
- * `false`, never a rejected promise.
- */
 export interface DetectDeps {
-  /**
-   * First executable named `command` found in PATH followed by `extraDirs`
-   * (first match wins, like a shell), or null when nowhere on the list.
-   */
   readonly resolveCommand: (
     command: string,
     extraDirs: ReadonlyArray<string>
   ) => Promise<string | null>
-  /** True when the absolute path exists (file *or* folder — .app bundles). */
   readonly exists: (path: string) => Promise<boolean>
-  /** UTF-8 text of a small file (a cmd shim), or null when unreadable. */
   readonly readText: (path: string) => Promise<string | null>
   readonly env: NodeJS.ProcessEnv
   readonly home: string
 }
 
-// ---------------------------------------------------------------- catalog
 
 interface PlatformProbe {
-  /** CLI names resolved through PATH (+ extraDirs); first hit wins. */
   readonly commands?: ReadonlyArray<string>
-  /** Extra directories searched for `commands` beyond PATH. */
   readonly extraDirs?: (deps: DetectDeps) => ReadonlyArray<string>
-  /** Absolute fallback candidates (install-dir layouts), stat-probed in order. */
   readonly paths?: (deps: DetectDeps) => ReadonlyArray<string>
-  /** macOS only: `.app` bundle names checked under /Applications + ~/Applications. */
   readonly appNames?: ReadonlyArray<string>
-  /**
-   * win32: file names of this product's own executables. Gates PATH hits —
-   * see {@link pathHitIsOwnLauncher}. Forks of VS Code ship compatibility
-   * shims under foreign names (Cursor installs `codeBin\code.cmd`, which
-   * runs Cursor.exe, on PATH *ahead of* real VS Code's bin), so without this
-   * a row can launch a different product than the one it names.
-   */
   readonly ownExes?: ReadonlyArray<string>
 }
 
@@ -93,18 +50,12 @@ interface CatalogRow {
   readonly linux?: PlatformProbe
 }
 
-/** User-scope and machine-scope install roots, per platform conventions. */
 const WINDOWS_INSTALL_DIRS = (deps: DetectDeps): string[] => {
   const local = deps.env.LOCALAPPDATA ?? pathWin32.join(deps.home, 'AppData', 'Local')
   const pf = deps.env['ProgramFiles'] ?? 'C:\\Program Files'
   return [pathWin32.join(local, 'Programs'), pathWin32.join(pf)]
 }
 
-/**
- * `<install root>\<folder>\bin\<exe>` plus the root-level launcher, for both
- * install scopes — the layouts VS Code-style installers ship, so detection
- * works even when the CLI shim never made it onto PATH.
- */
 const winInstallPaths = (
   folder: string,
   exes: ReadonlyArray<string>
@@ -129,7 +80,6 @@ const LINUX_EXTRA_BINS = (deps: DetectDeps): string[] => [
 
 const MAC_EDITOR_BINS = (): string[] => ['/usr/local/bin', '/opt/homebrew/bin']
 
-/** The single table to extend when another editor should join the dropdown. */
 export const EDITOR_CATALOG: ReadonlyArray<CatalogRow> = [
   {
     id: 'code',
@@ -241,11 +191,6 @@ export const EDITOR_CATALOG: ReadonlyArray<CatalogRow> = [
   }
 ]
 
-/**
- * Linux has no guaranteed file manager, so each common one becomes its own
- * row (own id — the click must launch *that* binary, not the first match),
- * and the xdg-open default is the fallback row when nothing named answers.
- */
 export const LINUX_FILE_MANAGERS: ReadonlyArray<{
   readonly command: string
   readonly id: string
@@ -258,7 +203,6 @@ export const LINUX_FILE_MANAGERS: ReadonlyArray<{
   { command: 'caja', id: 'files-caja', label: 'Caja' }
 ]
 
-// ------------------------------------------------------------- detection
 
 function macAppBundle(name: string, deps: DetectDeps): string[] {
   return [
@@ -279,8 +223,6 @@ async function probeEditor(
   const extraDirs = probe.extraDirs?.(deps) ?? []
   const app: ExternalApp = { id: row.id, label: row.label, kind: 'editor' }
 
-  // macOS: a bundle on disk beats a CLI shim — `open -a` is the canonical
-  // launch and survives an editor that has no terminal command installed.
   for (const name of probe.appNames ?? []) {
     for (const bundle of macAppBundle(name, deps)) {
       if (await deps.exists(bundle)) {
@@ -292,9 +234,6 @@ async function probeEditor(
   for (const command of probe.commands ?? []) {
     const resolved = await deps.resolveCommand(command, extraDirs)
     if (resolved === null) continue
-    // A PATH hit for another product's look-alike shim (Cursor's
-    // codeBin\code.cmd) does not make this row detected — fall through to
-    // the install-layout probe, which looks inside the product's own folder.
     if (!(await pathHitIsOwnLauncher(platform, resolved, probe, deps))) continue
     return { app, launch: winLaunch(platform, resolved) }
   }
@@ -307,15 +246,6 @@ async function probeEditor(
   return null
 }
 
-/**
- * The exe a Windows CLI shim invokes, or null when the shim cannot be read,
- * holds no quoted `.exe` token, or uses tokens this parser does not expand
- * (`%VAR%`-relative). The VS Code family's shims all share the shape
- * `"%~dp0..\..\..\Product.exe" "%~dp0..\out\cli.js" %*`, where `%~dp0` is the
- * shim's own directory — enough to attribute the launcher to a product.
- * Deliberately best-effort: a null result means "doubt", and doubt must not
- * reject a working shim.
- */
 export function shimTargetExe(shimPath: string, text: string | null): string | null {
   if (text === null) return null
   const shimDir = pathWin32.dirname(shimPath) + pathWin32.sep
@@ -330,19 +260,6 @@ export function shimTargetExe(shimPath: string, text: string | null): string | n
   return null
 }
 
-/**
- * The attribution gate on win32 PATH hits. A fork of VS Code can install a
- * compatibility command under a foreign product's name — Cursor ships
- * `codeBin\code.cmd` (it runs Cursor.exe) on PATH ahead of real VS Code — so
- * first-PATH-match cannot decide which product answered. A hit therefore only
- * counts for a row that declares `ownExes` when the launcher provably runs
- * one of that row's executables: a direct `.exe`/`.com` by its file name, a
- * `.cmd`/`.bat` shim by the exe it invokes (see {@link shimTargetExe}).
- * Unparsable shims are accepted; the gate rejects only on positive evidence
- * of a foreign target, never on doubt. Rows without `ownExes`, and every
- * hit that came from the row's own install-layout `paths` probe, need no
- * gate — those paths already live inside the product's folder.
- */
 async function pathHitIsOwnLauncher(
   platform: ExternalPlatform,
   resolved: string,
@@ -362,7 +279,6 @@ async function pathHitIsOwnLauncher(
   return own.some(exe => exe.toLowerCase() === fileName)
 }
 
-/** Windows .cmd shims must go through cmd.exe; everything else execs directly. */
 function winLaunch(
   platform: ExternalPlatform,
   resolved: string
@@ -395,11 +311,6 @@ function platformFileManagerRows(
   return linuxFileManagers(deps)
 }
 
-/**
- * Every named manager found, so a box with both Nautilus and Dolphin offers
- * both. When none answers, the xdg-open default is the last-resort row —
- * only then, since it would otherwise duplicate a named entry's job.
- */
 async function linuxFileManagers(deps: DetectDeps): Promise<DetectedApp[]> {
   const found: DetectedApp[] = []
   for (const fm of LINUX_FILE_MANAGERS) {
@@ -422,11 +333,6 @@ async function linuxFileManagers(deps: DetectDeps): Promise<DetectedApp[]> {
   return found
 }
 
-/**
- * Probe the catalog for one platform: the file manager(s) first, then every
- * detected editor sorted by label. Absent targets are simply not in the
- * list — nothing shown can be a dead click.
- */
 export async function detectExternalApps(
   deps: DetectDeps,
   platform: ExternalPlatform
@@ -441,34 +347,19 @@ export async function detectExternalApps(
   return [...files, ...editors]
 }
 
-// ----------------------------------------------------------- PATH search
 
-/** Filesystem answers behind {@link findCommand}, so tests need no disk. */
 export interface CommandRules {
   readonly platform: ExternalPlatform
   readonly env: NodeJS.ProcessEnv
   readonly isFile: (path: string) => Promise<boolean>
-  /** POSIX executable-bit answer; unused on win32. */
   readonly isExecutable: (path: string) => Promise<boolean>
 }
 
-/**
- * The single PATH search both real and test code share: PATH (+ `extraDirs`)
- * in order — first match wins, like a shell would launch it. On Windows a
- * candidate needs a *spawnable* extension: the extensionless shims in VS
- * Code's bin folder exist but cannot go through CreateProcess, so plain
- * `command` only counts when the caller already spelled an exe extension.
- * POSIX hits must carry the executable bit.
- */
 export async function findCommand(
   command: string,
   extraDirs: ReadonlyArray<string>,
   rules: CommandRules
 ): Promise<string | null> {
-  // The path grammar follows the *rules'* platform, never the host's: this
-  // module probes a win32 catalog from a macOS/Linux dev machine (and could
-  // the other way round), where the host's `path.join`/`path.delimiter`
-  // would mis-split `C:\bin` and mis-join candidates like `C:\bin/code.exe`.
   const isWin = rules.platform === 'win32'
   const joinPath = isWin ? pathWin32.join : pathPosix.join
   const rawPath = rules.env.PATH ?? rules.env.Path ?? ''
@@ -494,15 +385,7 @@ export async function findCommand(
   return null
 }
 
-// -------------------------------------------------------------- launching
 
-/**
- * Starts the target and resolves as soon as the process exists (same rule as
- * the reveal/open helpers in ipc.ts: the launcher hands off and its exit code
- * is not a meaningful failure signal — `explorer.exe` famously exits 1 *on
- * success*). macOS `open` is the exception: it exits *after* dispatching, so
- * there its status is checked and a failure gets a real message.
- */
 export function openDetected(detected: DetectedApp, repoPath: string): Promise<void> {
   const spec = detected.launch
   switch (spec.kind) {
@@ -511,14 +394,6 @@ export function openDetected(detected: DetectedApp, repoPath: string): Promise<v
     case 'exec':
       return launchDetached(spec.command, [repoPath])
     case 'cmdShim':
-      // cmd's /s rule strips the first and last quote of everything after
-      // /c, so a bare quoted shim path loses its quote: "C:\Program" is not
-      // recognized — the dead click behind a VS Code user install (the shim
-      // lives under …\Programs\Microsoft VS Code\bin). The canonical form
-      // wraps the whole /c string once more and quotes each part inside:
-      // ""shim" "repoPath"". (A repoPath with a trailing "\" or literal %
-      // text can still trip cmd's own parsing; both are rare in Windows
-      // path names and outside what quoting can fix.)
       return launchDetached('cmd.exe', ['/d', '/s', '/c', `""${spec.shim}" "${repoPath}""`], {
         verbatimArgs: true
       })
@@ -529,13 +404,6 @@ export function openDetected(detected: DetectedApp, repoPath: string): Promise<v
   }
 }
 
-/**
- * Starts a detached helper and resolves on `spawn`. A real failure — a
- * binary that cannot be started at all (removed since detection) — arrives
- * through the `error` event, not the exit code. `verbatimArgs` hands the
- * argument list to CreateProcess unquoted, which the cmd.exe shim form needs
- * so our own quote characters reach cmd intact.
- */
 export function launchDetached(
   command: string,
   args: ReadonlyArray<string>,
@@ -555,7 +423,6 @@ export function launchDetached(
   })
 }
 
-/** For helpers that exit *after* dispatching (macOS `open`): 0 means launched. */
 function runUntilExit(
   command: string,
   args: ReadonlyArray<string>,
@@ -581,7 +448,6 @@ function runUntilExit(
   })
 }
 
-// ---------------------------------------------------- ipc-facing surface
 
 let cache: DetectedApp[] | null = null
 
@@ -634,18 +500,31 @@ function currentPlatform(): ExternalPlatform {
     : 'linux'
 }
 
-/** The detected apps, cached across calls; `refresh` re-scans the machine. */
 export async function getDetectedApps(refresh: boolean): Promise<DetectedApp[]> {
   if (!refresh && cache !== null) return cache
-  cache = await detectExternalApps(nodeDeps(), currentPlatform())
+  const detected = await detectExternalApps(nodeDeps(), currentPlatform())
+  // GD's integrations preference: a custom editor path wins the Open-with list.
+  // Best-effort: without electron's app (tests) or a broken store, fall back
+  // to the detected list alone.
+  let custom = ''
+  try {
+    custom = (await getPublicSettings()).customEditorPath.trim()
+  } catch {
+    custom = ''
+  }
+  cache =
+    custom.length > 0
+      ? [
+          {
+            app: { id: 'custom-editor', label: 'Custom editor', kind: 'editor' },
+            launch: { kind: 'exec', command: custom }
+          },
+          ...detected
+        ]
+      : detected
   return cache
 }
 
-/**
- * Launches a *detected* app with the repository root. The id must be in the
- * detected set — an undetected (or invented) id is refused, so the
- * only-show-what-works guarantee holds for direct IPC callers too.
- */
 export async function openRepoInApp(repoPath: string, appId: string): Promise<void> {
   const detected = (await getDetectedApps(false)).find(a => a.app.id === appId)
   if (detected === undefined) {
@@ -659,7 +538,6 @@ export async function openRepoInApp(repoPath: string, appId: string): Promise<vo
   await openDetected(detected, repoPath)
 }
 
-/** Drop the detection cache (after installs/uninstalls, or for tests). */
 export function resetDetectedAppsCache(): void {
   cache = null
 }

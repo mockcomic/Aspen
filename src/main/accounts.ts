@@ -17,23 +17,11 @@ import { githubRefreshToken, gitlabRefreshToken } from './providers/refresh'
 import { AVATAR_MAX_BYTES } from './providers/config'
 import type { ProviderIdentity } from './providers/types'
 
-/**
- * Signed-in hosted accounts (GitHub/GitLab). Public metadata lives in
- * `aspen-accounts.json` next to the settings file; every token lives in
- * its own safeStorage-encrypted sidecar (the same mechanism as the AI API
- * key) so nothing secret crosses the IPC bridge after sign-in.
- */
 
-/** What the sidecar holds: OAuth secrets can rotate, PATs are static. */
 export interface AccountCredential {
   readonly token: string
   readonly refreshToken: string | null
-  /** Unix ms when the access token expires; null for PATs/GitHub device. */
   readonly expiresAt: number | null
-  /** The OAuth client id the token was MINTED under, for OAuth accounts.
-   *  Refresh must reuse it: a user who later clears or changes the setting
-   *  would otherwise refresh against a different app and lose the grant.
-   *  Absent for PATs and pre-0.3.3 credentials (falls back to config). */
   readonly clientId?: string | null
 }
 
@@ -41,7 +29,6 @@ type StoredAccount = AccountInfo
 
 let cached: StoredAccount[] | null = null
 
-/** Fetched avatar data URLs, keyed by account id (small, fixed identity). */
 const avatarCache = new Map<string, string | null>()
 
 function accountsPath(): string {
@@ -83,11 +70,6 @@ export async function getAccount(id: string): Promise<AccountInfo | null> {
   return found ? { ...found } : null
 }
 
-/**
- * Remember an account whose credential the caller has just validated
- * against the provider. Replaces any existing account for the same
- * provider + instance + login (re-sign-in rotates the token in place).
- */
 export async function addAccount(input: {
   provider: AccountProvider
   apiBase: string
@@ -112,11 +94,6 @@ export async function addAccount(input: {
     email: input.identity.email,
     authKind: input.authKind
   }
-  // Write the credential BEFORE the row and before deleting replaced
-  // sidecars: if writeSecret throws (safeStorage trouble, disk error) the
-  // account never reaches the store at all, instead of leaving a signed-in
-  // row with no token behind — and a re-sign-in keeps its old credential
-  // until the new one is provably on disk.
   await writeSecret(account.id, input.credential)
   for (const old of replaced) {
     await rm(secretPath(old.id), { force: true }).catch(() => undefined)
@@ -138,8 +115,6 @@ export async function removeAccount(id: string): Promise<void> {
   avatarCache.delete(id)
 }
 
-// ---------------------------------------------------------------------------
-// Credential access (main only)
 
 async function readSecret(id: string): Promise<AccountCredential | null> {
   try {
@@ -180,14 +155,6 @@ async function writeSecret(id: string, credential: AccountCredential): Promise<v
   )
 }
 
-/**
- * The account's current access token, refreshing an OAuth token once it is
- * within a minute of its expiry. GitLab access tokens always expire; GitHub
- * ones only do when the OAuth app opted into expiring authorizations —
- * otherwise (and for PATs and device-flow tokens) there is nothing to
- * refresh and a revoked token surfaces as a 401 at the next call. Returns
- * null when the sidecar is unreadable — callers treat that as "signed out".
- */
 export async function getAccountToken(
   account: AccountInfo,
   opts?: { forceRefresh?: boolean }
@@ -202,8 +169,6 @@ export async function getAccountToken(
     (expiringSoon || opts?.forceRefresh === true)
   if (refreshable) {
     const { gitlabClientId, githubClientId } = await getAccountsConfig()
-    // A token minted under the user's own OAuth App must refresh under THAT
-    // id; the setting only backs up credentials that predate the field.
     const mintedId = typeof secret.clientId === 'string' && secret.clientId.length > 0 ? secret.clientId : null
     const refreshed =
       account.provider === 'gitlab'
@@ -213,22 +178,11 @@ export async function getAccountToken(
       await writeSecret(account.id, refreshed)
       return refreshed.token
     }
-    // Refresh failed: hand out the old token — it may still work, and the
-    // provider's own 401 error is the actionable message.
   }
   return secret.token
 }
 
-// ---------------------------------------------------------------------------
-// Identity refresh + avatars (main-side helpers for the account UI)
 
-/**
- * Re-validate every stored account against its provider. A working token
- * refreshes the row's display name and avatar (people rename, avatars
- * change); a token the provider now rejects (401/403) signs that account
- * out and destroys its sidecar. Network errors leave everything as-is —
- * offline is not revoked.
- */
 export async function syncAccountIdentities(): Promise<AccountSyncReport> {
   const accounts = await load()
   const signedOut: Array<{ login: string; provider: AccountProvider }> = []
@@ -236,7 +190,7 @@ export async function syncAccountIdentities(): Promise<AccountSyncReport> {
   let changed = false
   for (const account of accounts) {
     const token = await getAccountToken(account)
-    if (token === null) continue // sidecar unreadable — next list call explains
+    if (token === null) continue
     try {
       const identity =
         account.provider === 'github'
@@ -261,7 +215,6 @@ export async function syncAccountIdentities(): Promise<AccountSyncReport> {
         await removeAccount(account.id)
         changed = true
       }
-      // Anything else (offline, 5xx): keep the account, keep the doubt.
     }
   }
   if (changed && cached !== null) {
@@ -271,12 +224,6 @@ export async function syncAccountIdentities(): Promise<AccountSyncReport> {
   return { accounts: (await load()).map(a => ({ ...a })), signedOut }
 }
 
-/**
- * The account's avatar as a `data:` URL, fetched in main and memoized: the
- * renderer CSP never needs a remote image source, and self-hosted GitLab
- * (plain http) works the same as GitHub's CDN. Null when there is no
- * avatar or the fetch failed — the UI falls back to initials.
- */
 export async function accountAvatar(account: AccountInfo): Promise<string | null> {
   const hit = avatarCache.get(account.id)
   if (hit !== undefined) return hit
@@ -295,26 +242,18 @@ export async function accountAvatar(account: AccountInfo): Promise<string | null
         }
       }
     } catch {
-      /* offline or unreachable CDN — initials until the next attempt */
     }
   }
   avatarCache.set(account.id, dataUrl)
   return dataUrl
 }
 
-/** The repo host whose https remotes this account's token can authenticate. */
 export function accountRepoHost(account: AccountInfo): string {
   return account.provider === 'github'
     ? githubRepoHost(account.apiBase)
     : new URL(account.apiBase).hostname.toLowerCase()
 }
 
-/**
- * True when some signed-in GitHub account serves `remoteHost` — the gate on
- * main turning a push permission refusal into the needs-fork message, so a
- * GitLab-only (or signed-out) user is never offered a Create Fork button
- * that could not work (git/sync.ts push).
- */
 export async function githubAccountCoversHost(remoteHost: string): Promise<boolean> {
   const wanted = remoteHost.toLowerCase()
   return (await load()).some(
@@ -322,13 +261,6 @@ export async function githubAccountCoversHost(remoteHost: string): Promise<boole
   )
 }
 
-/**
- * The account's git-over-https Basic credential: username + token the host
- * accepts (GitHub: the account login with either token kind; GitLab: the
- * fixed `oauth2` user, valid for PATs and access tokens). Null when the
- * sidecar is unreadable — the caller treats that as "this account cannot
- * authenticate git right now".
- */
 export async function accountGitCredential(
   account: AccountInfo
 ): Promise<{ user: string; token: string } | null> {
@@ -340,12 +272,6 @@ export async function accountGitCredential(
   }
 }
 
-/**
- * Credential for the one-off git auth retry: the first account whose host
- * matches the remote. (Publish pins its push to one chosen account via
- * accountGitCredential instead, so several accounts on one host stay
- * unambiguous there.)
- */
 export async function gitRetryCredential(
   remoteHost: string
 ): Promise<{ user: string; token: string } | null> {

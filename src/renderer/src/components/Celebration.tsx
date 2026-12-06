@@ -3,14 +3,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStoreState } from '../store'
 import type { CelebrationKind } from '../store'
 
-/**
- * The celebration moment for the desk's two completing verbs — Commit and
- * Push. When the git operation actually succeeds (not on click), the button
- * that did it pops and sheds a brief burst of confetti in GitHub's state
- * colors (green = committed, blue = synced, amber = caution, with a touch of
- * the agent's purple). GitHub Desktop celebrates a commit; this is the app's
- * one long moment, bound to a verb that finished, never idle decoration.
- */
 
 const PARTICLE_COLORS = [
   'var(--success)',
@@ -18,11 +10,9 @@ const PARTICLE_COLORS = [
   'var(--accent)',
   'var(--accent)',
   'var(--caution)',
-  // A little of the agent's purple in the burst: the moment is often its work.
   'var(--ai)'
 ]
 
-/** Deterministic PRNG so a re-render of the same pulse looks identical. */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0
   return () => {
@@ -48,7 +38,6 @@ function buildParticles(seed: number): ReadonlyArray<Particle> {
   const rand = mulberry32(seed * 2654435761)
   const bits: Particle[] = []
   for (let i = 0; i < 14; i++) {
-    // Fire into the upper hemisphere, then let each bit fall a little.
     const angle = -Math.PI * (0.08 + rand() * 0.84)
     const distance = 26 + rand() * 36
     bits.push({
@@ -65,10 +54,6 @@ function buildParticles(seed: number): ReadonlyArray<Particle> {
   return bits
 }
 
-/**
- * Reports whether `kind` just succeeded. Remounting never replays an old
- * celebration: the nonce seen at mount is treated as already-consumed.
- */
 export function useCelebration(kind: CelebrationKind): {
   readonly nonce: number
   readonly celebrating: boolean
@@ -82,8 +67,6 @@ export function useCelebration(kind: CelebrationKind): {
     if (nonce === 0 || nonce === lastSeen.current) return
     lastSeen.current = nonce
     setCelebrating(true)
-    // Longer than the longest particle (680ms + 90ms stagger) so the burst
-    // is never cut off mid-flight.
     const timer = setTimeout(() => setCelebrating(false), 900)
     return () => clearTimeout(timer)
   }, [nonce])
@@ -91,7 +74,6 @@ export function useCelebration(kind: CelebrationKind): {
   return { nonce, celebrating }
 }
 
-/** Absolutely-positioned confetti layer; render inside the celebrating button. */
 export function ConfettiBurst({ nonce }: { nonce: number }): JSX.Element {
   const bits = useMemo(() => buildParticles(nonce), [nonce])
   return (
