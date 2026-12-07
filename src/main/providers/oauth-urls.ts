@@ -1,12 +1,5 @@
 import { createHash, randomBytes } from 'crypto'
 
-/**
- * Pure pieces of the GitLab browser sign-in: the PKCE material, the
- * authorize-URL shape, and the loopback callback parsing. Kept free of
- * Electron imports so the URL contracts are unit-testable in isolation.
- * (GitHub signs in through the device-code flow, which needs no authorize URL
- * and no redirect — see providers/oauth.ts.)
- */
 
 function base64url(buf: Buffer): string {
   return buf
@@ -16,7 +9,6 @@ function base64url(buf: Buffer): string {
     .replace(/=+$/, '')
 }
 
-/** Fresh RFC 7636 S256 verifier/challenge pair plus a CSRF state token. */
 export function pkceMaterial(): {
   verifier: string
   challenge: string
@@ -27,7 +19,6 @@ export function pkceMaterial(): {
   return { verifier, challenge, state: randomBytes(16).toString('hex') }
 }
 
-/** GitLab's authorization-code + PKCE endpoint (instance root). */
 export function gitlabAuthorizeUrl(
   instanceRoot: string,
   clientId: string,
@@ -46,7 +37,6 @@ export function gitlabAuthorizeUrl(
   )
 }
 
-/** What the shared loopback callback server reads out of a redirect URL. */
 export interface CallbackParams {
   readonly code: string | null
   readonly state: string | null

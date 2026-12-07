@@ -14,18 +14,9 @@ import {
 } from './http'
 import type { ProviderClient, ProviderIdentity, RepoPageRequest } from './types'
 
-/**
- * GitLab REST client (v4) for account browsing, works against gitlab.com
- * and self-hosted instances alike. Search is a native parameter on
- * `/projects`, and `X-Next-Page` carries the cursor.
- */
 
 export const GITLAB_COM = 'https://gitlab.com'
 
-/**
- * Normalize a pasted instance reference to its site root (the API path
- * `/api/v4` is appended per call — an entered `/api/v4` suffix is stripped).
- */
 export function normalizeGitLabApiBase(raw: string | undefined): string {
   const value =
     raw === undefined || raw.trim().length === 0
@@ -39,8 +30,6 @@ export function normalizeGitLabApiBase(raw: string | undefined): string {
 }
 
 function authHeaders(token: string, authKind: AccountAuthKind): Record<string, string> {
-  // A PAT goes in PRIVATE-TOKEN; a PKCE access token must go in the
-  // OAuth2 Authorization header — GitLab rejects the wrong pairing.
   return authKind === 'pat'
     ? { 'PRIVATE-TOKEN': token }
     : { Authorization: `Bearer ${token}` }
@@ -68,7 +57,6 @@ export function mapGitLabProject(
   const fullName = str(json.path_with_namespace)
   const cloneUrl = str(json.http_url_to_repo)
   if (fullName === null || cloneUrl === null) return null
-  // `internal` is signed-in-only: private from Aspen's point of view.
   const isPrivate = str(json.visibility) !== 'public'
   return {
     accountId,
@@ -104,11 +92,6 @@ function fail(res: ApiResponse): never {
   throw new ProviderHttpError(res.status, providerErrorMessage('GitLab', res))
 }
 
-/**
- * Map a GET /api/v4/namespaces array (the user namespace + the groups the
- * user can create projects in) to owner entries. `full_path` carries the
- * group path; plain `path` is the fallback for older instances.
- */
 export function mapGitLabOwners(body: unknown): ProviderOwner[] {
   const owners: ProviderOwner[] = []
   if (!Array.isArray(body)) return owners
@@ -123,13 +106,6 @@ export function mapGitLabOwners(body: unknown): ProviderOwner[] {
   return owners
 }
 
-/**
- * The namespace id a create request must target for `owner`, read from a
- * GET /api/v4/namespaces body; null when the owner is the account itself
- * (GitLab then defaults to the user's own namespace). A non-null request
- * whose owner is not in the body resolves to null too — the caller turns
- * that into the "you cannot create here" error.
- */
 export function gitLabNamespaceIdFor(
   login: string,
   body: unknown,
@@ -148,13 +124,6 @@ export function gitLabNamespaceIdFor(
   return null
 }
 
-/**
- * The POST /api/v4/projects body. Private maps to GitLab's strictest
- * `private` visibility (an `internal` project is signed-in-visible, which is
- * more public than the dialog's toggle promises). A `namespace_id` moves
- * the project out of the user's own space; omitting it creates under the
- * authenticated user.
- */
 export function buildGitLabCreateRepoBody(
   request: CreateRepoRequest,
   namespaceId: number | null
@@ -208,8 +177,6 @@ export const gitlabClient: ProviderClient = {
   },
 
   async createRepo(apiBase, account, token, authKind, request) {
-    // A non-default owner must resolve to a namespace id the instance will
-    // accept; /namespaces is exactly what this token may create into.
     let namespaceId: number | null = null
     const owner = request.owner.trim()
     if (owner.length > 0 && owner.toLowerCase() !== account.login.toLowerCase()) {
@@ -240,14 +207,6 @@ export const gitlabClient: ProviderClient = {
     return created
   },
 
-  /**
-   * GitLab's fork API is a different shape again (project ids, fork status
-   * polling, namespace choice) than the GitHub flow this app runs. Rather
-   * than a half-fork, the app says so — and names the manual path that
-   * already works with the rest of the app, since a hand-forked project
-   * wired up as `origin` (with the parent as `upstream`) drives the same
-   * create-pull-request URL builder.
-   */
   async forkRepo(_apiBase, _account, _token, _authKind, parentFullName) {
     throw new Error(
       `Forking from the app is only supported for GitHub repositories. ` +

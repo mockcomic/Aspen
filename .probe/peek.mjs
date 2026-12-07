@@ -1,7 +1,3 @@
-/**
- * Temporary, READ-ONLY probe: reports what the running app's Accounts pane is
- * showing right now. Performs no clicks and changes nothing.
- */
 const CDP = process.env.PROBE_CDP ?? 'http://127.0.0.1:9333'
 
 const targets = await (await fetch(`${CDP}/json/list`)).json()

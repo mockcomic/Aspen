@@ -1,13 +1,31 @@
 import type { JSX, ReactNode } from 'react'
-import { useEffect, useId } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef } from 'react'
 import { contextMenuIsOpen } from './ContextMenu'
 
-/**
- * The deeper-detail tooltip: the visible hint under a field carries what
- * the setting needs; the dot carries the full story (registration steps,
- * scopes, privacy notes) on hover or keyboard focus. Text-only by design —
- * a link inside would die the moment the pointer leaves the dot.
- */
+function focusableWithin(root: HTMLElement): HTMLElement[] {
+  const nodes = root.querySelectorAll<HTMLElement>(
+    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]'
+  )
+  return Array.from(nodes).filter(el => el.getClientRects().length > 0)
+}
+
+const openOverlays = new Set<HTMLElement>()
+
+function syncInert(): void {
+  const root = document.querySelector<HTMLElement>('.app') ?? document.body
+  if (openOverlays.size === 0) {
+    for (const c of Array.from(root.children)) (c as HTMLElement).removeAttribute('inert')
+    return
+  }
+  for (const child of Array.from(root.children)) {
+    const el = child as HTMLElement
+    const holdsDialog =
+      openOverlays.has(el) || Array.from(openOverlays).some(o => el.contains(o))
+    if (holdsDialog || el.classList.contains('toasts')) el.removeAttribute('inert')
+    else el.setAttribute('inert', '')
+  }
+}
+
 export function InfoTip({ text }: { text: string }): JSX.Element {
   const id = useId()
   return (
@@ -46,24 +64,92 @@ export function Dialog({
   footer?: ReactNode
   onClose: () => void
   width?: number
-  /** Raises the .dialog cap for wide surfaces (documented variant). */
   maxWidth?: number
-  /** Replaces the body's scroll/padding (the preferences two-pane). */
   bodyClass?: string
 }): JSX.Element {
+  const overlayRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+
+  const openerRef = useRef<HTMLElement | null | undefined>(undefined)
+  if (openerRef.current === undefined)
+    openerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      // A context menu above the dialog owns the first Escape.
       if (e.key === 'Escape' && !contextMenuIsOpen()) onClose()
     }
     document.addEventListener('keydown', handler)
     return () => document.removeEventListener('keydown', handler)
   }, [onClose])
 
+  useLayoutEffect(() => {
+    const overlay = overlayRef.current
+    const panel = panelRef.current
+    if (overlay === null || panel === null) return
+
+    openOverlays.add(overlay)
+    syncInert()
+
+    if (!panel.contains(document.activeElement)) {
+      const body = panel.querySelector<HTMLElement>('.dialog-body')
+      const list =
+        (body !== null && focusableWithin(body)[0]) || focusableWithin(panel)[0]
+      if (list !== undefined) list.focus()
+      else panel.focus()
+    }
+
+    const claim = (e: FocusEvent): void => {
+      const t = e.target
+      if (t === document.body || !(t instanceof HTMLElement)) return
+      if (t.closest('.dialog-overlay') !== null) return
+      openerRef.current = t
+    }
+    document.addEventListener('focusin', claim)
+
+    const contain = (e: KeyboardEvent): void => {
+      if (e.key !== 'Tab') return
+      const stops = focusableWithin(panel)
+      if (stops.length === 0) {
+        e.preventDefault()
+        panel.focus()
+        return
+      }
+      const first = stops[0]
+      const last = stops[stops.length - 1]
+      const active = document.activeElement
+      const outside = !panel.contains(active)
+      if (e.shiftKey && (outside || active === first)) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && (outside || active === last)) {
+        e.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener('keydown', contain)
+
+    return () => {
+      document.removeEventListener('keydown', contain)
+      document.removeEventListener('focusin', claim)
+      openOverlays.delete(overlay)
+      syncInert()
+      const held = panel.contains(document.activeElement) || document.activeElement === document.body
+      const back = openerRef.current
+      if (held && back && back.isConnected && !overlay.contains(back)) back.focus()
+    }
+  }, [])
+
   return (
-    <div className="dialog-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+    <div
+      className="dialog-overlay"
+      ref={overlayRef}
+      onMouseDown={e => e.target === e.currentTarget && onClose()}
+    >
       <div
         className="dialog"
+        ref={panelRef}
+        tabIndex={-1}
         style={{
           width,
           ...(maxWidth !== undefined ? { maxWidth: `min(92vw, ${maxWidth}px)` } : {})
@@ -96,7 +182,6 @@ export function Field({
   label: string
   children: ReactNode
   hint?: string
-  /** Deeper detail behind the info dot, on top of the visible hint. */
   tip?: string
 }): JSX.Element {
   return (

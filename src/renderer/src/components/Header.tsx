@@ -14,22 +14,18 @@ import { useJustArmed } from '../motion'
 import { syncVerb } from '../progressive'
 import type { SyncVerb } from '../progressive'
 
-/** Placeholder for the command strip's filter, per desk view. */
 const FILTER_LABELS: Record<DeskView, string> = {
   review: 'Filter files by path',
   history: 'Search commit messages',
   outbox: 'Search commit messages',
   conflicts: 'Filter conflicted files',
   stash: 'Filter stashes',
-  scripts: 'Filter scripts by name'
+  scripts: 'Filter scripts by name',
+  chat: 'Search chat',
+  pulls: 'Search pull requests',
+  branches: 'Search branches'
 }
 
-/**
- * The command strip: repository and branch pickers, the route readout
- * (branch ⇄ origin), the context filter, and sync controls — everything the
- * desk does is reachable from this row, with the repository-list verbs
- * (Clone, Add, Manage) in the overflow sub-menu.
- */
 export function Header(): JSX.Element {
   const state = useStoreState()
   const store = useStore()
@@ -48,7 +44,6 @@ export function Header(): JSX.Element {
     }
   }, [openMenu])
 
-  // Ctrl+K (Cmd+K on mac) focuses the strip's filter, per the surface brief.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -81,12 +76,13 @@ export function Header(): JSX.Element {
               onToggle={() => setOpenMenu(openMenu === 'branch' ? null : 'branch')}
               onClose={() => setOpenMenu(null)}
             />
+            <HeadChecksChip />
             <RouteReadout />
           </>
         )}
       </div>
 
-      {state.selectedRepo !== null && (
+      {state.selectedRepo !== null && state.deskFilterBarOpen && (
         <div className="strip-center">
           <input
             ref={deskFilterRef}
@@ -132,24 +128,6 @@ export function Header(): JSX.Element {
   )
 }
 
-/**
- * The strip's single sync verb. One button runs the verb git currently calls
- * for — catch up when behind, publish when ahead or unpublished, and when the
- * branch has diverged (or a push just bounced off a moved-ahead remote) the
- * compound Pull & Push, which lands the remote first and sends your work in
- * one click. Otherwise it just looks. A caret next to it always offers the
- * raw verbs by name, with their accelerators. The context-aware label is
- * GitHub Desktop's own pattern; the caret keeps every verb a first-class
- * click, so nothing is hidden, only prioritised.
- *
- * The label is the verb alone. The counts ride beside it as divergence chips
- * (↓ before ↑, `behind` in the Pull face's amber, `ahead` in the Push face's
- * green) — the desk's one way to write these numbers — and `aria-label` spells
- * the state in words so the chips need not be read aloud as arrows. A branch
- * whose upstream was deleted on the remote wears the `deleted` chip instead of
- * counts: git's `+0 -0` against a missing ref is not a branch in sync, and
- * Push is the only way back.
- */
 function SyncButton(): JSX.Element {
   const state = useStoreState()
   const store = useStore()
@@ -159,19 +137,10 @@ function SyncButton(): JSX.Element {
   const ahead = status?.ahead ?? 0
   const behind = status?.behind ?? 0
   const gone = status?.upstreamGone === true
-  /**
-   * A branch whose upstream was deleted on the remote still names one, but it
-   * can be pulled from nothing and compared against nothing: for the desk's
-   * purposes its work is unpushed. That is why the flag counts as "no
-   * upstream" here — otherwise the verb correctly reads Push while the
-   * enabled test, seeing an upstream, greys it out.
-   */
   const hasUpstream = status?.upstream !== undefined && !gone
   const upstreamName = status?.upstream ?? 'origin'
   const busy = state.busy
   const { nonce: celebrateNonce, celebrating } = useCelebration('push')
-  // The Push story still arms with a ring the moment git makes it true — a
-  // commit landing elsewhere in the app turns ahead 0 → n and lights the verb.
   const pushEnabled =
     busy === null && status !== null && (ahead > 0 || !hasUpstream)
   const pushArmed = useJustArmed(pushEnabled)
@@ -186,8 +155,6 @@ function SyncButton(): JSX.Element {
           ? ' sync-verb'
           : ''
   const armed = verb === 'push' && pushArmed ? ' arming' : ''
-  // The compound verb runs as two raw ops in sequence, so its spinner follows
-  // whichever half is in flight.
   const syncing = verb === 'sync' && (busy === 'pull' || busy === 'push')
 
   useEffect(() => {
@@ -214,9 +181,6 @@ function SyncButton(): JSX.Element {
     else void store.doSync(op)
   }
 
-  // The label names the verb and nothing else: the direction and the counts
-  // belong to the chips, and the button's own face is already amber (incoming)
-  // or green (outgoing). `↓ Pull ↓2` said the same thing three times.
   const label =
     verb === 'sync'
       ? 'Pull & Push'
@@ -227,8 +191,6 @@ function SyncButton(): JSX.Element {
             ? 'Push'
             : 'Publish'
           : 'Fetch origin'
-  // The accessible name spells the whole state in words, which is what lets
-  // the chips stay aria-hidden rather than being read as "down two up three".
   const spoken =
     verb === 'sync'
       ? `Pull & Push — ${divergenceSentence(ahead, behind)} against ${upstreamName}`
@@ -310,14 +272,6 @@ function SyncButton(): JSX.Element {
   )
 }
 
-/**
- * The strip's overflow: everything that is not the everyday story. The
- * GitHub link (or the add-remote form on repos without an origin) and the
- * gateway out of the desk — the OS file manager plus every source editor
- * main actually detected on this machine (see src/main/external-apps.ts).
- * Detection is re-run whenever the menu opens, so installing an editor takes
- * effect without an app restart; results are swapped in as they arrive.
- */
 function OverflowButton(): JSX.Element {
   const store = useStore()
   const state = useStoreState()
@@ -325,7 +279,10 @@ function OverflowButton(): JSX.Element {
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [open, setOpen] = useState(false)
   const [addingRemote, setAddingRemote] = useState(false)
+  const [editingRemote, setEditingRemote] = useState(false)
   const [url, setUrl] = useState('')
+  const terminalDocked =
+    state.selectedRepo !== null && state.terminals[state.selectedRepo.id]?.open === true
 
   useEffect(() => {
     if (!open) return
@@ -334,12 +291,14 @@ function OverflowButton(): JSX.Element {
       if (wrapRef.current !== null && !wrapRef.current.contains(e.target as Node)) {
         setOpen(false)
         setAddingRemote(false)
+        setEditingRemote(false)
       }
     }
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
         setOpen(false)
         setAddingRemote(false)
+        setEditingRemote(false)
       }
     }
     document.addEventListener('mousedown', onDown)
@@ -350,15 +309,13 @@ function OverflowButton(): JSX.Element {
     }
   }, [open, store])
 
-  // First paint of the menu before any probe ever ran: warm the list once so
-  // the very first click already shows the cached machine inventory.
   useEffect(() => {
     void store.refreshExternalApps()
   }, [store])
 
   useEffect(() => {
-    if (addingRemote) inputRef.current?.focus()
-  }, [addingRemote])
+    if (addingRemote || editingRemote) inputRef.current?.focus()
+  }, [addingRemote, editingRemote])
 
   const managers: ReadonlyArray<ExternalApp> = state.externalApps.filter(a => a.kind === 'files')
   const editors: ReadonlyArray<ExternalApp> = state.externalApps.filter(a => a.kind === 'editor')
@@ -367,10 +324,17 @@ function OverflowButton(): JSX.Element {
   const closeAll = (): void => {
     setOpen(false)
     setAddingRemote(false)
+    setEditingRemote(false)
   }
 
   const save = (): void => {
     if (url.trim().length > 0) void store.addRemote(url.trim())
+    closeAll()
+    setUrl('')
+  }
+
+  const saveEdit = (): void => {
+    if (url.trim().length > 0) void store.setRemoteUrl(url.trim())
     closeAll()
     setUrl('')
   }
@@ -404,17 +368,62 @@ function OverflowButton(): JSX.Element {
       {open && (
         <div className="popover strip-menu" role="menu">
           {state.remoteUrl !== null ? (
-            <button
-              className="popover-item"
-              title="Open this repository in the browser (Ctrl+Shift+G)"
-              onClick={() => {
-                closeAll()
-                void store.viewOnGitHub({ kind: 'repo' })
-              }}
-            >
-              View repository on GitHub
-              <span className="menu-accel">Ctrl+Shift+G</span>
-            </button>
+            <>
+              <button
+                className="popover-item"
+                title="Open this repository in the browser (Ctrl+Shift+G)"
+                onClick={() => {
+                  closeAll()
+                  void store.viewOnGitHub({ kind: 'repo' })
+                }}
+              >
+                View repository on GitHub
+                <span className="menu-accel">Ctrl+Shift+G</span>
+              </button>
+              {editingRemote ? (
+                <div className="popover-form">
+                  <input
+                    ref={inputRef}
+                    className="popover-filter"
+                    placeholder="New origin remote URL"
+                    value={url}
+                    onChange={e => setUrl(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') saveEdit()
+                      if (e.key === 'Escape') setEditingRemote(false)
+                    }}
+                  />
+                  <div className="popover-item-row">
+                    <button
+                      className="btn"
+                      disabled={url.trim().length === 0}
+                      onClick={saveEdit}
+                    >
+                      Save remote
+                    </button>
+                    <span className="popover-item-actions">
+                      <button
+                        className="mini"
+                        onClick={() => setEditingRemote(false)}
+                      >
+                        Cancel
+                      </button>
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  className="popover-item"
+                  title="Repoint origin at a different URL (git remote set-url)"
+                  onClick={() => {
+                    setUrl(state.remoteUrl ?? '')
+                    setEditingRemote(true)
+                  }}
+                >
+                  Edit remote URL…
+                </button>
+              )}
+            </>
           ) : state.status !== null ? (
             addingRemote ? (
               <div className="popover-form">
@@ -467,9 +476,7 @@ function OverflowButton(): JSX.Element {
             )
           ) : null}
           <div className="popover-sep" />
-          {/* Not a strip button: cloning is the repository list's verb, so it
-              lives in a sub-menu next the other ways in, and a click always
-              lands on the dialog instead of on a greyed control. */}
+          {}
           <button
             className="popover-item"
             title="Clone another repository from a URL or from your account"
@@ -488,9 +495,21 @@ function OverflowButton(): JSX.Element {
               store.toggleTerminal()
             }}
           >
-            {state.terminalOpen ? 'Hide' : 'Show'} terminal
+            {terminalDocked ? 'Hide' : 'Show'} terminal
             <span className="menu-accel">Ctrl+`</span>
           </button>
+          {state.settings?.alwaysShowWorktrees === true && (
+            <button
+              className="popover-item"
+              title="List, add, move and remove this repository's worktrees"
+              onClick={() => {
+                closeAll()
+                void store.openWorktrees()
+              }}
+            >
+              Worktrees…
+            </button>
+          )}
           <div className="popover-sep" />
           <div className="popover-heading">Open in</div>
           {firstProbePending ? (
@@ -516,19 +535,45 @@ function OverflowButton(): JSX.Element {
 }
 
 /**
- * The route this checkout travels — branch ⇄ remote, in the mono voice that
- * quotes the repository. It states the *route* and nothing else: the counts
- * belong to the verb beside them, which is the control they describe, and
- * saying them twice forty pixels apart in two formats and opposite orders only
- * gave the desk two things to read for one fact. What the readout keeps is the
- * pair of states the verb cannot speak — a branch not on the remote yet, and
- * an upstream deleted underneath it.
+ * GD's ui/branches/ci-status: the little per-branch CI indicator next to the
+ * branch button. Shows the check-run summary for HEAD; click opens Checks.
  */
+function HeadChecksChip(): JSX.Element | null {
+  const state = useStoreState()
+  const store = useStore()
+  const runs = state.headChecks
+  const head = state.status?.oid
+  if (runs === null || runs.length === 0 || head === undefined) return null
+  const failing = runs.filter(
+    r =>
+      r.status === 'completed' &&
+      r.conclusion !== null &&
+      r.conclusion !== 'success' &&
+      r.conclusion !== 'neutral' &&
+      r.conclusion !== 'skipped'
+  ).length
+  const pending = runs.filter(r => r.status !== 'completed').length
+  const label =
+    failing > 0
+      ? `${failing} failing`
+      : pending > 0
+        ? `${pending} running`
+        : 'Checks passed'
+  const cls = failing > 0 ? 'bad' : pending > 0 ? 'warn' : 'ok'
+  return (
+    <button
+      className={`head-checks-chip ${cls}`}
+      title={`CI checks for ${head.slice(0, 10)} — click for details`}
+      onClick={() => void store.loadChecks(head)}
+    >
+      {failing > 0 ? '✗' : pending > 0 ? '●' : '✓'} {label}
+    </button>
+  )
+}
+
 function RouteReadout(): JSX.Element | null {
   const state = useStoreState()
   const status = state.status
-  // A detached HEAD has no route to state, and an unpublished branch's
-  // counts are zeroes against nothing — the Publish verb owns that story.
   if (status === null || status.detached) return null
   const upstreamRef = status.upstream
   if (upstreamRef === undefined) {
@@ -572,15 +617,7 @@ function RepoButton({
   const wrapRef = useRef<HTMLDivElement>(null)
   const popRef = useRef<HTMLDivElement>(null)
   const [filter, setFilter] = useState('')
-  /**
-   * Keyboard cursor: an index into the filtered `matches`, held at -1 until an
-   * arrow moves it, so opening the picker paints no ring until the keys ask for
-   * one. Focus stays in the filter field the whole time (combobox pattern), so
-   * typing and arrowing never fight.
-   */
   const [cursor, setCursor] = useState(-1)
-  /** Inline disclosure for the Add menu (add-local / clone / create) that
-   *  sits beside the filter — collapsed whenever the picker itself closes. */
   const [addOpen, setAddOpen] = useState(false)
 
   useEffect(() => {
@@ -606,11 +643,11 @@ function RepoButton({
       ? visible
       : visible.filter(
           r =>
-            r.name.toLowerCase().includes(needle) || r.path.toLowerCase().includes(needle)
+            r.name.toLowerCase().includes(needle) ||
+            (r.alias?.toLowerCase().includes(needle) ?? false) ||
+            r.path.toLowerCase().includes(needle)
         )
 
-  /** Move the cursor one row; an unset cursor starts at the near end. The ends
-   *  clamp instead of wrapping, so overshooting a short list costs nothing. */
   const moveCursor = (delta: number): void => {
     if (matches.length === 0) return
     setCursor(prev =>
@@ -635,8 +672,6 @@ function RepoButton({
   const cursorRepo = matches[cursor]
   const activeId = cursorRepo === undefined ? undefined : `repo-opt-${cursorRepo.id}`
 
-  // The list scrolls inside the popover, so a cursor arrowed off the bottom (or
-  // a filter that moves the row) has to be pulled back into view.
   useEffect(() => {
     if (!open || cursor < 0) return
     popRef.current
@@ -660,11 +695,7 @@ function RepoButton({
       </button>
       {open && (
         <div className="popover" ref={popRef}>
-          {/* Action rail at the very top: the repository verbs that are not
-              part of the Add menu. Manage/Show/Remove sit above the filter so
-              the list below stays the picker's one scrollable concern, and
-              clone/create/add-local moved into the Add button beside it —
-              GitHub Desktop's shape. */}
+          {}
           <button
             className="popover-item"
             onClick={() => {
@@ -712,8 +743,6 @@ function RepoButton({
               aria-activedescendant={activeId}
               onChange={e => {
                 setFilter(e.target.value)
-                // A new filter is a new list; an index kept from the old one would
-                // point at an unrelated repository.
                 setCursor(-1)
               }}
               onKeyDown={e => {
@@ -727,8 +756,6 @@ function RepoButton({
                     moveCursor(-1)
                     break
                   case 'Home': {
-                    // Home belongs to the text while the caret still has somewhere
-                    // to go; once it is already home it takes the first row.
                     const el = e.currentTarget
                     if (el.selectionStart === 0 && el.selectionEnd === 0) {
                       e.preventDefault()
@@ -747,15 +774,11 @@ function RepoButton({
                   }
                   case 'Enter': {
                     e.preventDefault()
-                    // With no cursor yet, Enter takes the top match — the row the
-                    // picker is already showing first.
                     const target = cursor === -1 ? matches[0] : matches[cursor]
                     if (target !== undefined) pick(target)
                     break
                   }
                   case 'Escape':
-                    // The Add disclosure collapses before the picker closes, so
-                    // one Escape never hides an open menu behind the popover.
                     if (addOpen) setAddOpen(false)
                     else onClose()
                     break
@@ -835,7 +858,19 @@ function RepoButton({
                   }`}
                   onClick={() => pick(r)}
                 >
-                  {r.name}
+                  <span className="repo-line">
+                    {}
+                    {state.terminals[r.id] !== undefined &&
+                      (state.terminals[r.id].open ||
+                        state.terminals[r.id].strip.tabs.length > 0) && (
+                      <span
+                        className="terminal-active-dot"
+                        title="An integrated terminal is open for this repository"
+                        aria-label="Terminal open"
+                      />
+                    )}
+                    {r.alias ?? r.name}
+                  </span>
                   <small title={r.path} className="popover-path">
                     {r.path}
                   </small>
@@ -891,9 +926,22 @@ function BranchButton({
   const remotes = state.remoteBranches.filter(b => b.name.toLowerCase().includes(needle))
   const nothingFound = locals.length === 0 && remotes.length === 0
 
+  useEffect(() => {
+    if (open) void store.refreshPullRequests(true)
+  }, [open, store])
+
+  const prByBranch = new Map(
+    state.pullRequests.map(pr => [pr.headRef, pr] as const)
+  )
+
   return (
     <div className="menu-wrap" ref={wrapRef}>
-      <button className="btn picker" onClick={onToggle}>
+      <button
+        className="btn picker"
+        disabled={state.busy !== null}
+        title={state.busy === 'checkout' ? 'Switching branches…' : undefined}
+        onClick={onToggle}
+      >
         <span className="picker-label">
           <small>Current branch</small>
           <strong>{branch}</strong>
@@ -931,10 +979,29 @@ function BranchButton({
                     {b.name}
                   </span>
                   <BranchDivergence branch={b} current={branch} />
+                  {prByBranch.get(b.name) !== undefined && (
+                    <span
+                      className="badge"
+                      title={`Pull request #${prByBranch.get(b.name)!.number}: ${prByBranch.get(b.name)!.title}`}
+                    >
+                      PR #{prByBranch.get(b.name)!.number}
+                    </span>
+                  )}
                 </span>
               </button>
               {!b.current && (
                 <span className="popover-item-actions">
+                  <button
+                    className="mini"
+                    title={`Push ${b.name} to origin${b.upstream ? '' : ' (publishes it)'}`}
+                    disabled={state.busy !== null}
+                    onClick={() => {
+                      onClose()
+                      store.pushBranch(b.name)
+                    }}
+                  >
+                    Push
+                  </button>
                   <button
                     className="mini"
                     title={`Merge "${b.name}" into the current branch`}
@@ -1057,6 +1124,17 @@ function BranchButton({
               }}
             >
               View branch on GitHub
+            </button>
+          )}
+          {state.remoteUrl !== null && (
+            <button
+              className="popover-item"
+              onClick={() => {
+                onClose()
+                void store.openPullRequests()
+              }}
+            >
+              Pull requests…
             </button>
           )}
         </div>

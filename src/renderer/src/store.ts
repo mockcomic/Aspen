@@ -8,7 +8,17 @@ import type {
   AccountProvider,
   BranchInfo,
   CommitInfo,
+  DiffCheck,
+  LargeFile,
+  CheckRunInfo,
+  CompareResult,
   CreateRepoRequest,
+  IssueDetail,
+  IssueInfo,
+  PullRequestInfo,
+  RulesetInfo,
+  SecretAlertInfo,
+  CoAuthor,
   ExternalApp,
   FilePreview,
   FileStatus,
@@ -31,21 +41,42 @@ import type {
   RepoScanOutcome,
   Repository,
   RepositoryStatus,
+  ResetMode,
   SettingsPatch,
   SignInChallenge,
   StashEntry,
-  WorkflowKind
+  TagInfo,
+  UncommittedChangesStrategy,
+  WorkflowKind,
+  WorktreeInfo
 } from '../../shared/models'
 import type { MenuAction } from '../../shared/ipc'
 import { scriptCommandLine, type PackageScripts } from '../../shared/scripts'
+import { appendTrailers, buildCoAuthorTrailers } from '../../shared/trailers'
 import type { ThemeId } from '../../shared/themes'
 import { themeBase } from '../../shared/themes'
-import { DONATE_URL } from '../../shared/links'
+import {
+  CONTACT_SUPPORT_URL,
+  DONATE_URL,
+  EXPLORE_URL,
+  REPORT_ISSUE_URL
+} from '../../shared/links'
+import {
+  GITHUB_FILE_LIMIT_MB,
+  formatLargeFiles,
+  isHookFailure
+} from '../../shared/commit-guards'
+import { isAuthFailure, isCertFailure } from '../../shared/git-auth'
+import { isLfsMissingError } from '../../shared/git-lfs'
+import type { ReflogEntry } from '../../shared/reflog'
+import type { SubmoduleEntry } from '../../shared/submodule'
 import { RELEASES_URL, type UpdateState } from '../../shared/updates'
 import {
   isNeedsForkRejectionMessage,
-  isNeedsPullRejectionMessage
+  isNeedsPullRejectionMessage,
+  isNoOriginMessage
 } from '../../shared/push-rejection'
+import { emptyStrip, type TabStrip, type TerminalTab } from './terminal-tabs'
 import type { AttentionNoticeId, AttentionRequest } from './attention'
 import {
   authRevokedAttention,
@@ -62,10 +93,35 @@ import {
   autoFetchDelayMs,
   autoFetchSkipReason
 } from '../../shared/auto-fetch'
-import { aiLooksUnconfigured } from './progressive'
+import { aiLooksUnconfigured, firstRunStep } from './progressive'
 import type { AiBatchOutcome, AiBatchState } from './ai-batch'
 import { summarizeAiBatch } from './ai-batch'
 import { call, onMenuAction, onRepoChanged, onReposChanged, onUpdateState } from './api'
+import {
+  adjustWidth,
+  rangeFor,
+  readStoredWidth,
+  writeStoredWidth,
+  RESIZABLE_STEP,
+  QUEUE_KEY,
+  TRAY_KEY,
+  TERMINAL_KEY as PANE_TERMINAL_KEY,
+  QUEUE_RANGE,
+  TRAY_RANGE,
+  TERMINAL_RANGE,
+  type ResizablePane
+} from './widths'
+import {
+  extractSecretScanningResults,
+  type SecretScanResult
+} from '../../shared/secret-scan'
+import { isLocalChangesRejection } from '../../shared/checkout'
+import {
+  buildChatSystemPrompt,
+  trimChatHistory,
+  type ChatMessage,
+  type RepoChatContext
+} from '../../shared/chat'
 
 export interface ToastAction {
   readonly label: string
@@ -76,7 +132,6 @@ export interface Toast {
   readonly id: number
   readonly kind: 'info' | 'error' | 'success'
   readonly text: string
-  /** Buttons rendered inside the toast (e.g. Undo after a commit). */
   readonly actions?: ReadonlyArray<ToastAction>
 }
 
@@ -84,20 +139,12 @@ export interface ConfirmRequest {
   readonly title: string
   readonly message: string
   readonly confirmLabel: string
-  /**
-   * The verb's own colour. Confirmations that throw work away answer in Alarm
-   * Red; confirmations that keep or create work stay Commit Green — see
-   * DESIGN.md, "Named Hues Do Jobs".
-   */
   readonly tone?: 'danger'
-  /** Optional second, destructive-flavoured button ("Delete anyway"). */
   readonly altLabel?: string
   readonly onAlt?: () => void
   readonly onConfirm: () => void
 }
 
-/** The work modes of the command desk; Scripts joins when the repo has a
- *  package.json with scripts (see visibleDeskTabs in App.tsx). */
 export type DeskView =
   | 'review'
   | 'history'
@@ -105,40 +152,29 @@ export type DeskView =
   | 'conflicts'
   | 'stash'
   | 'scripts'
+  | 'chat'
+  | 'pulls'
+  | 'branches'
 
-/**
- * One pending "run this script in the terminal" request, handed from the
- * Scripts desk to the terminal panel. `nonce` bumps on every press, so
- * clicking the same script twice opens two tabs; the panel consumes the
- * request (clearTerminalRun) once it has added its tab.
- */
 export interface TerminalRunRequest {
-  /** The exact line to type, e.g. `npm run dev`. */
   readonly command: string
-  /** Tab-strip label, e.g. `npm run dev`. */
   readonly label: string
   readonly nonce: number
 }
 
-/**
- * The AI merge agent's conversation for one conflicted file. While `busy`
- * the agent is thinking; when `questions` is set it is waiting for answers;
- * `error` is shown inline in the dialog with a retry.
- */
+export interface RepoTerminalState {
+  readonly open: boolean
+  readonly strip: TabStrip
+}
+
 export interface AiMergeState {
   readonly path: string
   readonly busy: boolean
   readonly questions: ReadonlyArray<MergeQuestion> | null
-  /** Completed ask/answer rounds, replayed to the agent on each call. */
   readonly exchanges: ReadonlyArray<MergeExchange>
   readonly error: string | null
 }
 
-/**
- * Which one-time coaching moments this install has already passed. Stored in
- * renderer localStorage like the layout widths and drafts: they record a
- * reader's progress, not git state, so they never round-trip through main.
- */
 export interface HintFlags {
   readonly firstCommitDone: boolean
   readonly firstPushDone: boolean
@@ -161,7 +197,6 @@ function readHintFlags(): HintFlags {
     try {
       flags[key] = localStorage.getItem(`aspen.hints.${key}`) === '1'
     } catch {
-      /* storage unavailable: the hint just shows again */
     }
   }
   return flags
@@ -171,7 +206,6 @@ function writeHintFlag(key: keyof HintFlags, value: boolean): void {
   try {
     localStorage.setItem(`aspen.hints.${key}`, value ? '1' : '0')
   } catch {
-    /* best-effort persistence */
   }
 }
 
@@ -181,31 +215,29 @@ export interface RepoDraft {
   checked: Set<string>
 }
 
-/** A commit message draft being rewritten in place. */
 export interface AmendState {
   readonly sha: string
   readonly summary: string
   readonly description: string
 }
 
-/** What the commit box just produced, so the toast can offer an undo. */
 export interface LastCommitState {
   readonly sha: string
   readonly summary: string
   readonly description: string
   readonly paths: ReadonlyArray<string>
-  /**
-   * True by construction: a commit Aspen has not had the chance to push yet is
-   * not on the remote, and amending one that was there leaves the remote
-   * holding a different commit — which is why the undo of an amend may need a
-   * force-push too. A post-commit hook that pushes is the one case that makes
-   * this stale, and only until the next history load.
-   */
   readonly unpushed: boolean
 }
 
+export type DeskStatusFilter =
+  | 'all'
+  | 'new'
+  | 'modified'
+  | 'deleted'
+  | 'other'
+  | 'included'
+
 export interface AppState {
-  /** Every stored repository, including folders missing on disk (flagged). */
   readonly repositories: ReadonlyArray<ManagedRepository>
   readonly selectedRepo: Repository | null
   readonly status: RepositoryStatus | null
@@ -220,26 +252,31 @@ export interface AppState {
   readonly logAuthor: string
   readonly logExhausted: boolean
   readonly view: DeskView
-  /** Text in the command strip's filter; scopes the current view. */
   readonly deskFilter: string
+  readonly deskStatusFilter: DeskStatusFilter
+  readonly deskFilterBarOpen: boolean
+  readonly fileChecks: ReadonlyArray<DiffCheck>
   readonly selectedStashIndex: number | null
-  /** Line-count stats behind the commit tray's scope line (`N of M · +A −D`). */
   readonly scopeAdds: number
   readonly scopeDels: number
   readonly scopeLoading: boolean
   readonly selectedFilePath: string | null
   readonly selectedFileDiff: string | null
   readonly selectedFileError: string | null
-  /** Media preview bytes when the selected file is an image/video/audio/model. */
   readonly selectedFilePreview: FilePreview | null
+  readonly selectedFileOldPreview: FilePreview | null
   readonly selectedCommit: CommitInfo | null
+  readonly selectedCommits: ReadonlyArray<string>
+  readonly squashCommitsOpen: boolean
+  readonly squashShas: ReadonlyArray<string>
+  readonly reorderCommitsOpen: boolean
+  readonly reorderShas: ReadonlyArray<string>
   readonly commitFiles: ReadonlyArray<FileStatus>
   readonly commitFilesLoading: boolean
   readonly commitFilesError: string | null
   readonly selectedCommitFilePath: string | null
   readonly selectedCommitFileDiff: string | null
   readonly selectedCommitFileError: string | null
-  /** Media preview bytes from the selected commit's tree. */
   readonly selectedCommitFilePreview: FilePreview | null
   readonly drafts: ReadonlyMap<string, RepoDraft>
   readonly amend: AmendState | null
@@ -247,102 +284,105 @@ export interface AppState {
   readonly stashes: ReadonlyArray<StashEntry>
   readonly identity: GitConfigInfo | null
   readonly remoteUrl: string | null
-  /**
-   * Targets for the strip's "Open in" menu: whatever the main process
-   * detected on this machine. Refreshed when the dropdown opens; an empty
-   * list simply means no supported editors were found.
-   */
   readonly externalApps: ReadonlyArray<ExternalApp>
-  /**
-   * Whether the integrated terminal panel is docked under the desk. Kept
-   * in localStorage like the layout widths — it records a preference, not
-   * git state. The session itself lives in main (src/main/terminal.ts);
-   * the panel component owns its xterm instance and IPC.
-   */
-  readonly terminalOpen: boolean
-  /**
-   * The selected repository's package.json scripts (Scripts desk). Null
-   * while unloaded or after a read failure — the tab simply stays hidden.
-   */
+  readonly openWithOpen: boolean
+  readonly findSignal: number
+  readonly recentSummaries: ReadonlyArray<string>
+  readonly shortcutsOpen: boolean
+  readonly repoSettingsOpen: boolean
+  readonly hookFailed: string | null
+  readonly firstRun: 'terms' | null
+  readonly ackOpen: boolean
+  readonly gitMissing: boolean
+  readonly authPrompt: { repoPath: string; message: string } | null
+  readonly reflogOpen: boolean
+  readonly reflogEntries: ReadonlyArray<ReflogEntry>
+  readonly reflogLoading: boolean
+  readonly lfsMissing: boolean
+  readonly certPrompt: { repoPath: string; message: string } | null
+  readonly submodulesOpen: boolean
+  readonly submodules: ReadonlyArray<SubmoduleEntry>
+  readonly submodulesLoading: boolean
+  readonly copilotAppNotFound: boolean
+  readonly thankYouOpen: boolean
+  readonly queueWidth: number | null
+  readonly trayWidth: number | null
+  readonly terminalHeight: number | null
+  readonly activeResizable: ResizablePane | null
+  readonly headChecks: ReadonlyArray<CheckRunInfo> | null
+  readonly secretScanPush: ReadonlyArray<SecretScanResult> | null
+  readonly chatMessages: ReadonlyArray<ChatMessage>
+  readonly chatBusy: boolean
+  readonly checkoutStrategy: {
+    readonly name: string
+    readonly fromRemote?: string
+  } | null
+  readonly issueDetail: IssueDetail | null
+  readonly issueDetailBusy: boolean
+  readonly mentionables: ReadonlyArray<string>
+  readonly terminals: Readonly<Record<string, RepoTerminalState>>
   readonly packageScripts: PackageScripts | null
-  /**
-   * A script Run press waiting for the terminal panel to open a tab for it
-   * (see TerminalRunRequest); transient renderer state, never persisted.
-   */
   readonly terminalRun: TerminalRunRequest | null
   readonly busy: string | null
-  /**
-   * The last `git push` here was rejected because the remote branch moved
-   * ahead — a state with exactly one recovery (pull, then push), so the sync
-   * buttons convert into the compound Pull & Push verb instead of answering
-   * with an error toast. Transient renderer state: any successful sync op, a
-   * failed pull, or a repo/branch change retires it, and once a fresh status
-   * shows the branch genuinely diverged the verb persists on git truth alone.
-   */
   readonly pushNeedsPull: boolean
-  /**
-   * The fork dialog: open, plus main's validated preflight (the parent
-   * repository and the accounts allowed to carry the fork). Opening goes
-   * through main, so the dialog never renders a flow that would fail — a
-   * repository whose remotes make it ambiguous throws before `showFork`
-   * turns true.
-   */
   readonly showFork: boolean
   readonly forkPreflight: ForkPreflight | null
   readonly aiBusy: boolean
-  /** The AI merge agent's live conversation about one conflicted file. */
   readonly aiMerge: AiMergeState | null
-  /** A running ✨ Resolve all pass over every conflicted file, if any. */
   readonly aiBatch: AiBatchState | null
-  /** Last completing-verb success, so the button that did it can celebrate. */
   readonly celebration: CelebrationPulse | null
   readonly settings: PublicSettings | null
-  /** Signed-in hosted accounts (GitHub/GitLab); tokens never cross the bridge. */
   readonly accounts: ReadonlyArray<AccountInfo>
-  /**
-   * Account avatars as data: URLs (main fetches them so the CSP stays
-   * local-only), keyed by account id; absent = not fetched yet, null =
-   * unavailable (initials render instead).
-   */
   readonly avatars: Readonly<Record<string, string | null>>
-  /** An in-flight browser sign-in (GitHub one-time code / GitLab PKCE redirect), if any. */
   readonly signIn: SignInChallenge | null
-  /** Last sign-in failure, shown inline by the sign-in panel. */
   readonly signInError: string | null
   readonly toasts: ReadonlyArray<Toast>
   readonly showSettings: boolean
-  /**
-   * The Preferences dialog was opened from ✨ Generate while the AI agent
-   * still reads as unconfigured; the dialog shows the pointer note once.
-   */
   readonly settingsAiNote: boolean
   readonly hints: HintFlags
   readonly showClone: boolean
-  /**
-   * The create/publish dialog: `'new'` builds a local repo (and can publish
-   * it right away), `'publish'` takes the selected origin-less repository
-   * online. One dialog, two modes — the account/owner/visibility picker is
-   * identical.
-   */
   readonly repoDialog: 'new' | 'publish' | null
   readonly showRepoManager: boolean
-  /** The "Stash changes" dialog, opened by the Review toolbar's Stash verb. */
   readonly showStash: boolean
   readonly showNewBranch: boolean
   readonly newBranchBase: string | null
   readonly renameBranchTarget: string | null
   readonly mergeBranchOpen: boolean
+  readonly tags: ReadonlyArray<TagInfo>
+  readonly createTagSha: string | null
+  readonly deleteTagOpen: boolean
+  readonly resetToCommitSha: string | null
+  readonly checkoutCommitSha: string | null
+  readonly squashMergeOpen: boolean
+  readonly rebaseOpen: boolean
+  readonly worktreesOpen: boolean
+  readonly worktrees: ReadonlyArray<WorktreeInfo>
+  readonly compareOpen: boolean
+  readonly compareBase: string | null
+  readonly compareResult: CompareResult | null
+  readonly compareLoading: boolean
+  readonly pullRequests: ReadonlyArray<PullRequestInfo>
+  readonly pullRequestsOpen: boolean
+  readonly pullRequestsLoading: boolean
+  readonly issues: ReadonlyArray<IssueInfo>
+  readonly issuesOpen: boolean
+  readonly issuesLoading: boolean
+  readonly secretAlerts: ReadonlyArray<SecretAlertInfo>
+  readonly secretAlertsOpen: boolean
+  readonly secretAlertsLoading: boolean
+  readonly checks: ReadonlyArray<CheckRunInfo>
+  readonly checksOpen: boolean
+  readonly checksLoading: boolean
+  readonly checksSha: string | null
+  readonly rulesets: ReadonlyArray<RulesetInfo>
+  readonly rulesetsOpen: boolean
+  readonly rulesetsLoading: boolean
+  readonly coAuthors: ReadonlyArray<CoAuthor>
+  readonly coAuthorsOpen: boolean
+  readonly summaryFocusSignal: number
   readonly showAbout: boolean
-  /** The self-update flow's latest phase (main pushes UPDATE_STATE_CHANNEL). */
   readonly update: UpdateState | null
   readonly confirm: ConfirmRequest | null
-  /**
-   * The needs-attention prompt: a centered dialog for states that wait on
-   * the user — conflicts that just appeared, a rejected push, a revoked
-   * account, an update. Unlike `confirm` it approves nothing, and unlike a
-   * toast it stands until acted on or deferred with Later. See
-   * src/renderer/src/attention.ts.
-   */
   readonly attention: AttentionRequest | null
   readonly initError: string | null
   readonly lastRefreshedAt: number | null
@@ -350,8 +390,6 @@ export interface AppState {
 
 export type CelebrationKind = 'commit' | 'push'
 
-/** A one-shot success signal; the nonce changes on every event so
- *  components can re-trigger even when the same verb fires twice. */
 export interface CelebrationPulse {
   readonly kind: CelebrationKind
   readonly nonce: number
@@ -373,6 +411,9 @@ const initialState: AppState = {
   logExhausted: false,
   view: 'review',
   deskFilter: '',
+  deskStatusFilter: 'all',
+  deskFilterBarOpen: true,
+  fileChecks: [],
   selectedStashIndex: null,
   scopeAdds: 0,
   scopeDels: 0,
@@ -381,7 +422,13 @@ const initialState: AppState = {
   selectedFileDiff: null,
   selectedFileError: null,
   selectedFilePreview: null,
+  selectedFileOldPreview: null,
   selectedCommit: null,
+  selectedCommits: [],
+  squashCommitsOpen: false,
+  squashShas: [],
+  reorderCommitsOpen: false,
+  reorderShas: [],
   commitFiles: [],
   commitFilesLoading: false,
   commitFilesError: null,
@@ -396,7 +443,39 @@ const initialState: AppState = {
   identity: null,
   remoteUrl: null,
   externalApps: [],
-  terminalOpen: false,
+  openWithOpen: false,
+  findSignal: 0,
+  recentSummaries: [],
+  shortcutsOpen: false,
+  repoSettingsOpen: false,
+  hookFailed: null,
+  firstRun: null,
+  ackOpen: false,
+  gitMissing: false,
+  authPrompt: null,
+  reflogOpen: false,
+  reflogEntries: [],
+  reflogLoading: false,
+  lfsMissing: false,
+  certPrompt: null,
+  submodulesOpen: false,
+  submodules: [],
+  submodulesLoading: false,
+  copilotAppNotFound: false,
+  thankYouOpen: false,
+  queueWidth: readStoredWidth(QUEUE_KEY, QUEUE_RANGE),
+  trayWidth: readStoredWidth(TRAY_KEY, TRAY_RANGE),
+  terminalHeight: readStoredWidth(PANE_TERMINAL_KEY, TERMINAL_RANGE),
+  activeResizable: null,
+  headChecks: null,
+  secretScanPush: null,
+  chatMessages: [],
+  chatBusy: false,
+  checkoutStrategy: null,
+  issueDetail: null,
+  issueDetailBusy: false,
+  mentionables: [],
+  terminals: {},
   packageScripts: null,
   terminalRun: null,
   busy: null,
@@ -428,6 +507,38 @@ const initialState: AppState = {
   newBranchBase: null,
   renameBranchTarget: null,
   mergeBranchOpen: false,
+  tags: [],
+  createTagSha: null,
+  deleteTagOpen: false,
+  resetToCommitSha: null,
+  checkoutCommitSha: null,
+  squashMergeOpen: false,
+  rebaseOpen: false,
+  worktreesOpen: false,
+  worktrees: [],
+  compareOpen: false,
+  compareBase: null,
+  compareResult: null,
+  compareLoading: false,
+  pullRequests: [],
+  pullRequestsOpen: false,
+  pullRequestsLoading: false,
+  issues: [],
+  issuesOpen: false,
+  issuesLoading: false,
+  secretAlerts: [],
+  secretAlertsOpen: false,
+  secretAlertsLoading: false,
+  checks: [],
+  checksOpen: false,
+  checksLoading: false,
+  checksSha: null,
+  rulesets: [],
+  rulesetsOpen: false,
+  rulesetsLoading: false,
+  coAuthors: [],
+  coAuthorsOpen: false,
+  summaryFocusSignal: 0,
   showAbout: false,
   update: null,
   confirm: null,
@@ -469,27 +580,46 @@ function readStoredDraft(repoPath: string): RepoDraft | null {
   }
 }
 
-/**
- * Central observable store + action set — a compact take on the
- * AppStore/Dispatcher split observed in the shipped app; per-repository
- * commit drafts mirror its repository state cache and also survive restarts.
- */
-const TERMINAL_OPEN_KEY = 'aspen.terminalOpen'
+const TERMINAL_KEY = 'aspen.terminals'
 
-function readTerminalOpen(): boolean {
+function readTerminals(): Readonly<Record<string, RepoTerminalState>> {
   try {
-    return localStorage.getItem(TERMINAL_OPEN_KEY) === '1'
+    const raw = localStorage.getItem(TERMINAL_KEY)
+    if (raw === null) return {}
+    const parsed = JSON.parse(raw) as Record<string, Partial<RepoTerminalState>>
+    const out: Record<string, RepoTerminalState> = {}
+    for (const [id, entry] of Object.entries(parsed)) {
+      if (typeof id !== 'string' || entry === null || typeof entry !== 'object') continue
+      out[id] = {
+        open: entry.open === true,
+        strip: sanitizeStrip(entry.strip)
+      }
+    }
+    return out
   } catch {
-    return false
+    return {}
   }
 }
 
-function writeTerminalOpen(value: boolean): void {
+function writeTerminals(value: Readonly<Record<string, RepoTerminalState>>): void {
   try {
-    localStorage.setItem(TERMINAL_OPEN_KEY, value ? '1' : '0')
+    localStorage.setItem(TERMINAL_KEY, JSON.stringify(value))
   } catch {
-    /* storage unavailable: the panel just starts closed next time */
   }
+}
+
+function sanitizeStrip(candidate: unknown): TabStrip {
+  const strip = candidate as TabStrip | undefined
+  if (strip === undefined) return emptyStrip
+  const tabs =
+    Array.isArray(strip.tabs) && strip.tabs.length >= 0
+      ? strip.tabs.filter(t => t !== null && typeof t === 'object' && Number.isFinite(t.id))
+      : []
+  const activeId = typeof strip.activeId === 'number' ? strip.activeId : null
+  const nextId = Number.isFinite(strip.nextId) && (strip.nextId as number) > 0
+    ? (strip.nextId as number)
+    : tabs.length + 1
+  return { tabs: tabs as ReadonlyArray<TerminalTab>, activeId, nextId }
 }
 
 export class AppStore {
@@ -498,28 +628,63 @@ export class AppStore {
   private inited = false
   private draftSaveTimer: ReturnType<typeof setTimeout> | null = null
   private logDebounce: ReturnType<typeof setTimeout> | null = null
-  /** Cadence timer for the background fetch; null = automatic fetch is off. */
   private autoFetchTimer: ReturnType<typeof setInterval> | null = null
-  /** Path of the repo whose background fetch is still in flight. */
   private autoFetchInFlight: string | null = null
   private refreshing = false
   private pendingRefresh = false
-  /**
-   * Monotonic Run-press counter; the terminal panel dedupes on it, so it
-   * must never rewind — the request itself is cleared once taken, and a
-   * nonce derived from it would let a second press of the same script look
-   * already-seen.
-   */
+  private refreshInFlight: Promise<void> = Promise.resolve()
   private runNonce = 0
-  /**
-   * The cause line the next conflict raise should carry, set by the verb
-   * whose operation paused (`Merging "feat" into "main"`). Consumed once by
-   * the raise that follows, so a stale caption can never ride an unrelated
-   * later episode.
-   */
   private attentionCause: string | null = null
-  /** The conflicted set dismissed with Later; it does not re-prompt until
-   *  the set changes or the count returns to zero (a fresh episode). */
+
+  private prunedPrompted = new Set<string>()
+
+  /**
+   * GitHub Desktop's DeletePullRequest equivalent: when the upstream branch
+   * was deleted on GitHub (usually because its PR merged), offer to delete
+   * the local branch — once per repository+branch per session.
+   */
+  private maybePromptPrunedBranch(
+    repoPath: string,
+    status: RepositoryStatus
+  ): void {
+    const branch = status.branch
+    if (
+      !status.upstreamGone ||
+      branch.length === 0 ||
+      branch === '(detached)' ||
+      this.prunedPrompted.has(`${repoPath}:${branch}`) ||
+      this.state.confirm !== null
+    ) {
+      return
+    }
+    this.prunedPrompted.add(`${repoPath}:${branch}`)
+    this.update({
+      confirm: {
+        title: 'Remote branch deleted',
+        message:
+          `The remote branch for "${branch}" was deleted on GitHub — that usually ` +
+          'means its pull request merged. Delete the local branch too?',
+        confirmLabel: 'Delete local branch',
+        tone: 'danger',
+        altLabel: 'Keep it',
+        onAlt: () => this.update({ confirm: null }),
+        onConfirm: async () => {
+          this.update({ confirm: null })
+          try {
+            await call('deleteBranch', repoPath, branch, false)
+            await this.refresh()
+            await this.refreshBranches()
+            this.toast('success', `Deleted ${branch}`)
+          } catch (err) {
+            this.toast(
+              'error',
+              err instanceof Error ? err.message : String(err)
+            )
+          }
+        }
+      }
+    })
+  }
   private attentionDismissedSig: string | null = null
   private mediaQuery: MediaQueryList | null = null
   private mediaHandler: ((e: MediaQueryListEvent) => void) | null = null
@@ -551,9 +716,7 @@ export class AppStore {
     this.update({ toasts: this.state.toasts.filter(t => t.id !== id) })
   }
 
-  /** Fire the one-shot success signal for a completing verb (Commit/Push). */
   celebrate(kind: CelebrationKind): void {
-    // Passing a verb also retires the matching coaching hint, once, globally.
     const key: keyof HintFlags =
       kind === 'commit' ? 'firstCommitDone' : 'firstPushDone'
     if (!this.state.hints[key]) {
@@ -606,7 +769,6 @@ export class AppStore {
             })
           )
       } catch {
-        /* storage full or unavailable: drafts are a convenience only */
       }
     }, 500)
   }
@@ -628,16 +790,16 @@ export class AppStore {
         accounts,
         initError: null,
         hints: readHintFlags(),
-        terminalOpen: readTerminalOpen()
+        terminals: readTerminals()
       })
       this.applyTheme(settings.theme)
-      // Best-effort pass over the stored accounts: refreshed names/avatars,
-      // and a toast for anything the provider now rejects.
+      const step = firstRunStep(settings)
+      if (step !== null) this.update({ firstRun: step })
+      void this.checkGit()
       void this.loadAvatars()
       void this.syncAccounts()
 
       const lastPath = localStorage.getItem('aspen.lastRepo')
-      // Missing folders never open silently — the manager surfaces them.
       const usable = repositories.filter(r => !r.missing)
       const selected =
         usable.find(r => r.path === lastPath) ?? usable[0] ?? null
@@ -645,17 +807,13 @@ export class AppStore {
         await this.selectRepo(selected)
       }
     } catch (err) {
-      this.inited = false // let the error banner's Retry button actually retry
+      this.inited = false
       this.update({
         initError: err instanceof Error ? err.message : String(err)
       })
       this.toast('error', err instanceof Error ? err.message : String(err))
     }
 
-    // Arm the cadence even when the list was empty: a tick against no
-    // repository says nothing at all, and selecting the first repo re-phases
-    // the timer anyway. Placed above the listeners guard so a retried init
-    // still arms it.
     this.restartAutoFetchTimer()
 
     if (this.listenersBound) return
@@ -672,8 +830,6 @@ export class AppStore {
         this.state.selectedRepo.path === repoPath &&
         this.state.busy === null &&
         !this.state.aiBusy &&
-        // While the merge agent holds a file mid-conversation, its
-        // half-written content must not repaint the desk underneath it.
         this.state.aiMerge === null
       ) {
         void this.refresh({ silent: true })
@@ -690,20 +846,15 @@ export class AppStore {
   }
 
   private applyTheme(theme: ThemeId): void {
-    // Replace any previous listener instead of stacking one per settings save.
     if (this.mediaQuery !== null && this.mediaHandler !== null) {
       this.mediaQuery.removeEventListener('change', this.mediaHandler)
     }
     this.mediaQuery = null
     this.mediaHandler = null
 
-    // Cache the raw setting so main.tsx can re-apply it synchronously
-    // before first paint on the next launch — a saved custom palette
-    // should never flash through Primer first.
     try {
       window.localStorage.setItem('aspen.theme', theme)
     } catch {
-      /* private-mode storage: first-paint cache is best-effort */
     }
 
     if (theme === 'system') {
@@ -730,8 +881,6 @@ export class AppStore {
       this.mediaQuery = mq
       this.mediaHandler = handler
     } else {
-      // data-theme names the palette block; data-theme-base keeps the
-      // inherited Primer block of the same family selected underneath it.
       const base = themeBase(theme, false)
       document.documentElement.setAttribute('data-theme', theme)
       document.documentElement.setAttribute('data-theme-base', base)
@@ -739,11 +888,6 @@ export class AppStore {
   }
 
   private async handleMenuAction(action: MenuAction): Promise<void> {
-    // Menu accelerators bypass the disabled buttons; without this gate a
-    // second Ctrl+Enter double-commits and Ctrl+Shift+{P,U} run git
-    // concurrently and hit index-lock errors. Read-only refresh is exempt —
-    // as are the donate and check-for-updates one-offs, neither of which
-    // touches the working tree.
     if (
       action !== 'refresh' &&
       action !== 'donate' &&
@@ -851,21 +995,162 @@ export class AppStore {
       case 'view-on-github':
         await this.viewOnGitHub({ kind: 'repo' })
         break
+      case 'preview-pull-request':
+        await this.previewPullRequest()
+        break
+      case 'force-push':
+        this.forcePush()
+        break
+      case 'update-from-default':
+        await this.updateFromDefaultBranch()
+        break
+      case 'squash-merge-branch':
+        this.update({ squashMergeOpen: true })
+        break
+      case 'rebase-branch':
+        this.update({ rebaseOpen: true })
+        break
+      case 'create-tag':
+        this.openCreateTag()
+        break
+      case 'delete-tag':
+        this.openDeleteTag()
+        break
+      case 'reset-to-commit':
+        this.openResetToCommit()
+        break
+      case 'checkout-commit':
+        this.openCheckoutCommit()
+        break
+      case 'cherry-pick-selected':
+        this.cherryPickSelectedCommits()
+        break
+      case 'reorder-commits':
+        this.openReorderCommits()
+        break
+      case 'squash-commits':
+        this.openSquashCommits()
+        break
+      case 'toggle-stashed-changes':
+        this.update({ showStash: !this.state.showStash })
+        break
+      case 'remove-repository':
+        this.removeCurrentRepository()
+        break
+      case 'new-worktree':
+      case 'show-worktrees':
+        await this.openWorktrees()
+        break
+      case 'create-issue':
+        await this.viewOnGitHub({ kind: 'issue' })
+        break
+      case 'view-branch-on-github': {
+        const branch = this.state.status?.branch
+        if (branch === undefined || branch.length === 0 || branch === '(detached)') {
+          this.toast('error', 'There is no branch checked out to open.')
+          break
+        }
+        await this.viewOnGitHub({ kind: 'branch', branch })
+        break
+      }
+      case 'compare-on-github':
+        await this.compareOnGitHub()
+        break
+      case 'compare-to-branch':
+        this.openCompare()
+        break
+      case 'pull-requests':
+        await this.openPullRequests()
+        break
+      case 'issues':
+        await this.openIssues()
+        break
+      case 'secret-alerts':
+        await this.openSecretAlerts()
+        break
+      case 'checks-selected': {
+        const sha = this.state.selectedCommit?.sha ?? null
+        if (sha === null) {
+          this.toast('error', 'Select a commit in History first.')
+          break
+        }
+        await this.loadChecks(sha)
+        break
+      }
+      case 'preview-pull-request':
+        await this.previewPullRequest()
+        break
+      case 'open-pull-request':
+        await this.viewOrCreatePullRequest()
+        break
+      case 'repo-rules':
+        await this.openRepoRules()
+        break
+      case 'go-to-commit-message':
+        this.focusCommitMessage()
+        break
+      case 'toggle-changes-filter':
+        this.toggleDeskFilterBar()
+        break
+      case 'open-external-editor':
+        await this.openInDefaultEditor()
+        break
+      case 'open-with-external-editor':
+        await this.openWithPicker()
+        break
+      case 'find-in-diff':
+        this.update({ findSignal: this.state.findSignal + 1 })
+        break
+      case 'report-issue':
+        void call('openExternal', REPORT_ISSUE_URL)
+        break
+      case 'contact-support':
+        void call('openExternal', CONTACT_SUPPORT_URL)
+        break
+      case 'keyboard-shortcuts':
+        this.update({ shortcutsOpen: true })
+        break
+      case 'repo-settings':
+        this.update({ repoSettingsOpen: true })
+        break
+      case 'show-logs':
+        await call('showLogs')
+        break
+      case 'explore-github':
+        void call('openExternal', EXPLORE_URL)
+        break
+      case 'show-acknowledgements':
+        this.update({ ackOpen: true })
+        break
+      case 'show-reflog':
+        await this.openReflog()
+        break
+      case 'install-cli':
+        await this.installCli()
+        break
+      case 'uninstall-cli':
+        await this.uninstallCli()
+        break
+      case 'show-submodules':
+        await this.openSubmodules()
+        break
+      case 'open-copilot-app':
+        await this.openCopilotApp()
+        break
+      case 'increase-active-resizable-width':
+        this.adjustActiveResizable(RESIZABLE_STEP)
+        break
+      case 'decrease-active-resizable-width':
+        this.adjustActiveResizable(-RESIZABLE_STEP)
+        break
     }
   }
 
-  // ------------------------------------------------------------------ repos
 
   async selectRepo(repo: Repository): Promise<void> {
     localStorage.setItem('aspen.lastRepo', repo.path)
-    // Hydrate the persisted draft into visible state so the commit box shows
-    // exactly what Enter/Ctrl+Enter would actually commit.
     const drafts = new Map(this.state.drafts)
     drafts.set(repo.path, this.draftFor(repo.path))
-    // A prompt about the old repository's state must not ride into the new
-    // one, and neither may a cause line or a dismissed set. A running AI
-    // pass either — the sequence bump is what makes its loop stop painting
-    // and stop writing into the repo the user walked away from.
     this.attentionCause = null
     this.attentionDismissedSig = null
     this.supersedeAiWork()
@@ -881,7 +1166,13 @@ export class AppStore {
       selectedFileDiff: null,
       selectedFileError: null,
       selectedFilePreview: null,
+      selectedFileOldPreview: null,
       selectedCommit: null,
+      selectedCommits: [],
+      squashCommitsOpen: false,
+      squashShas: [],
+      reorderCommitsOpen: false,
+      reorderShas: [],
       commitFiles: [],
       commitFilesError: null,
       selectedCommitFilePath: null,
@@ -894,9 +1185,20 @@ export class AppStore {
       aiBatch: null,
       attention: null,
       packageScripts: null,
+      chatMessages: [],
+      chatBusy: false,
       terminalRun: null,
       view: 'review',
       deskFilter: '',
+      deskStatusFilter: 'all',
+      deskFilterBarOpen: true,
+      fileChecks: [],
+      openWithOpen: false,
+      findSignal: 0,
+      recentSummaries: [],
+      shortcutsOpen: false,
+      repoSettingsOpen: false,
+      hookFailed: null,
       mergeBranchOpen: false,
       showStash: false,
       selectedStashIndex: null,
@@ -905,7 +1207,47 @@ export class AppStore {
   scopeLoading: false,
       logSearch: '',
       logAuthor: '',
-      commits: []
+      commits: [],
+      tags: [],
+      createTagSha: null,
+      deleteTagOpen: false,
+      resetToCommitSha: null,
+      checkoutCommitSha: null,
+      squashMergeOpen: false,
+      rebaseOpen: false,
+      worktreesOpen: false,
+      worktrees: [],
+      compareOpen: false,
+      compareBase: null,
+      compareResult: null,
+      compareLoading: false,
+      pullRequests: [],
+      pullRequestsOpen: false,
+      pullRequestsLoading: false,
+      issues: [],
+      issuesOpen: false,
+      issuesLoading: false,
+      issueDetail: null,
+      issueDetailBusy: false,
+      mentionables: [],
+      secretAlerts: [],
+      secretAlertsOpen: false,
+      secretAlertsLoading: false,
+      checks: [],
+      checksOpen: false,
+      checksLoading: false,
+      checksSha: null,
+      rulesets: [],
+      rulesetsOpen: false,
+      rulesetsLoading: false,
+      coAuthors: [],
+      coAuthorsOpen: false,
+      summaryFocusSignal: 0,
+      lfsMissing: false,
+      certPrompt: null,
+      submodulesOpen: false,
+      submodules: [],
+      submodulesLoading: false
     })
     void call('startWatching', repo.path).catch(() => undefined)
     await Promise.all([
@@ -920,14 +1262,9 @@ export class AppStore {
     } catch {
       this.update({ remoteUrl: null })
     }
-    // Switching repositories is itself a fetch: the desk should open on
-    // today's counts, not the ones from whenever this repo was last in the
-    // chair. Fire-and-forget and after the origin lookup, so a repository with
-    // no remote is known to be one; a slow network never delays the switch.
     void this.autoFetch()
-    // Re-phase the cadence to the switch, so the first tick is a full interval
-    // away rather than seconds after the fetch that just ran.
     this.restartAutoFetchTimer()
+    void this.checkLfs(repo.path)
   }
 
   async addLocalRepository(): Promise<void> {
@@ -939,6 +1276,7 @@ export class AppStore {
       this.update({ repositories })
       await this.selectRepo(repo)
       this.toast('success', `Added ${repo.name}`)
+      this.maybeShowThankYou()
     } catch (err) {
       this.toast(
         'error',
@@ -947,7 +1285,6 @@ export class AppStore {
     }
   }
 
-  /** Bulk add from the repository manager's native multi-select picker. */
   async addRepositoriesBulk(): Promise<void> {
     const dirs = await call('selectDirectories')
     if (dirs === null) return
@@ -968,16 +1305,12 @@ export class AppStore {
         const name = f.path.split(/[\\/]/).filter(p => p.length > 0).pop() ?? f.path
         this.toast('error', `Could not add "${name}" — ${f.error}`)
       }
+      this.maybeShowThankYou()
     } catch (err) {
       this.toast('error', err instanceof Error ? err.message : String(err))
     }
   }
 
-  /**
-   * Bulk remove shared by the manager and the header popover's single-remove.
-   * `deleteFromDisk` moves whole folders to the Recycle Bin after an explicit
-   * warning.
-   */
   removeRepositories(ids: ReadonlyArray<string>, deleteFromDisk: boolean): void {
     const targets = this.state.repositories.filter(r => ids.includes(r.id))
     if (targets.length === 0) return
@@ -992,6 +1325,14 @@ export class AppStore {
     const onConfirm = (): void => {
       this.update({ confirm: null })
       void this.runRemoveRepositories(ids, deleteFromDisk)
+    }
+
+    if (
+      deleteFromDisk &&
+      this.state.settings?.confirmRemoveFromDisk === false
+    ) {
+      void this.runRemoveRepositories(ids, deleteFromDisk)
+      return
     }
 
     this.update({
@@ -1058,32 +1399,29 @@ export class AppStore {
     }
   }
 
-  /** Header popover's "Remove this repository" — list-only removal. */
   removeRepository(): void {
     const repo = this.state.selectedRepo
     if (repo === null) return
     this.removeRepositories([repo.id], false)
   }
 
-  // ------------------------------------------------ watch-folder scanning
 
-  /**
-   * In-flight store-initiated scans; the REPOS_CHANGED push they trigger
-   * still refreshes the list, but the calling action owns the toast so the
-   * same folders are never announced twice.
-   */
   private quietRepoPushes = 0
 
   private applyRepoScan(outcome: RepoScanOutcome): void {
-    // Captured synchronously: the refresh below crosses an IPC boundary, by
-    // which time a store-initiated scan has long since decremented the
-    // counter and toasted its own summary.
     const quiet = this.quietRepoPushes > 0
     void (async (): Promise<void> => {
       try {
         const repositories = await call('listRepositories')
         const patch: Partial<AppState> = { repositories }
         const selected = this.state.selectedRepo
+        if (selected !== null) {
+          const still = repositories.find(r => r.id === selected.id)
+          if (still !== undefined && still.path !== selected.path) {
+            // Relocated outside this dialog: keep the selection on the new path.
+            Object.assign(patch, { selectedRepo: still })
+          }
+        }
         if (
           selected !== null &&
           outcome.removed.some(r => r.id === selected.id)
@@ -1103,6 +1441,7 @@ export class AppStore {
           localStorage.removeItem('aspen.lastRepo')
         }
         this.update(patch)
+        this.maybeShowThankYou()
         if (quiet) return
         const names = (
           repos: ReadonlyArray<Repository>
@@ -1120,12 +1459,10 @@ export class AppStore {
         if (parts.length > 0)
           this.toast('info', `Watch folder — ${parts.join(' and ')}.`)
       } catch {
-        // A failed refresh retries on the next push or app focus.
       }
     })()
   }
 
-  /** Pick (or change) the folder the repository list follows. */
   async chooseScanFolder(): Promise<void> {
     const dir = await call('selectDirectory')
     if (dir === null) return
@@ -1161,7 +1498,6 @@ export class AppStore {
     }
   }
 
-  /** Reconcile now — the manager's Rescan button. */
   async rescanWatchFolder(): Promise<void> {
     this.quietRepoPushes++
     try {
@@ -1177,7 +1513,6 @@ export class AppStore {
     }
   }
 
-  /** Fetch several repositories in a row; reports a per-repo tally. */
   async fetchRepos(
     paths: ReadonlyArray<string>
   ): Promise<{ ok: number; failures: string[] }> {
@@ -1215,16 +1550,6 @@ export class AppStore {
     }
   }
 
-  /**
-   * Clone a URL into `<baseDir>/<folderName>`. Main joins the two, creates the
-   * folder and hands back the repository it added, so the desk switches to the
-   * clone by object — matching paths across Windows separators by hand is what
-   * used to leave a successful clone unselected.
-   *
-   * `busy` is cleared in a `finally`: a verb that leaves it set on any path
-   * other than its own failure silently greys every busy-gated control on the
-   * strip, and the next Clone click then looks like a dead button.
-   */
   async clone(url: string, baseDir: string, folderName: string): Promise<void> {
     this.update({ busy: 'clone' })
     let repo: Repository
@@ -1238,16 +1563,21 @@ export class AppStore {
     try {
       window.localStorage.setItem('aspen.lastCloneDir', baseDir)
     } catch {
-      /* private-mode localStorage — the dialog's default just stays the scan folder */
     }
     try {
       const repositories = await call('listRepositories')
       this.update({ repositories, showClone: false })
       await this.selectRepo(repo)
       this.toast('success', `Cloned ${repo.name} into ${repo.path}.`)
+      this.maybeShowThankYou()
+      if (this.state.settings?.notificationsEnabled === true) {
+        void call(
+          'showNotification',
+          'Aspen',
+          `Cloned ${repo.name} into ${repo.path}.`
+        )
+      }
     } catch (err) {
-      // The clone landed; only the celebration failed. Say so with the repo
-      // still openable from Manage repositories rather than claiming victory.
       this.toast(
         'error',
         `Cloned ${repo.name}, but Aspen could not open it: ${err instanceof Error ? err.message : String(err)}`
@@ -1257,15 +1587,12 @@ export class AppStore {
     }
   }
 
-  // ------------------------------------------------- create / publish (new)
 
-  /** Open/close the create/publish dialog; opening refreshes the accounts. */
   setRepoDialog(mode: 'new' | 'publish' | null): void {
     this.update({ repoDialog: mode })
     if (mode !== null) void this.refreshAccounts()
   }
 
-  /** Repository ▸ Publish: only meaningful for the selected origin-less repo. */
   openPublishDialog(): void {
     if (this.state.selectedRepo === null) return
     if (this.state.remoteUrl !== null) {
@@ -1278,17 +1605,10 @@ export class AppStore {
     this.setRepoDialog('publish')
   }
 
-  /** Owners an account can create repositories under (self + orgs/groups). */
   loadOwners(accountId: string): Promise<ProviderOwner[]> {
     return call('listAccountOwners', accountId)
   }
 
-  /**
-   * Create a repository on disk and — when publishing — take it online in
-   * the same breath. Mirrors clone(): list refresh, select the new repo,
-   * celebrate. A failed publish keeps the local repo (and any origin) so
-   * the retry is a plain Push.
-   */
   async createRepository(o: {
     parentDir: string
     name: string
@@ -1344,7 +1664,6 @@ export class AppStore {
     }
   }
 
-  /** Publish the selected repository under the chosen account/owner. */
   async publishRepository(o: {
     accountId: string
     owner: string
@@ -1371,7 +1690,6 @@ export class AppStore {
     }
   }
 
-  /** Success line every publish ends with, with the in-place view button. */
   private publishSuccessToast(created: RemoteRepository, accountId: string): void {
     const site =
       this.state.accounts.find(a => a.id === accountId)?.provider === 'gitlab'
@@ -1386,7 +1704,6 @@ export class AppStore {
     ])
   }
 
-  // ------------------------------------------------------ hosted accounts
 
   private signInTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -1395,16 +1712,9 @@ export class AppStore {
       this.update({ accounts: await call('listAccounts') })
       void this.loadAvatars()
     } catch {
-      /* Account lists are best-effort; the next dialog open retries. */
     }
   }
 
-  /**
-   * Boot-time re-validation of every stored account (main owns the logic):
-   * updated names/avatars land in the list, and an account whose token was
-   * revoked signs itself out — a centered prompt, since everything hosted
-   * stops working the moment it happens.
-   */
   async syncAccounts(): Promise<void> {
     try {
       const report = await call('syncAccounts')
@@ -1419,11 +1729,9 @@ export class AppStore {
         void this.loadAvatars()
       }
     } catch {
-      /* Offline at boot: the identities simply stay as last seen. */
     }
   }
 
-  /** Fetch any account avatars this renderer pass has not seen yet. */
   private async loadAvatars(): Promise<void> {
     for (const account of this.state.accounts) {
       if (account.avatarUrl === null) continue
@@ -1438,10 +1746,6 @@ export class AppStore {
     }
   }
 
-  /**
-   * Token sign-in (works for every provider and every instance). Returns an
-   * inline-friendly outcome — the panel renders it next to the token field.
-   */
   async signInWithToken(
     provider: AccountProvider,
     token: string,
@@ -1464,13 +1768,6 @@ export class AppStore {
     }
   }
 
-  /**
-   * Browser sign-in: GitHub's device-code one-time code (the only code
-   * sign-in GitHub offers besides a token), GitLab OAuth PKCE. The main
-   * process owns the token exchange; this loop only asks "is it done" at
-   * the provider's own cadence, so closing the dialog never strands the
-   * sign-in — it completes on the next poll wherever the UI happens to be.
-   */
   async startBrowserSignIn(
     provider: AccountProvider,
     apiBase?: string
@@ -1489,7 +1786,6 @@ export class AppStore {
       try {
         await call('openExternal', openUrl)
       } catch {
-        /* The panel always offers the link again manually. */
       }
       this.scheduleSignInPoll(challenge)
       return { ok: true, message: '' }
@@ -1557,11 +1853,6 @@ export class AppStore {
     }
   }
 
-  /**
-   * One page of an account's hosted repositories. A non-empty `search` is
-   * applied provider-side (GitHub Search API / GitLab `?search=`); the pane
-   * re-filters loaded items client-side too.
-   */
   async listRemoteRepos(
     accountId: string,
     search: string,
@@ -1571,32 +1862,33 @@ export class AppStore {
     return call('listRemoteRepositories', accountId, { search, cursor, perPage: 50, sort })
   }
 
-  // ---------------------------------------------------------------- refresh
 
   async refresh(options?: { silent?: boolean }): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
 
-    // Coalesce bursts (a watcher firing per keystroke-save) into one re-read.
     if (this.refreshing) {
       this.pendingRefresh = true
-      return
+      return this.refreshInFlight
     }
     this.refreshing = true
+    this.refreshInFlight = this.refreshPasses(repo, options)
+    return this.refreshInFlight
+  }
+
+  private async refreshPasses(
+    repo: NonNullable<AppState['selectedRepo']>,
+    options?: { silent?: boolean }
+  ): Promise<void> {
     try {
       do {
         this.pendingRefresh = false
         try {
           const prevConflicts = this.state.status?.conflictCount ?? 0
           const status = await call('getStatus', repo.path)
-          // Repo may have changed under an in-flight fetch; drop the result
-          // instead of painting repo A's status over repo B.
           if (this.state.selectedRepo?.path !== repo.path) return
           const draft = this.draftFor(repo.path)
           const valid = new Set(status.files.map(f => f.path))
-          // While amending, `checked` holds the tip commit's paths, which are
-          // identical to HEAD and therefore absent from status.files — pruning
-          // them here silently guts the amend scope. Skip pruning then.
           const validCheck = this.state.amend !== null ? draft.checked : valid
           const checked = new Set([...draft.checked].filter(p => validCheck.has(p)))
           this.update({
@@ -1605,26 +1897,16 @@ export class AppStore {
             lastRefreshedAt: Date.now(),
             initError: null
           })
-          // One cheap root read per refresh keeps the Scripts desk honest
-          // when package.json is edited outside the app; it guards the repo
-          // itself and never disturbs the status flow around it.
+          this.maybePromptPrunedBranch(repo.path, status)
           void this.refreshPackageScripts()
-          // A pull or edit that newly produces conflicts interrupts the
-          // review flow — the one state allowed to move the visitor — and
-          // raises the centered prompt that names the files and the options.
+          void this.refreshHeadChecks()
           if (status.conflictCount > 0 && prevConflicts === 0) {
             if (this.state.view === 'review') {
-              // The desk moves on its own: the incoming queue and pane fade
-              // in, and nothing that did not change is asked to move.
               this.update({ view: 'conflicts' })
             }
             this.maybeRaiseConflicts(status, false)
           }
           if (status.conflictCount === 0) {
-            // A fresh episode may prompt again, and a prompt about conflicts
-            // that are gone retires itself — unless a paused operation still
-            // wants finishing, in which case the dialog flips to its
-            // continue-or-abort question.
             this.attentionDismissedSig = null
             if (
               this.state.attention?.kind === 'conflicts' &&
@@ -1641,16 +1923,13 @@ export class AppStore {
               selectedFilePath: null,
               selectedFileDiff: null,
               selectedFileError: null,
-              selectedFilePreview: null
+              selectedFilePreview: null,
+              selectedFileOldPreview: null
             })
           }
           if (this.state.view === 'history' || this.state.view === 'outbox') await this.loadLog(false)
         } catch (err) {
           this.update({
-            // A silent (watcher-driven) re-read must not blank a status the
-            // user is looking at — keep the stale truth over a transient
-            // blink, exactly like statusError does below. A mid-pass
-            // AttentionDialog would otherwise vanish on one hiccup.
             status: options?.silent === true ? this.state.status : null,
             statusError: options?.silent === true ? this.state.statusError : err instanceof Error ? err.message : String(err)
           })
@@ -1712,11 +1991,6 @@ export class AppStore {
     }
   }
 
-  /**
-   * Re-read the repository root's package.json scripts for the Scripts desk
-   * — the same shape as refreshStashes: a read failure just hides the tab
-   * (null), never a toast, because refresh runs on every watcher push.
-   */
   async refreshPackageScripts(): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -1729,29 +2003,22 @@ export class AppStore {
     }
   }
 
-  /**
-   * Press ▶ on a Scripts row: dock the terminal panel if it is closed and
-   * hand the panel a one-line run request (typed into the new tab's shell).
-   * The nonce bumps per press, so the same script twice opens two tabs.
-   */
   runScript(name: string): void {
     const info = this.state.packageScripts
     if (info === null) return
     const command = scriptCommandLine(info, name)
-    // Unquotable names carry no ▶ (ScriptRow), so this is belt-and-braces:
-    // never type a command line we cannot vouch for.
     if (command === null) return
-    if (!this.state.terminalOpen) this.toggleTerminal()
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    if (!this.terminalOf(repo.id).open) this.toggleTerminal()
     this.runNonce += 1
     this.update({ terminalRun: { command, label: command, nonce: this.runNonce } })
   }
 
-  /** The terminal panel took the pending run request; forget it. */
   clearTerminalRun(): void {
     if (this.state.terminalRun !== null) this.update({ terminalRun: null })
   }
 
-  /** Loads one page of history into state (used by refresh and paging). */
   private async loadLog(append: boolean): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -1763,13 +2030,6 @@ export class AppStore {
         skip,
         search: this.state.logSearch,
         author: this.state.logAuthor,
-        // The pill restricts the walk; off it, the rows still need their
-        // outgoing marks, so the history list says the same thing the pill
-        // would. The hub's one-row log asks for neither.
-        // The Outbox desk restricts the walk to the outgoing range; off it,
-        // the rows still need their outgoing marks, so the history list says
-        // the same thing the Outbox badge does. The hub's one-row log asks
-        // for neither.
         unpushed: this.state.view === 'outbox' ? 'only' : 'mark'
       }
       const page = await call('getLog', repo.path, query)
@@ -1798,10 +2058,6 @@ export class AppStore {
     this.scheduleLogReload()
   }
 
-  /**
-   * Name the outgoing list directly — the Repository menu's route. The desk
-   * switch itself re-loads the log, so this is one debounced reload.
-   */
   showUnpushedCommits(): void {
     this.setView('outbox')
   }
@@ -1826,8 +2082,6 @@ export class AppStore {
   setView(view: DeskView): void {
     const syncLog = this.state.logSearch !== this.state.deskFilter
     this.update({ view })
-    // History and Outbox are the two log-backed desks: whichever the walk
-    // runs over, the strip's filter has to stay in sync and the rows reload.
     if (view === 'history' || view === 'outbox') {
       if (syncLog) this.update({ logSearch: this.state.deskFilter })
       if (syncLog || (this.state.commits.length === 0 && !this.state.commitsLoading)) {
@@ -1842,7 +2096,6 @@ export class AppStore {
     }
   }
 
-  /** The command strip's filter: scopes files, commits, or stashes. */
   setDeskFilter(value: string): void {
     this.update({ deskFilter: value })
     if (
@@ -1858,7 +2111,6 @@ export class AppStore {
     this.update({ selectedStashIndex: index })
   }
 
-  // ----------------------------------------------------------------- files
 
   private fileByPath(path: string): FileStatus | undefined {
     return this.state.status?.files.find(f => f.path === path)
@@ -1871,15 +2123,32 @@ export class AppStore {
       selectedFilePath: path,
       selectedFileDiff: '…',
       selectedFileError: null,
-      selectedFilePreview: null
+      selectedFilePreview: null,
+      selectedFileOldPreview: null,
+      fileChecks: []
     })
     const entry = this.fileByPath(path)
-    // A conflicted media file holds conflict markers on disk — playing that
-    // would be nonsense, so the binary-diff panel stays there.
     const preview: Promise<FilePreview | null> =
       entry?.kind === 'conflicted'
         ? Promise.resolve(null)
         : call('getPreview', repo.path, path).catch(() => null)
+    // GD's image diff compares the HEAD version with the worktree version:
+    // fetch the old blob for every image change that has one.
+    const oid = this.state.status?.oid
+    const wantsOld =
+      entry !== undefined &&
+      entry.kind !== 'conflicted' &&
+      entry.kind !== 'new' &&
+      oid !== undefined
+    const oldPreview: Promise<FilePreview | null> = wantsOld
+      ? call('getPreview', repo.path, path, oid).catch(() => null)
+      : Promise.resolve(null)
+    const checks: Promise<ReadonlyArray<DiffCheck>> =
+      entry?.kind === 'conflicted'
+        ? Promise.resolve([])
+        : call('getDiffChecks', repo.path, path).catch(
+            () => [] as DiffCheck[]
+          )
     try {
       const diff = await call(
         'getPathDiff',
@@ -1901,6 +2170,14 @@ export class AppStore {
     const previewResult = await preview
     if (this.state.selectedFilePath === path) {
       this.update({ selectedFilePreview: previewResult })
+    }
+    const oldResult = await oldPreview
+    if (this.state.selectedFilePath === path) {
+      this.update({ selectedFileOldPreview: oldResult })
+    }
+    const checksResult = await checks
+    if (this.state.selectedFilePath === path) {
+      this.update({ fileChecks: checksResult })
     }
   }
 
@@ -1925,17 +2202,11 @@ export class AppStore {
 
   private scopeToken = 0
 
-  /**
-   * Refreshes the tray's scope stats: the added/removed line totals across
-   * exactly the commit scope (staged baseline ∪ ticked paths), so "what
-   * will ship" is honest before commit.
-   */
   async recomputeScope(): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
     const draft = this.state.drafts.get(repo.path)
     const checked = draft?.checked ?? new Set<string>()
-    // The scope line must match what Commit ships: staged baseline ∪ ticked.
     const stagedScope = new Set(
       (this.state.status?.files ?? []).filter(f => f.staged).map(f => f.path)
     )
@@ -2023,6 +2294,10 @@ export class AppStore {
     const repo = this.state.selectedRepo
     const files = this.state.status?.files ?? []
     if (repo === null || files.length === 0) return
+    if (this.state.settings?.confirmDiscard === false) {
+      void this.discardPaths(files.map(f => f.path))
+      return
+    }
     this.update({
       confirm: {
         title: 'Discard all changes',
@@ -2032,6 +2307,34 @@ export class AppStore {
         onConfirm: () => {
           this.update({ confirm: null })
           void this.discardPaths(files.map(f => f.path))
+        }
+      }
+    })
+  }
+
+  discardSelectedChanges(): void {
+    const repo = this.state.selectedRepo
+    const status = this.state.status
+    if (repo === null || status === null) return
+    const draft = this.draftFor(repo.path)
+    const paths = status.files.filter(f => draft.checked.has(f.path)).map(f => f.path)
+    if (paths.length === 0) return
+    if (this.state.settings?.confirmDiscard === false) {
+      void this.discardPaths(paths)
+      return
+    }
+    this.update({
+      confirm: {
+        title: 'Discard selected changes',
+        message: `Discard changes in the ${paths.length} selected file${paths.length === 1 ? '' : 's'}? This cannot be undone.`,
+        confirmLabel: 'Discard selected',
+        tone: 'danger',
+        onConfirm: () => {
+          this.update({ confirm: null })
+          const checked = new Set(draft.checked)
+          for (const p of paths) checked.delete(p)
+          this.setDraft(repo.path, { checked })
+          void this.discardPaths(paths)
         }
       }
     })
@@ -2056,12 +2359,12 @@ export class AppStore {
         selectedFilePath: null,
         selectedFileDiff: null,
         selectedFileError: null,
-        selectedFilePreview: null
+        selectedFilePreview: null,
+        selectedFileOldPreview: null
       })
     }
   }
 
-  /** One-click resolution of a conflicted file. */
   resolveConflict(
     path: string,
     side: 'ours' | 'theirs' | 'resolved'
@@ -2073,17 +2376,11 @@ export class AppStore {
     }, 'resolve')
   }
 
-  // ------------------------------------------------------------ AI merge agent
 
-  /** Ask the agent to merge one conflicted file; it asks back if unsure. */
   startAiMerge(path: string): void {
     const repo = this.state.selectedRepo
     if (repo === null) return
-    // One merge-agent conversation at a time: a question mid-batch would talk
-    // over the pass that is already working the list (and the other way round).
     if (this.state.aiMerge !== null || this.state.aiBatch !== null) return
-    // Same progressive rule as ✨ Generate: an obviously unconfigured agent
-    // goes to Preferences instead of firing a doomed request.
     if (aiLooksUnconfigured(this.state.settings)) {
       this.update({ showSettings: true, settingsAiNote: true })
       return
@@ -2095,7 +2392,6 @@ export class AppStore {
     void this.runAiMerge(this.aiMergeSeq, path, [])
   }
 
-  /** Answer the agent's open questions and let it finish the merge. */
   submitAiMerge(answers: ReadonlyArray<MergeAnswer>): void {
     const current = this.state.aiMerge
     const repo = this.state.selectedRepo
@@ -2117,7 +2413,6 @@ export class AppStore {
     void this.runAiMerge(this.aiMergeSeq, current.path, exchanges)
   }
 
-  /** Re-run the current turn after an error; answers already sent are kept. */
   retryAiMerge(): void {
     const current = this.state.aiMerge
     const repo = this.state.selectedRepo
@@ -2127,7 +2422,6 @@ export class AppStore {
     void this.runAiMerge(this.aiMergeSeq, current.path, current.exchanges)
   }
 
-  /** Leave the conversation; an in-flight turn is aborted first. */
   closeAiMerge(): void {
     const current = this.state.aiMerge
     const repo = this.state.selectedRepo
@@ -2149,7 +2443,6 @@ export class AppStore {
   ): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
-    // A stale turn must not repaint a conversation the user replaced or left.
     const mine = (): boolean => this.aiMergeSeq === seq
     try {
       const outcome = await call('aiResolveConflict', repo.path, path, exchanges)
@@ -2180,25 +2473,11 @@ export class AppStore {
     }
   }
 
-  // --------------------------------------------- AI merge agent: the batch pass
 
-  /**
-   * Run the merge agent over every conflicted file, one after another.
-   *
-   * Sequential on purpose: an endpoint fired in parallel answers with 429s, and
-   * a reader watching the queue wants each row to clear in turn. No file may ask
-   * back mid-pass — the agent runs in forced mode and anything it still will not
-   * guess is reported as untouched rather than interrupting the run with the
-   * conversation the per-file ✨ AI button already offers. Every conflicted path
-   * the status holds goes into the pass, not just the filtered subset the queue
-   * happens to show.
-   */
   resolveAllConflictsWithAi(): void {
     const repo = this.state.selectedRepo
     const status = this.state.status
     if (repo === null || status === null) return
-    // One merge-agent conversation at a time: a batch would talk over the top of
-    // an open question, and a question would strand a batch mid-flight.
     if (this.state.aiMerge !== null || this.state.aiBatch !== null) return
     if (this.state.busy !== null) return
     if (aiLooksUnconfigured(this.state.settings)) {
@@ -2214,7 +2493,6 @@ export class AppStore {
     void this.runAiBatch(this.aiBatchSeq, repo.path, paths)
   }
 
-  /** Quit the pass between files; an in-flight request is aborted as well. */
   stopAiBatch(): void {
     const current = this.state.aiBatch
     const repo = this.state.selectedRepo
@@ -2230,13 +2508,6 @@ export class AppStore {
 
   private aiBatchSeq = 0
 
-  /**
-   * Invalidate every in-flight AI conversation (single-file merge and the
-   * Resolve-all pass). Sequence bumps make the loops' mine() guards false,
-   * so a superseded pass stops painting state and stops landing writes;
-   * cancel the current request too so main aborts the HTTP call and the
-   * file write, not just the loop. Callers clear the visible state.
-   */
   private supersedeAiWork(): void {
     const batch = this.state.aiBatch
     const repo = this.state.selectedRepo
@@ -2252,7 +2523,6 @@ export class AppStore {
     repoPath: string,
     paths: ReadonlyArray<string>
   ): Promise<void> {
-    // A pass that Stop or a repo switch superseded must stop painting state.
     const mine = (): boolean => this.aiBatchSeq === seq
     const outcomes: AiBatchOutcome[] = []
     for (const path of paths) {
@@ -2273,11 +2543,7 @@ export class AppStore {
         )
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
-        // Stopped mid-file: main aborted this path and the sequence moved on.
         if (message === 'cancelled' || !mine()) return
-        // The outcome detail lands inside a sentence in the summary toast;
-        // an endpoint rejection carries up to 300 chars of the provider's
-        // raw JSON body — keep the headline, drop the payload.
         outcomes.push({
           path,
           kind: 'failed',
@@ -2288,8 +2554,6 @@ export class AppStore {
     if (!mine()) return
     this.update({ aiBatch: null })
     await this.refresh()
-    // The viewer may sit on a file the pass just merged — its diff is the one
-    // pane a silent status refresh cannot repair.
     const selected = this.state.selectedFilePath
     if (
       selected !== null &&
@@ -2325,10 +2589,6 @@ export class AppStore {
         tone: 'danger',
         onConfirm: () => {
           this.update({ confirm: null })
-          // A running AI pass would otherwise land its in-flight merge on
-          // top of the freshly restored worktree (writeFile + git add after
-          // --abort), and every remaining file would misreport as failed.
-          // Tear the pass down first, exactly like Stop does.
           if (this.state.aiBatch !== null || this.state.aiMerge !== null) {
             this.supersedeAiWork()
             this.update({ aiBatch: null, aiMerge: null })
@@ -2341,7 +2601,6 @@ export class AppStore {
     })
   }
 
-  // ------------------------------------------------------- shell integration
 
   async revealFile(path: string): Promise<void> {
     const repo = this.state.selectedRepo
@@ -2349,11 +2608,6 @@ export class AppStore {
     await this.guarded(() => call('revealInFolder', repo.path, path), 'reveal')
   }
 
-  /**
-   * Re-run the main-side detection for the "Open in" menu. Deliberately not
-   * `guarded`: a fast probe must not flip `busy` and grey out the strip —
-   * the menu keeps showing the previous list until fresh results arrive.
-   */
   async refreshExternalApps(force = false): Promise<void> {
     if (!force && this.state.externalApps.length > 0) return
     try {
@@ -2373,19 +2627,431 @@ export class AppStore {
     )
   }
 
+  /** "Open in <external editor>" — the first detected app (GD's default). */
+  async openInDefaultEditor(): Promise<void> {
+    await this.refreshExternalApps()
+    const first = this.state.externalApps[0]
+    if (first === undefined) {
+      this.toast('error', 'No external editor was detected on this machine.')
+      return
+    }
+    await this.openInApp(first.id)
+    this.toast('success', `Opened in ${first.label}.`)
+  }
+
+  /** "Open With…" — shows the detected-apps picker. */
+  async openWithPicker(): Promise<void> {
+    await this.refreshExternalApps()
+    this.update({ openWithOpen: true })
+  }
+
+  setOpenWithOpen(open: boolean): void {
+    this.update({ openWithOpen: open })
+  }
+
+  setShortcutsOpen(open: boolean): void {
+    this.update({ shortcutsOpen: open })
+  }
+
+  setRepoSettingsOpen(open: boolean): void {
+    this.update({ repoSettingsOpen: open })
+  }
+
+  setAckOpen(open: boolean): void {
+    this.update({ ackOpen: open })
+  }
+
+  /** First-run terms dialog: accept (or dismiss) marks first run as seen. */
+  async acceptTerms(): Promise<void> {
+    this.update({ firstRun: null })
+    try {
+      const settings = await call('saveSettings', { firstRunSeen: true })
+      this.update({ settings })
+    } catch {
+      // Worst case: the dialog may reappear next launch.
+    }
+  }
+
+  /** Install-git probe (GD's ui/install-git): flags a missing git binary. */
+  async checkGit(): Promise<void> {
+    try {
+      const result = await call('checkGitAvailable')
+      this.update({ gitMissing: !result.available })
+    } catch {
+      this.update({ gitMissing: true })
+    }
+  }
+
+  /** GD's generic-git-auth prompt after an authentication failure. */
+  async submitGitAuth(username: string, password: string): Promise<void> {
+    const prompt = this.state.authPrompt
+    if (prompt === null) return
+    try {
+      await call('approveGitCredential', prompt.repoPath, username, password)
+      this.update({ authPrompt: null })
+      this.toast(
+        'success',
+        'Credentials stored with Git Credential Manager — retry the operation.'
+      )
+    } catch (err) {
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  closeAuthPrompt(): void {
+    this.update({ authPrompt: null })
+  }
+
+  /** History ▸ Show reflog… (GD's lib/git/reflog.ts). */
+  async openReflog(): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    this.update({ reflogOpen: true, reflogEntries: [], reflogLoading: true })
+    try {
+      const entries = await call('getReflog', repo.path)
+      this.update({ reflogEntries: entries, reflogLoading: false })
+    } catch (err) {
+      this.update({ reflogOpen: false, reflogLoading: false })
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  setReflogOpen(open: boolean): void {
+    this.update({ reflogOpen: open })
+  }
+
   /**
-   * Dock or undock the integrated terminal panel (⋯ menu, View menu,
-   * Ctrl+`). The session itself is the panel component's business: it
-   * spawns on mount and kills on unmount, so closing here is what tears
-   * the PTY down. Closing also asks for a silent refresh — a shell that
-   * just ran `npm test` or edited files must not leave a stale desk.
+   * GD's InitializeLFS: when a repo's .gitattributes routes files through
+   * LFS but the filters are not installed, run `git lfs install --local`.
+   * A missing git-lfs binary raises the install dialog instead.
    */
+  async checkLfs(repoPath: string): Promise<void> {
+    try {
+      const status = await call('checkLfs', repoPath)
+      if (!status.hasAttributes || status.installed) return
+      try {
+        await call('initLfs', repoPath)
+        this.toast('success', 'Git LFS filters installed for this repository.')
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        if (isLfsMissingError(message)) {
+          this.update({ lfsMissing: true })
+        } else {
+          this.toast('error', message)
+        }
+      }
+    } catch {
+      // LFS probing is best-effort.
+    }
+  }
+
+  /** GD's untrusted-cert dialog: accept the certificate for this repo. */
+  async trustCertificate(): Promise<void> {
+    const prompt = this.state.certPrompt
+    if (prompt === null) return
+    try {
+      await call('trustGitCertificate', prompt.repoPath)
+      this.update({ certPrompt: null })
+      this.toast(
+        'success',
+        'Certificate accepted for this repository — retry the operation.'
+      )
+    } catch (err) {
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  closeCertPrompt(): void {
+    this.update({ certPrompt: null })
+  }
+
+  setLfsMissing(missing: boolean): void {
+    this.update({ lfsMissing: missing })
+  }
+
+  /** Repository ▸ Submodules… (GD's lib/git/submodule.ts). */
+  async openSubmodules(): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    this.update({ submodulesOpen: true, submodulesLoading: true })
+    try {
+      const submodules = await call('getSubmoduleStatus', repo.path)
+      this.update({ submodules, submodulesLoading: false })
+    } catch (err) {
+      this.update({ submodulesLoading: false })
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  setSubmodulesOpen(open: boolean): void {
+    this.update({ submodulesOpen: open })
+  }
+
+  /** Explicit `git submodule update --init --recursive` from the dialog. */
+  async updateSubmodulesNow(): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    this.update({ busy: 'submodules' })
+    try {
+      await call('updateSubmodules', repo.path)
+      this.update({ busy: null })
+      this.toast('success', 'Submodules updated.')
+      await this.openSubmodules()
+    } catch (err) {
+      this.update({ busy: null })
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  /** Repository ▸ Open in Copilot app (GD's lib/copilot-app). */
+  async openCopilotApp(): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    try {
+      const result = await call('openInCopilotApp', repo.path)
+      if (result.kind === 'not-found') {
+        this.update({ copilotAppNotFound: true })
+      } else if (result.kind === 'launch-failed') {
+        this.toast('error', result.message)
+      }
+    } catch (err) {
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  closeCopilotAppNotFound(): void {
+    this.update({ copilotAppNotFound: false })
+  }
+
+  /**
+   * GD's ui/thank-you: celebrate the first repository once. The dialog shows
+   * when the list grows to exactly one repo and thankYouSeen is still false.
+   */
+  private maybeShowThankYou(): void {
+    const settings = this.state.settings
+    if (settings === null || settings.thankYouSeen) return
+    if (this.state.repositories.length === 1) {
+      this.update({ thankYouOpen: true })
+    }
+  }
+
+  async acceptThankYou(): Promise<void> {
+    this.update({ thankYouOpen: false })
+    try {
+      const settings = await call('saveSettings', { thankYouSeen: true })
+      this.update({ settings })
+    } catch {
+      // Worst case: the dialog may reappear after the next add.
+    }
+  }
+
+  setThankYouOpen(open: boolean): void {
+    this.update({ thankYouOpen: open })
+  }
+
+  /** Help ▸ Install 'github' command… (GD's install-windows-cli). */
+  async installCli(): Promise<void> {
+    this.update({
+      confirm: {
+        title: "Install the 'github' command?",
+        message:
+          'Writes github.bat / github shims into Aspen\u2019s bin folder and adds that folder to your user PATH (Windows), so `github open <path>` and `github clone <url>` work from any terminal.',
+        confirmLabel: 'Install',
+        onAlt: () => this.update({ confirm: null }),
+        onConfirm: () => {
+          this.update({ confirm: null })
+          void (async (): Promise<void> => {
+            try {
+              const result = await call('installCliShim')
+              this.toast(
+                'success',
+                result.pathUpdated
+                  ? `Installed into ${result.dir} and added to your user PATH.`
+                  : `Installed into ${result.dir}. Add that folder to your PATH to use it.`
+              )
+            } catch (err) {
+              this.toast(
+                'error',
+                err instanceof Error ? err.message : String(err)
+              )
+            }
+          })()
+        }
+      }
+    })
+  }
+
+  /** Help ▸ Uninstall 'github' command… (GD's uninstall-windows-cli). */
+  async uninstallCli(): Promise<void> {
+    this.update({
+      confirm: {
+        title: "Uninstall the 'github' command?",
+        message:
+          'Removes the github shims from Aspen\u2019s bin folder and the folder from your user PATH (Windows).',
+        confirmLabel: 'Uninstall',
+        tone: 'danger',
+        onAlt: () => this.update({ confirm: null }),
+        onConfirm: () => {
+          this.update({ confirm: null })
+          void (async (): Promise<void> => {
+            try {
+              const result = await call('uninstallCliShim')
+              this.toast(
+                'success',
+                `Removed the shims from ${result.dir}.`
+              )
+            } catch (err) {
+              this.toast(
+                'error',
+                err instanceof Error ? err.message : String(err)
+              )
+            }
+          })()
+        }
+      }
+    })
+  }
+
+  /** Drag & drop: repository folders dropped on the window are added. */
+  async addDroppedPaths(paths: ReadonlyArray<string>): Promise<void> {
+    const dirs = paths.filter(p => p.trim().length > 0)
+    if (dirs.length === 0) return
+    try {
+      const result = await call('addRepositories', dirs)
+      const repositories = await call('listRepositories')
+      this.update({ repositories })
+      const parts: string[] = []
+      if (result.added.length > 0) {
+        parts.push(`added ${result.added.map(r => r.name).join(', ')}`)
+      }
+      if (result.skipped.length > 0) {
+        parts.push(`already listed ${result.skipped.length}`)
+      }
+      if (result.failed.length > 0) {
+        parts.push(
+          `failed ${result.failed.map(f => f.error).join('; ').slice(0, 160)}`
+        )
+      }
+      this.toast(
+        result.failed.length > 0 && result.added.length === 0
+          ? 'error'
+          : 'success',
+        parts.length > 0 ? parts.join(' · ') : 'Nothing to add.'
+      )
+      this.maybeShowThankYou()
+      if (result.added.length > 0 && this.state.selectedRepo === null) {
+        const first = repositories.find(
+          r => !r.missing && r.path === result.added[0]?.path
+        )
+        if (first !== undefined) await this.selectRepo(first)
+      }
+    } catch (err) {
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  setHookFailed(message: string | null): void {
+    this.update({ hookFailed: message })
+  }
+
+  /** Repository settings ▸ alias (GD's repository alias / rename). */
+  async saveRepoAlias(alias: string): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    try {
+      await call('setRepositoryAlias', repo.id, alias)
+      const repositories = await call('listRepositories')
+      this.update({ repositories })
+      this.toast(
+        'success',
+        alias.trim().length > 0
+          ? `Renamed to "${alias.trim()}".`
+          : 'Alias cleared.'
+      )
+    } catch (err) {
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  /** Repository settings ▸ move folder (GD's _relocateRepository). */
+  async relocateTo(newPath: string): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    try {
+      const moved = await call('relocateRepository', repo.id, newPath)
+      const repositories = await call('listRepositories')
+      this.update({ repositories, repoSettingsOpen: false })
+      await this.selectRepo(moved)
+      this.toast('success', `Moved to ${moved.path}.`)
+    } catch (err) {
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  setDeskStatusFilter(filter: DeskStatusFilter): void {
+    this.update({ deskStatusFilter: filter })
+  }
+
+  /** View ▸ Toggle changes filter (Ctrl+L) — GD's toggle-changes-filter. */
+  toggleDeskFilterBar(): void {
+    this.update({ deskFilterBarOpen: !this.state.deskFilterBarOpen })
+  }
+
+  /**
+   * Recent commit summaries for the summary box's autocompletion (GD's
+   * commit-message autocompletion). Loaded lazily, refreshed after commits.
+   */
+  async ensureRecentSummaries(): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    if (this.state.recentSummaries.length > 0) return
+    try {
+      const commits = await call('getLog', repo.path, { maxCount: 50 })
+      const seen = new Set<string>()
+      const summaries: string[] = []
+      for (const c of commits) {
+        const s = c.summary.trim()
+        if (s.length === 0 || seen.has(s)) continue
+        seen.add(s)
+        summaries.push(s)
+      }
+      this.update({ recentSummaries: summaries })
+    } catch {
+      // Autocompletion is best-effort; a failed log read just means no hints.
+    }
+  }
+
+  private terminalOf(repoId: string): RepoTerminalState {
+    const existing = this.state.terminals[repoId]
+    if (existing !== undefined) return existing
+    return { open: false, strip: emptyStrip }
+  }
+
+  private writeTerminal(repo: Repository, entry: RepoTerminalState): void {
+    const terminals = { ...this.state.terminals, [repo.id]: entry }
+    writeTerminals(terminals)
+    this.update({ terminals })
+  }
+
   toggleTerminal(): void {
-    if (this.state.selectedRepo === null) return
-    const next = !this.state.terminalOpen
-    writeTerminalOpen(next)
-    this.update({ terminalOpen: next })
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    const current = this.terminalOf(repo.id)
+    const next = !current.open
+    const strip = !next && current.strip.tabs.length === 0 ? emptyStrip : current.strip
+    this.writeTerminal(repo, { ...current, open: next, strip })
     if (!next) void this.refresh({ silent: true })
+  }
+
+  updateTerminalStrip(strip: TabStrip): void {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    const current = this.terminalOf(repo.id)
+    this.writeTerminal(repo, {
+      ...current,
+      strip,
+      open: strip.tabs.length > 0 ? current.open : false
+    })
   }
 
   async openFile(path: string): Promise<void> {
@@ -2448,6 +3114,17 @@ export class AppStore {
     }, 'remote')
   }
 
+  /** GD's _setRemoteURL: repoint origin at a new URL. */
+  async setRemoteUrl(url: string): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    await this.guarded(async () => {
+      await call('setRemoteUrl', repo.path, url)
+      this.update({ remoteUrl: url.trim() })
+      this.toast('success', 'Origin remote updated.')
+    }, 'remote')
+  }
+
   private async guarded(
     fn: () => Promise<void>,
     busyKey: string
@@ -2462,7 +3139,6 @@ export class AppStore {
     }
   }
 
-  // ---------------------------------------------------------------- commit
 
   setSummary(value: string): void {
     const repo = this.state.selectedRepo
@@ -2486,7 +3162,6 @@ export class AppStore {
       this.toast('error', 'Enter a commit summary first.')
       return
     }
-    // Staged files are the commit baseline; ticking only adds to it.
     const staged = status.files.filter(f => f.staged).map(f => f.path)
     const selected = [...draft.checked]
     if (selected.length === 0 && staged.length === 0 && this.state.amend === null) {
@@ -2501,8 +3176,71 @@ export class AppStore {
       return
     }
 
+    // GD: confirm before committing files that still have conflicts.
+    if (status.conflictCount > 0) {
+      this.update({
+        confirm: {
+          title: 'Commit conflicted files?',
+          message: `${status.conflictCount} file${status.conflictCount === 1 ? '' : 's'} still ${status.conflictCount === 1 ? 'has' : 'have'} merge conflicts. GitHub Desktop asks before committing these.`,
+          confirmLabel: 'Commit anyway',
+          tone: 'danger',
+          onAlt: () => this.update({ confirm: null }),
+          onConfirm: () => {
+            this.update({ confirm: null })
+            void this.runCommit(
+              repo.path,
+              draft.summary.trim(),
+              selected,
+              staged
+            )
+          }
+        }
+      })
+      return
+    }
+
+    // GD: files-too-large guard (GitHub's 100 MB per-file push limit).
+    const large = await call('getLargeFiles', repo.path).catch(
+      () => [] as LargeFile[]
+    )
+    if (large.length > 0) {
+      this.update({
+        confirm: {
+          title: 'Some files exceed GitHub\u2019s limit',
+          message: `These files are larger than GitHub's ${GITHUB_FILE_LIMIT_MB} MB per-file limit and may be rejected when you push:\n${formatLargeFiles(large)}`,
+          confirmLabel: 'Commit anyway',
+          onAlt: () => this.update({ confirm: null }),
+          onConfirm: () => {
+            this.update({ confirm: null })
+            void this.runCommit(
+              repo.path,
+              draft.summary.trim(),
+              selected,
+              staged
+            )
+          }
+        }
+      })
+      return
+    }
+
+    await this.runCommit(repo.path, draft.summary.trim(), selected, staged)
+  }
+
+  private async runCommit(
+    repoPath: string,
+    summary: string,
+    selected: ReadonlyArray<string>,
+    staged: ReadonlyArray<string>
+  ): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null || repo.path !== repoPath) return
     this.update({ busy: 'commit' })
-    const summary = draft.summary.trim()
+    const trailerBlock = buildCoAuthorTrailers(this.state.coAuthors)
+    const description = appendTrailers(
+      this.draftFor(repoPath).description,
+      trailerBlock
+    )
     try {
       const sha =
         this.state.amend === null
@@ -2510,7 +3248,7 @@ export class AppStore {
               'commitPaths',
               repo.path,
               summary,
-              draft.description,
+              description,
               selected,
               staged
             )
@@ -2518,7 +3256,7 @@ export class AppStore {
               'amendCommit',
               repo.path,
               summary,
-              draft.description,
+              description,
               selected,
               this.state.amend?.sha ?? ''
             )
@@ -2532,13 +3270,14 @@ export class AppStore {
       this.update({
         busy: null,
         amend: null,
+        recentSummaries: [
+          summary,
+          ...this.state.recentSummaries.filter(s => s !== summary)
+        ].slice(0, 100),
         lastCommit: {
           sha,
           summary,
-          description: draft.description,
-          // Undo re-checks the whole shipped scope: after the soft reset
-          // those paths are all staged again, so the ticks just mirror the
-          // baseline they will commit on the next press.
+          description,
           paths: wasAmend ? selected : [...new Set([...staged, ...selected])],
           unpushed: true
         }
@@ -2555,9 +3294,17 @@ export class AppStore {
       void this.refreshBranches()
       void this.refreshStashes()
       if (this.state.view === 'history' || this.state.view === 'outbox') void this.loadLog(false)
+      if (this.state.settings?.pushAfterCommit === true) {
+        await this.doSync('push')
+      }
     } catch (err) {
       this.update({ busy: null })
-      this.toast('error', err instanceof Error ? err.message : String(err))
+      const message = err instanceof Error ? err.message : String(err)
+      if (isHookFailure(message)) {
+        this.update({ hookFailed: message })
+      } else {
+        this.toast('error', message)
+      }
     }
   }
 
@@ -2569,7 +3316,6 @@ export class AppStore {
     )
   }
 
-  /** Loads the latest commit into the commit box for rewriting. */
   async editLastCommit(): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -2615,10 +3361,6 @@ export class AppStore {
       )
       return
     }
-    // No just-created Aspen commit: Undo still works as a generic
-    // "uncommit the tip" over whatever the history shows first. The
-    // expected-sha guard in main rejects a stale listing before touching
-    // history, so a moved tip just surfaces as its own refusal.
     const tip = this.state.commits[0]
     if (tip === undefined) {
       this.toast('error', 'There is no commit to undo.')
@@ -2634,13 +3376,6 @@ export class AppStore {
     this.confirmUncommit(tip.sha, tip.summary, tip.body, null, tip.unpushed)
   }
 
-  /**
-   * Uncommits the selected commit — the history view's counterpart to
-   * Revert: the commit leaves the branch and its changes land in the commit
-   * box, instead of a new inverse commit being added. The tip leaves by soft
-   * reset; any older commit is rebased out in main, which refuses a dirty
-   * tree or a rewrite that would conflict (the rollback keeps history whole).
-   */
   uncommitSelectedCommit(): void {
     const commit = this.state.selectedCommit
     if (this.state.selectedRepo === null || commit === null) {
@@ -2650,11 +3385,6 @@ export class AppStore {
     this.uncommit(commit)
   }
 
-  /**
-   * The same uncommit, asked of a commit named by its row rather than by the
-   * selection — what the list's hover verb needs, so a click on row five acts
-   * on row five whatever is open in the detail pane.
-   */
   uncommit(commit: CommitInfo): void {
     if (this.state.selectedRepo === null) {
       this.toast('error', 'Open a repository first.')
@@ -2676,15 +3406,6 @@ export class AppStore {
     )
   }
 
-  /**
-   * The Outbox desk's "Uncommit all": one guarded soft reset removes every
-   * unpushed commit at once and leaves their combined diff staged in
-   * Review. The commit box gets the newest commit's message with the other
-   * removed summaries listed under it, so nothing typed is lost to the
-   * squish. Refusals (a merge in the range, a moved HEAD, a range that is
-   * not a straight line) surface as the main-process error and change
-   * nothing — the per-row Uncommit stays the way through.
-   */
   uncommitAllUnpushed(): void {
     const repo = this.state.selectedRepo
     if (repo === null) {
@@ -2740,13 +3461,6 @@ export class AppStore {
     })
   }
 
-  /**
-   * Shared confirm → guarded uncommit → refill-the-commit-box flow behind
-   * Undo and Uncommit. `paths` rides along when Aspen just produced the
-   * commit (the toast's Undo); otherwise the scope is read from the commit
-   * itself when the dialog is confirmed. `unpushed` is the commit's own
-   * answer, which is what decides the force-push warning.
-   */
   private confirmUncommit(
     sha: string,
     summary: string,
@@ -2760,10 +3474,6 @@ export class AppStore {
       return
     }
     const isTip = this.state.commits[0]?.sha === sha
-    // Whether this costs a force-push is git's fact about the commit, not
-    // something to reconstruct from a row's position: the flag arrives with
-    // every log entry, so it stays right on a filtered list, on the Unpushed
-    // list, and for a commit that is not on this page at all.
     const pushed = !unpushed
     this.update({
       confirm: {
@@ -2793,10 +3503,6 @@ export class AppStore {
                 return
               }
             }
-            // runGit reports failure via its boolean, not a rejection: on a
-            // refused uncommit (tip moved, repo moved on, conflicting
-            // rewrite) the user's current draft must survive untouched and
-            // the Undo offer must stay alive.
             const ok = await this.runGit(async () => {
               await call(isTip ? 'undoLastCommit' : 'uncommitCommit', repo.path, sha)
             }, 'undo')
@@ -2814,15 +3520,12 @@ export class AppStore {
     })
   }
 
-  // ------------------------------------------------------------- AI agent
 
   async generateCommitMessage(): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
     const draft = this.draftFor(repo.path)
 
-    // Same scope rules as committing: the message describes the staged
-    // baseline plus the ticked files, never just what is ticked.
     const genStaged = (this.state.status?.files ?? [])
       .filter(f => f.staged)
       .map(f => f.path)
@@ -2836,8 +3539,6 @@ export class AppStore {
       return
     }
 
-    // An agent that can only answer 401 should not be asked: route the click
-    // to the dialog that fixes it (with a pointer note) when hints are on.
     const settings = this.state.settings
     if (aiLooksUnconfigured(settings)) {
       if (settings?.hintsEnabled === true) {
@@ -2864,7 +3565,6 @@ export class AppStore {
           message:
             'You already typed a commit message. Generating one will replace your summary and description.',
           confirmLabel: 'Replace',
-          // The typed message is lost, not kept: this confirmation destroys work.
           tone: 'danger',
           onConfirm: () => {
             this.update({ confirm: null })
@@ -2908,7 +3608,6 @@ export class AppStore {
     void call('cancelGenerateCommitMessage', repo.path).catch(() => undefined)
   }
 
-  // ----------------------------------------------------------------- sync
 
   async doSync(op: 'fetch' | 'pull' | 'push'): Promise<boolean> {
     const repo = this.state.selectedRepo
@@ -2916,9 +3615,6 @@ export class AppStore {
     this.update({ busy: op })
     try {
       const output = await call(op, repo.path)
-      // Any sync that lands proves the remote picture again — retire the
-      // rejected-push flag (and its prompt); a still-diverged branch re-arms
-      // the verb from git truth on the refresh below.
       this.update({ busy: null, pushNeedsPull: false })
       this.clearAttentionIf('push-rejected')
       const lines = output
@@ -2929,10 +3625,6 @@ export class AppStore {
       const done =
         op === 'fetch' ? 'Fetched' : op === 'pull' ? 'Pulled' : 'Pushed'
       if (op === 'push') {
-        // The contribution half of the push verb: the branch is on the
-        // remote, so the natural next step is offered right here. When the
-        // branch is the default branch (or nothing sensible to compare),
-        // main's createPullRequest answers with the reason as a toast.
         this.toast(
           'success',
           `Pushed — ${summary.slice(0, 140)}`,
@@ -2942,28 +3634,51 @@ export class AppStore {
       } else {
         this.toast('success', `${done} — ${summary.slice(0, 140)}`)
       }
+      if (this.state.settings?.notificationsEnabled === true) {
+        void call(
+          'showNotification',
+          'Aspen',
+          `${done} — ${summary.slice(0, 140)}`
+        )
+      }
       await this.refresh()
       void this.refreshBranches()
       void this.refreshStashes()
+      // GD's updateSubmodulesAfterOperation: refresh submodule checkouts
+      // after a pull (best-effort, silent).
+      if (op === 'pull') {
+        void call('updateSubmodules', repo.path).catch(() => undefined)
+      }
       if (this.state.view === 'history' || this.state.view === 'outbox') void this.loadLog(false)
       return true
     } catch (err) {
-      // A failed pull retires the compound-verb flag: the conflicts dialog
-      // (or the raw error toast) owns the recovery from here, and a later
-      // divergence re-arms the verb from the next status read.
       this.update({
         busy: null,
         ...(op === 'pull' ? { pushNeedsPull: false } : {})
       })
       const message = err instanceof Error ? err.message : String(err)
+      if (isAuthFailure(message)) {
+        this.update({ authPrompt: { repoPath: repo.path, message } })
+      }
+      if (isCertFailure(message)) {
+        this.update({ certPrompt: { repoPath: repo.path, message } })
+      }
+      // GD's secretScanningPushProtectionErrorHandler: a push rejected by
+      // GitHub's push protection opens the secrets dialog instead of a toast.
+      if (op === 'push') {
+        const secrets = extractSecretScanningResults(message)
+        if (secrets.length > 0) {
+          this.update({ secretScanPush: secrets })
+          await this.refresh()
+          return false
+        }
+      }
       let conflictedNow = false
-      if (op === 'push' && isNeedsPullRejectionMessage(message)) {
-        // The push was rejected only because the remote moved ahead — the
-        // sync verbs convert into Pull & Push (see progressive.ts) AND the
-        // centered prompt names the recovery outright, replacing the old
-        // info toast. A rejected `(fetch first)` push leaves the
-        // remote-tracking refs stale, so fetch once first, best-effort, to
-        // make the ahead/behind counts honest before the refresh paints.
+      if (isNoOriginMessage(message)) {
+        this.toast('error', message, [
+          { label: 'Publish repository…', onClick: () => void this.openPublishDialog() }
+        ])
+      } else if (op === 'push' && isNeedsPullRejectionMessage(message)) {
         if (this.state.selectedRepo?.path === repo.path) {
           void call('fetch', repo.path).catch(() => undefined)
           this.update({ pushNeedsPull: true })
@@ -2975,19 +3690,12 @@ export class AppStore {
           await this.refresh()
         }
       } else if (op === 'push' && isNeedsForkRejectionMessage(message)) {
-        // No write access — the other one-click recovery: fork the
-        // repository and push to the fork (git/fork.ts). Main only throws
-        // this message when a signed-in GitHub account could carry it, so
-        // the button always has a dialog with at least one row to show.
         this.toast(
           'error',
           'No write access to this repository — fork it and push to your fork.',
           [{ label: 'Create Fork', onClick: () => void this.openForkDialog() }]
         )
       } else {
-        // A pull that stopped on conflicts leaves the repo mid-merge: refresh
-        // first and caption the conflicts prompt that observes the new state,
-        // so the dialog — not a raw CONFLICT dump — owns the explanation.
         if (op === 'pull') {
           const branch = this.state.status?.branch ?? ''
           this.attentionCause =
@@ -3001,34 +3709,18 @@ export class AppStore {
         }
       }
       if (conflictedNow && this.state.status !== null) {
-        // The operation the visitor just ran always re-asks, even a set they
-        // deferred earlier.
         this.maybeRaiseConflicts(this.state.status, true)
       }
       return false
     }
   }
 
-  /**
-   * The action behind the compound Pull & Push verb: pull, and only if that
-   * lands cleanly (no conflict stopping it, no new failure) retry the push. A
-   * conflicted pull leaves the merge banner up instead; a push rejected again
-   * (the remote moved during the pull) simply re-arms the same verb.
-   */
   async pullThenPush(): Promise<void> {
     if (!(await this.doSync('pull'))) return
     await this.doSync('push')
   }
 
-  // ------------------------------------------------------- forks & PRs
 
-  /**
-   * Open the fork dialog for the selected repository. The preflight call is
-   * the gate: main validates the remotes and the host's signed-in GitHub
-   * accounts first, so a dialog that opens always has at least one account
-   * row to render — and a repository it cannot serve answers with the
-   * reason as a toast, exactly like any other refused verb.
-   */
   async openForkDialog(): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) {
@@ -3047,13 +3739,6 @@ export class AppStore {
     this.update({ showFork: false })
   }
 
-  /**
-   * The one-verb fork flow (main: git/fork.ts): fork under `accountId`,
-   * rewire origin→fork / parent→upstream, push the current branch. The
-   * origin moved, so the header's remote readout is updated from the fork
-   * record — the next refresh re-reads the truth anyway, and a failed flow
-   * leaves whatever state main reported.
-   */
   async createFork(accountId: string): Promise<void> {
     const repo = this.state.selectedRepo
     const pre = this.state.forkPreflight
@@ -3081,11 +3766,6 @@ export class AppStore {
     }
   }
 
-  /**
-   * Open the host's new-pull-request form for the current branch. The whole
-   * decision (base repository, default branch, fork-vs-same-repo head ref,
-   * "pushed yet?") lives in main (git/fork.ts); this is the click.
-   */
   async createPullRequest(): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) {
@@ -3099,12 +3779,6 @@ export class AppStore {
     }
   }
 
-  /**
-   * Re-arm the background-fetch cadence from the stored setting. Called
-   * whenever the setting or the selection changes, so a Save takes effect
-   * immediately and a repo switch restarts the quiet window after the fetch it
-   * just triggered. Idempotent; an `Off` setting leaves no timer behind.
-   */
   private restartAutoFetchTimer(): void {
     if (this.autoFetchTimer !== null) {
       clearInterval(this.autoFetchTimer)
@@ -3115,15 +3789,6 @@ export class AppStore {
     this.autoFetchTimer = setInterval(() => void this.autoFetch(), every)
   }
 
-  /**
-   * The automatic half of the Fetch verb: one `git fetch --prune origin` on the
-   * selected repository, on the configured cadence and once when the selection
-   * changes. Deliberately silent — no busy state, no toast — so the desk never
-   * disables itself every few minutes and an offline laptop never cries on the
-   * clock: the counts, the route readout and the Pull verb are the whole story,
-   * updated from git truth by the refresh this lands. The manual verb in the
-   * strip is untouched and still reports errors like any other verb.
-   */
   async autoFetch(): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -3139,40 +3804,136 @@ export class AppStore {
     this.autoFetchInFlight = path
     try {
       await call('fetch', path)
-      // The switch may have happened mid-flight; dropping the refresh keeps
-      // repo A's counts from painting over repo B (same rule as refresh()).
       if (this.state.selectedRepo?.path !== path) return
       await this.refresh()
       void this.refreshBranches()
       if (this.state.view === 'history' || this.state.view === 'outbox') void this.loadLog(false)
     } catch {
-      // Offline, an expired token, a dead remote: the next tick tries again,
-      // and a manual Fetch says out loud what this one swallowed.
     } finally {
       if (this.autoFetchInFlight === path) this.autoFetchInFlight = null
     }
   }
 
-  // --------------------------------------------------------------- branches
 
   async checkoutBranch(name: string, fromRemote?: string): Promise<void> {
     const repo = this.state.selectedRepo
-    if (repo === null) return
+    if (repo === null || this.state.busy !== null) return
+    // GD's uncommitted-changes-strategy: 'stash' stashes first; 'ask' shows
+    // the strategy dialog when git refuses to carry the changes over.
+    const strategy = this.state.settings?.checkoutStrategy ?? 'ask'
+    const dirty = (this.state.status?.files.length ?? 0) > 0
+    if (strategy === 'stash' && dirty) {
+      try {
+        await call('stashAll', repo.path, `Aspen: before switching to ${name}`)
+      } catch (err) {
+        this.toast('error', err instanceof Error ? err.message : String(err))
+        return
+      }
+    }
+    this.update({ busy: 'checkout' })
     try {
       await call('checkoutBranch', repo.path, name, fromRemote)
-      // The rejected-push flag belongs to the branch it fired on — a switch
-      // retires it; the fresh status re-arms the verb if the new branch is
-      // genuinely diverged.
-      this.update({ pushNeedsPull: false })
+      this.update({ busy: null, pushNeedsPull: false })
       await this.refresh()
       await this.refreshBranches()
       void this.loadLog(false)
     } catch (err) {
+      this.update({ busy: null })
+      const message = err instanceof Error ? err.message : String(err)
+      if (isLocalChangesRejection(message)) {
+        this.update({
+          checkoutStrategy: {
+            name,
+            ...(fromRemote !== undefined && fromRemote.length > 0
+              ? { fromRemote }
+              : {})
+          }
+        })
+        return
+      }
+      this.toast('error', message)
+    }
+  }
+
+  /** GD's StashOnCurrentBranch option from the strategy dialog. */
+  async checkoutStashAndSwitch(): Promise<void> {
+    const plan = this.state.checkoutStrategy
+    const repo = this.state.selectedRepo
+    if (plan === null || repo === null) return
+    this.update({ checkoutStrategy: null, busy: 'checkout' })
+    try {
+      await call('stashAll', repo.path, `Aspen: before switching to ${plan.name}`)
+      await call('checkoutBranch', repo.path, plan.name, plan.fromRemote)
+      this.update({ busy: null, pushNeedsPull: false })
+      this.toast('success', `Local changes stashed; switched to ${plan.name}.`)
+      await this.refresh()
+      await this.refreshBranches()
+      void this.loadLog(false)
+    } catch (err) {
+      this.update({ busy: null })
       this.toast('error', err instanceof Error ? err.message : String(err))
     }
   }
 
-  /** Row shortcut: confirm first, then merge (the dialog is its own confirm). */
+  /** GD's overwrite option: `git checkout -f` discards the tracked changes. */
+  async checkoutDiscardAndSwitch(): Promise<void> {
+    const plan = this.state.checkoutStrategy
+    const repo = this.state.selectedRepo
+    if (plan === null || repo === null) return
+    this.update({ checkoutStrategy: null, busy: 'checkout' })
+    try {
+      await call('checkoutBranch', repo.path, plan.name, plan.fromRemote, true)
+      this.update({ busy: null, pushNeedsPull: false })
+      this.toast('success', `Switched to ${plan.name} — local changes discarded.`)
+      await this.refresh()
+      await this.refreshBranches()
+      void this.loadLog(false)
+    } catch (err) {
+      this.update({ busy: null })
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  setCheckoutStrategy(plan: { name: string; fromRemote?: string } | null): void {
+    this.update({ checkoutStrategy: plan })
+  }
+
+  /** GD's issue/PR detail view: body + comments + the mentionable list. */
+  async openIssueDetail(number: number): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    this.update({ issueDetail: null, issueDetailBusy: true })
+    try {
+      const detail = await call('getIssueDetail', repo.path, number)
+      this.update({ issueDetail: detail, issueDetailBusy: false })
+      void call('listMentionables', repo.path)
+        .then(mentionables => this.update({ mentionables }))
+        .catch(() => this.update({ mentionables: [] }))
+    } catch (err) {
+      this.update({ issueDetailBusy: false })
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  closeIssueDetail(): void {
+    this.update({ issueDetail: null })
+  }
+
+  async postIssueComment(number: number, body: string): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null || body.trim().length === 0) return
+    this.update({ issueDetailBusy: true })
+    try {
+      await call('postIssueComment', repo.path, number, body.trim())
+      const detail = await call('getIssueDetail', repo.path, number)
+      this.update({ issueDetail: detail, issueDetailBusy: false })
+      this.toast('success', 'Comment posted.')
+    } catch (err) {
+      this.update({ issueDetailBusy: false })
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
   requestMergeBranch(name: string, fromRemote?: string): void {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -3197,14 +3958,6 @@ export class AppStore {
     })
   }
 
-  /**
-   * Runs the merge. A conflicted merge is not a dead end: git leaves the
-   * repo paused mid-merge, the refresh below moves the desk to the conflicts
-   * view and raises the centered prompt naming the files, and the banner
-   * offers Continue/Abort — so git's raw CONFLICT error is replaced by that
-   * explanation. Modelled on doSync: the refresh must happen on the error
-   * path too, which runGit deliberately skips.
-   */
   async mergeBranch(name: string, fromRemote?: string): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -3234,8 +3987,6 @@ export class AppStore {
       this.update({ busy: null })
       const message = err instanceof Error ? err.message : String(err)
       if (/CONFLICT/i.test(message)) {
-        // Caption the prompt the refresh below raises — no toast: the dialog
-        // that names the files is the whole explanation.
         this.attentionCause = mergeAttentionCause(source, target)
       } else {
         this.toast('error', message)
@@ -3245,9 +3996,6 @@ export class AppStore {
     if ((this.state.status?.conflictCount ?? 0) > 0 && this.state.status !== null) {
       this.maybeRaiseConflicts(this.state.status, true)
     } else {
-      // The raise never happened (no conflicts, or a refresh that failed and
-      // left status null) — retire the cause line so it can't caption some
-      // unrelated conflicts episode the watcher finds later.
       this.attentionCause = null
     }
     void this.refreshBranches()
@@ -3374,13 +4122,13 @@ export class AppStore {
     this.update({ mergeBranchOpen: open })
   }
 
-  // --------------------------------------------------------------- history
 
   async selectCommit(commit: CommitInfo): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
     this.update({
       selectedCommit: commit,
+      selectedCommits: [commit.sha],
       commitFiles: [],
       commitFilesLoading: true,
       commitFilesError: null,
@@ -3414,8 +4162,6 @@ export class AppStore {
       selectedCommitFileError: null,
       selectedCommitFilePreview: null
     })
-    // The committed blob itself, not the working tree: history must show what
-    // the commit contains. (Deleted rows have no blob — the fetch answers null.)
     const preview: Promise<FilePreview | null> = call(
       'getPreview',
       repo.path,
@@ -3478,8 +4224,6 @@ export class AppStore {
           }, 'revert')
           void this.loadLog(false)
           if (this.state.selectedCommit !== null) {
-            // The reverted commit is gone from the tip; keep the selection but
-            // refresh the file list which may now be empty.
             void this.selectCommit({ ...commit })
           }
         }
@@ -3530,9 +4274,7 @@ export class AppStore {
     })
   }
 
-  // --------------------------------------------------------------- stash
 
-  /** Opens the stash dialog; the verb itself lives in StashDialog. */
   stashAllChanges(): void {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -3548,11 +4290,978 @@ export class AppStore {
     this.update({ showStash: open })
   }
 
+  // --- tags ------------------------------------------------------------------
+
+  async loadTags(): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    try {
+      this.update({ tags: await call('getTags', repo.path) })
+    } catch {
+      this.update({ tags: [] })
+    }
+  }
+
+  openCreateTag(): void {
+    const commit = this.state.selectedCommit
+    if (commit === null) {
+      this.toast('error', 'Select a commit in History first.')
+      return
+    }
+    this.update({ createTagSha: commit.sha })
+    void this.loadTags()
+  }
+
+  setCreateTagSha(sha: string | null): void {
+    this.update({ createTagSha: sha })
+  }
+
+  async createTag(name: string): Promise<void> {
+    const repo = this.state.selectedRepo
+    const sha = this.state.createTagSha
+    if (repo === null || sha === null) return
+    const trimmed = name.trim()
+    const ok = await this.runGit(async () => {
+      await call('createTag', repo.path, trimmed, sha)
+    }, 'tag')
+    if (ok) {
+      this.update({ createTagSha: null })
+      this.toast('success', `Created tag "${trimmed}".`)
+      void this.loadLog(false)
+      void this.loadTags()
+    }
+  }
+
+  openDeleteTag(): void {
+    this.update({ deleteTagOpen: true })
+    void this.loadTags().then(() => {
+      if (this.state.tags.length === 0) {
+        this.update({ deleteTagOpen: false })
+        this.toast('info', 'This repository has no tags yet.')
+      }
+    })
+  }
+
+  setDeleteTagOpen(open: boolean): void {
+    this.update({ deleteTagOpen: open })
+  }
+
+  async deleteTag(name: string): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    const ok = await this.runGit(async () => {
+      await call('deleteTag', repo.path, name)
+    }, 'tag')
+    if (ok) {
+      this.update({ deleteTagOpen: false })
+      this.toast('success', `Deleted tag "${name}".`)
+      void this.loadLog(false)
+      void this.loadTags()
+    }
+  }
+
+  copyTags(commit: CommitInfo): void {
+    if (commit.tags.length === 0) return
+    void this.copyText(
+      commit.tags.join(' '),
+      commit.tags.length === 1 ? 'Tag' : 'Tags'
+    )
+  }
+
+  // --- reset / checkout commit ------------------------------------------------
+
+  openResetToCommit(): void {
+    const commit = this.state.selectedCommit
+    if (commit === null) {
+      this.toast('error', 'Select a commit in History first.')
+      return
+    }
+    this.update({ resetToCommitSha: commit.sha })
+  }
+
+  setResetToCommitSha(sha: string | null): void {
+    this.update({ resetToCommitSha: sha })
+  }
+
+  async resetToCommit(mode: ResetMode): Promise<void> {
+    const repo = this.state.selectedRepo
+    const sha = this.state.resetToCommitSha
+    if (repo === null || sha === null) return
+    const ok = await this.runGit(async () => {
+      await call('resetToCommit', repo.path, sha, mode)
+    }, 'reset')
+    if (ok) {
+      this.update({ resetToCommitSha: null })
+      this.toast('success', `Reset (${mode}) to ${sha.slice(0, 7)}.`)
+      void this.loadLog(false)
+    }
+  }
+
+  openCheckoutCommit(): void {
+    const commit = this.state.selectedCommit
+    if (commit === null) {
+      this.toast('error', 'Select a commit in History first.')
+      return
+    }
+    this.update({ checkoutCommitSha: commit.sha })
+  }
+
+  setCheckoutCommitSha(sha: string | null): void {
+    this.update({ checkoutCommitSha: sha })
+  }
+
+  async checkoutCommit(
+    sha: string,
+    strategy: UncommittedChangesStrategy
+  ): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    const ok = await this.runGit(async () => {
+      await call('checkoutCommit', repo.path, sha, strategy)
+    }, 'checkout')
+    if (ok) {
+      this.update({ checkoutCommitSha: null })
+      this.toast('success', `Checked out ${sha.slice(0, 7)} — detached HEAD.`)
+      void this.refreshBranches()
+      void this.loadLog(false)
+    }
+  }
+
+  // --- squash-merge / rebase ---------------------------------------------------
+
+  setSquashMergeOpen(open: boolean): void {
+    this.update({ squashMergeOpen: open })
+  }
+
+  setRebaseOpen(open: boolean): void {
+    this.update({ rebaseOpen: open })
+  }
+
+  async squashMerge(name: string, fromRemote?: string): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    const source = fromRemote !== undefined && fromRemote.length > 0
+      ? `${fromRemote}/${name}`
+      : name
+    this.update({ squashMergeOpen: false, busy: 'squash-merge' })
+    try {
+      const output = await call('squashMergeBranch', repo.path, name, fromRemote)
+      this.update({ busy: null })
+      const lines = output
+        .split('\n')
+        .map(l => l.trim())
+        .filter(l => l.length > 0)
+      const summary = lines.length > 0 ? lines[lines.length - 1] : 'Done.'
+      this.toast(
+        'success',
+        `Squash-merged "${source}" — the changes are staged, ready for one commit. ${summary.slice(0, 120)}`
+      )
+    } catch (err) {
+      this.update({ busy: null })
+      const message = err instanceof Error ? err.message : String(err)
+      if (/CONFLICT/i.test(message)) {
+        this.attentionCause = mergeAttentionCause(
+          source,
+          this.state.status?.branch ?? '(detached)'
+        )
+      } else {
+        this.toast('error', message)
+      }
+    }
+    await this.refresh()
+    if ((this.state.status?.conflictCount ?? 0) > 0 && this.state.status !== null) {
+      this.maybeRaiseConflicts(this.state.status, true)
+    } else {
+      this.attentionCause = null
+    }
+    void this.refreshBranches()
+  }
+
+  async rebaseOnto(name: string, fromRemote?: string): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    const source = fromRemote !== undefined && fromRemote.length > 0
+      ? `${fromRemote}/${name}`
+      : name
+    this.update({ rebaseOpen: false, busy: 'rebase' })
+    try {
+      const output = await call('rebaseBranch', repo.path, name, fromRemote)
+      this.update({ busy: null })
+      const lines = output
+        .split('\n')
+        .map(l => l.trim())
+        .filter(l => l.length > 0)
+      const summary = lines.length > 0 ? lines[lines.length - 1] : 'Done.'
+      this.toast('success', `Rebased onto "${source}" — ${summary.slice(0, 140)}`)
+    } catch (err) {
+      this.update({ busy: null })
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+    await this.refresh()
+    void this.refreshBranches()
+    void this.loadLog(false)
+  }
+
+  // --- force push / update from default -----------------------------------------
+
+  forcePush(): void {
+    const repo = this.state.selectedRepo
+    const branch = this.state.status?.branch
+    if (repo === null || branch === undefined || branch.length === 0) return
+    const run = async (): Promise<void> => {
+      const ok = await this.runGit(async () => {
+        await call('forcePush', repo.path)
+      }, 'force-push')
+      if (ok) this.toast('success', `Force-pushed "${branch}".`)
+    }
+    if (this.state.settings?.confirmForcePush === false) {
+      void run()
+      return
+    }
+    this.update({
+      confirm: {
+        title: `Force-push "${branch}"?`,
+        message:
+          'Aspen pushes with --force-with-lease: the remote branch is ' +
+          'overwritten only if nobody else moved it since your last fetch. ' +
+          'Use this after rewriting history (rebase, amend, undo).',
+        confirmLabel: 'Force push',
+        tone: 'danger',
+        onConfirm: async () => {
+          this.update({ confirm: null })
+          await run()
+        }
+      }
+    })
+  }
+
+  async updateFromDefaultBranch(): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    const ok = await this.runGit(async () => {
+      await call('updateFromDefaultBranch', repo.path)
+    }, 'update-default')
+    if (ok) this.toast('success', 'Updated from the default branch.')
+    void this.refreshBranches()
+  }
+
+  // --- remove repository (menu verb) ------------------------------------------------
+
+  removeCurrentRepository(): void {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    this.update({
+      confirm: {
+        title: `Remove "${repo.name}" from Aspen?`,
+        message:
+          'The repository leaves the list but stays on disk. Open the ' +
+          'repository manager when you want it moved to the trash instead.',
+        confirmLabel: 'Remove from Aspen',
+        tone: 'danger',
+        onConfirm: async () => {
+          this.update({ confirm: null })
+          try {
+            const result = await call('removeRepositories', [repo.id], false)
+            const repositories = await call('listRepositories')
+            this.update({ repositories })
+            if (this.state.selectedRepo?.id === repo.id) {
+              this.update({
+                selectedRepo: null,
+                status: null,
+                statusError: null,
+                commits: [],
+                selectedCommit: null
+              })
+            }
+            this.toast(
+              'info',
+              `Removed ${result.removed} repo${result.removed === 1 ? '' : 's'} from the list.`
+            )
+          } catch (err) {
+            this.toast('error', err instanceof Error ? err.message : String(err))
+          }
+        }
+      }
+    })
+  }
+
+  // --- compare / issue on GitHub ------------------------------------------------------
+
+  async compareOnGitHub(): Promise<void> {
+    const status = this.state.status
+    if (status === null) return
+    const upstream = status.upstream
+    if (
+      upstream === undefined ||
+      upstream.length === 0 ||
+      status.upstreamGone === true
+    ) {
+      this.toast(
+        'error',
+        'Push the branch first — there is no upstream to compare against.'
+      )
+      return
+    }
+    const slash = upstream.indexOf('/')
+    const base = slash === -1 ? upstream : upstream.slice(slash + 1)
+    await this.viewOnGitHub({ kind: 'compare', branch: status.branch, base })
+  }
+
+  // --- worktrees ----------------------------------------------------------------------------
+
+  setWorktreesOpen(open: boolean): void {
+    this.update({ worktreesOpen: open })
+  }
+
+  async openWorktrees(): Promise<void> {
+    this.update({ worktreesOpen: true })
+    await this.loadWorktrees()
+  }
+
+  async loadWorktrees(): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    try {
+      this.update({ worktrees: await call('listWorktrees', repo.path) })
+    } catch {
+      this.update({ worktrees: [] })
+    }
+  }
+
+  async createWorktree(
+    path: string,
+    branch: string,
+    newBranch: string
+  ): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    const ok = await this.runGit(async () => {
+      await call(
+        'createWorktree',
+        repo.path,
+        path,
+        branch.trim().length > 0 ? branch.trim() : undefined,
+        newBranch.trim().length > 0 ? newBranch.trim() : undefined
+      )
+    }, 'worktree')
+    if (ok) {
+      this.toast('success', `Created worktree at ${path}.`)
+      await this.loadWorktrees()
+      try {
+        const repositories = await call('listRepositories')
+        if (!repositories.some(r => r.path === path)) {
+          await call('addRepository', path)
+          this.update({ repositories: await call('listRepositories') })
+        }
+      } catch {
+        // the worktree exists; adding it to the list is a convenience
+      }
+    }
+  }
+
+  deleteWorktree(path: string): void {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    this.update({
+      confirm: {
+        title: 'Remove this worktree?',
+        message: `The worktree folder ${path} is removed from disk. Its branch stays in the repository.`,
+        confirmLabel: 'Remove worktree',
+        tone: 'danger',
+        onConfirm: async () => {
+          this.update({ confirm: null })
+          const ok = await this.runGit(async () => {
+            await call('deleteWorktree', repo.path, path, true)
+          }, 'worktree')
+          if (ok) {
+            await this.loadWorktrees()
+            this.toast('success', 'Removed the worktree.')
+          }
+        }
+      }
+    })
+  }
+
+  async moveWorktree(path: string): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    const dir = await call('selectDirectory')
+    if (dir === null) return
+    const ok = await this.runGit(async () => {
+      await call('moveWorktree', repo.path, path, dir)
+    }, 'worktree')
+    if (ok) {
+      await this.loadWorktrees()
+      this.toast('success', `Moved the worktree to ${dir}.`)
+    }
+  }
+
+  async openWorktreeInAspen(path: string): Promise<void> {
+    let repositories = this.state.repositories
+    if (!repositories.some(r => r.path === path)) {
+      try {
+        await call('addRepository', path)
+        repositories = await call('listRepositories')
+        this.update({ repositories })
+      } catch (err) {
+        this.toast('error', err instanceof Error ? err.message : String(err))
+        return
+      }
+    }
+    const repo = repositories.find(r => r.path === path)
+    if (repo !== undefined) {
+      this.setWorktreesOpen(false)
+      await this.selectRepo(repo)
+    }
+  }
+
+  // --- compare to branch ---------------------------------------------------------
+
+  openCompare(): void {
+    this.update({ compareOpen: true, compareBase: null, compareResult: null })
+  }
+
+  setCompareOpen(open: boolean): void {
+    this.update({
+      compareOpen: open,
+      ...(open ? {} : { compareBase: null, compareResult: null })
+    })
+  }
+
+  async compareTo(ref: string): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    this.update({ compareBase: ref, compareResult: null, compareLoading: true })
+    try {
+      const result = await call('compareBranches', repo.path, ref)
+      if (this.state.compareBase === ref) {
+        this.update({ compareResult: result, compareLoading: false })
+      }
+    } catch (err) {
+      if (this.state.compareBase === ref) {
+        this.update({ compareLoading: false })
+      }
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  // --- GitHub: pull requests, issues, secret scanning, checks ----------------
+
+  async refreshPullRequests(silent = false): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    this.update({ pullRequestsLoading: true })
+    try {
+      this.update({
+        pullRequests: await call('listPullRequests', repo.path),
+        pullRequestsLoading: false
+      })
+    } catch (err) {
+      this.update({ pullRequestsLoading: false })
+      if (!silent) {
+        this.toast('error', err instanceof Error ? err.message : String(err))
+      }
+    }
+  }
+
+  async openPullRequests(): Promise<void> {
+    this.update({ pullRequestsOpen: true })
+    await this.refreshPullRequests()
+  }
+
+  setPullRequestsOpen(open: boolean): void {
+    this.update({ pullRequestsOpen: open })
+  }
+
+  async checkoutPullRequest(pr: PullRequestInfo): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    this.update({ pullRequestsOpen: false, busy: 'pr-checkout' })
+    try {
+      const result = await call('checkoutPullRequest', repo.path, pr)
+      this.update({ busy: null })
+      this.toast('success', `Checked out #${result.number} — ${result.branch}`)
+    } catch (err) {
+      this.update({ busy: null })
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+    await this.refresh()
+    void this.refreshBranches()
+    void this.loadLog(false)
+  }
+
+  async refreshIssues(): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    this.update({ issuesLoading: true })
+    try {
+      this.update({
+        issues: await call('listIssues', repo.path),
+        issuesLoading: false
+      })
+    } catch (err) {
+      this.update({ issuesLoading: false })
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  async openIssues(): Promise<void> {
+    this.update({ issuesOpen: true })
+    await this.refreshIssues()
+  }
+
+  setIssuesOpen(open: boolean): void {
+    this.update({ issuesOpen: open })
+  }
+
+  async refreshSecretAlerts(): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    this.update({ secretAlertsLoading: true })
+    try {
+      this.update({
+        secretAlerts: await call('listSecretAlerts', repo.path),
+        secretAlertsLoading: false
+      })
+    } catch (err) {
+      this.update({ secretAlertsLoading: false, secretAlerts: [] })
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  async openSecretAlerts(): Promise<void> {
+    this.update({ secretAlertsOpen: true })
+    await this.refreshSecretAlerts()
+  }
+
+  setSecretAlertsOpen(open: boolean): void {
+    this.update({ secretAlertsOpen: open })
+  }
+
+  async loadChecks(sha: string): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    this.update({
+      checksOpen: true,
+      checksSha: sha,
+      checksLoading: true,
+      checks: []
+    })
+    try {
+      this.update({
+        checks: await call('getCheckRuns', repo.path, sha),
+        checksLoading: false
+      })
+    } catch (err) {
+      this.update({ checksLoading: false })
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  setChecksOpen(open: boolean): void {
+    this.update({ checksOpen: open })
+  }
+
+  // --- Pane widths (GD's resizable panes: Ctrl+9/8) -----------------------
+
+  setQueueWidth(value: number | null): void {
+    this.update({ queueWidth: value })
+    writeStoredWidth(QUEUE_KEY, value)
+  }
+
+  setTrayWidth(value: number | null): void {
+    this.update({ trayWidth: value })
+    writeStoredWidth(TRAY_KEY, value)
+  }
+
+  setTerminalHeight(value: number | null): void {
+    this.update({ terminalHeight: value })
+    writeStoredWidth(PANE_TERMINAL_KEY, value)
+  }
+
+  setActiveResizable(pane: ResizablePane | null): void {
+    this.update({ activeResizable: pane })
+  }
+
+  /** Ctrl+9/8: nudge the active pane, clamped to its range. */
+  adjustActiveResizable(delta: number): void {
+    const pane = this.state.activeResizable ?? 'queue'
+    const range = rangeFor(pane)
+    const current =
+      pane === 'queue'
+        ? this.state.queueWidth
+        : pane === 'tray'
+          ? this.state.trayWidth
+          : this.state.terminalHeight
+    const next = adjustWidth(current, delta, range)
+    if (pane === 'queue') this.setQueueWidth(next)
+    else if (pane === 'tray') this.setTrayWidth(next)
+    else this.setTerminalHeight(next)
+  }
+
   /**
-   * Stash every working change under an optional message (subject plus
-   * body become the stash commit's message). Resolves true on success so
-   * the dialog can close itself; failures already carry an error toast.
+   * Per-branch CI chip (GD's ui/branches/ci-status): check runs for HEAD,
+   * refreshed with every status pass. Silent — repos without GitHub checks
+   * simply show no chip.
    */
+  async refreshHeadChecks(): Promise<void> {
+    const repo = this.state.selectedRepo
+    const head = this.state.status?.oid
+    if (repo === null || head === undefined || head.length === 0) {
+      this.update({ headChecks: null })
+      return
+    }
+    try {
+      const runs = await call('getCheckRuns', repo.path, head)
+      if (this.state.selectedRepo?.path !== repo.path) return
+      this.update({ headChecks: runs })
+    } catch {
+      this.update({ headChecks: null })
+    }
+  }
+
+  closeSecretScanPush(): void {
+    this.update({ secretScanPush: null })
+  }
+
+  /**
+   * GD's line-level selection → partial commit: stage exactly the selected
+   * lines of the open file (git apply --cached --recount), then refresh.
+   */
+  async stageSelectedLines(patch: string): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    this.update({ busy: 'stage-selection' })
+    try {
+      await call('applySelectionPatch', repo.path, patch)
+      this.update({ busy: null })
+      this.toast('success', 'Selected lines staged.')
+      await this.refresh()
+    } catch (err) {
+      this.update({ busy: null })
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  // --- Chat panel (GD's Copilot chat, endpoint-agnostic) -------------------
+
+  private chatContext(): RepoChatContext | null {
+    const repo = this.state.selectedRepo
+    const status = this.state.status
+    if (repo === null || status === null) return null
+    return {
+      name: repo.name,
+      branch: status.branch,
+      ahead: status.ahead,
+      behind: status.behind,
+      conflictCount: status.conflictCount,
+      changedFileCount: status.files.length,
+      head: status.oid
+    }
+  }
+
+  async chatSend(text: string): Promise<void> {
+    const trimmed = text.trim()
+    if (trimmed.length === 0 || this.state.chatBusy) return
+    const history: ChatMessage[] = [
+      ...this.state.chatMessages,
+      { role: 'user', content: trimmed }
+    ]
+    this.update({ chatMessages: history, chatBusy: true })
+    try {
+      const reply = await call('chatCompletion', [
+        { role: 'system', content: buildChatSystemPrompt(this.chatContext()) },
+        ...trimChatHistory(history, 20)
+      ])
+      this.update({
+        chatMessages: [...this.state.chatMessages, { role: 'assistant', content: reply }],
+        chatBusy: false
+      })
+    } catch (err) {
+      this.update({ chatBusy: false })
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  clearChat(): void {
+    this.update({ chatMessages: [] })
+  }
+
+  // --- PR preview / view-or-create, push branch, repository rules --------------
+
+  async previewPullRequest(): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    this.openCompare()
+    try {
+      const base = await call('getDefaultBranch', repo.path)
+      if (base === null) {
+        this.toast(
+          'error',
+          'This repository has no default branch to compare against yet.'
+        )
+        return
+      }
+      await this.compareTo(base)
+    } catch (err) {
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  async viewOrCreatePullRequest(): Promise<void> {
+    const repo = this.state.selectedRepo
+    const branch = this.state.status?.branch
+    if (
+      repo === null ||
+      branch === undefined ||
+      branch.length === 0 ||
+      branch === '(detached)'
+    ) {
+      this.toast(
+        'error',
+        'There is no branch checked out to open a pull request for.'
+      )
+      return
+    }
+    await this.refreshPullRequests(true)
+    const pr = this.state.pullRequests.find(p => p.headRef === branch)
+    if (pr !== undefined) {
+      await call('openExternal', pr.htmlUrl)
+      return
+    }
+    await call('createPullRequest', repo.path)
+  }
+
+  pushBranch(name: string): void {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    const branch = this.state.branches.find(b => b.name === name)
+    const ahead = branch?.ahead ?? 0
+    const hasUpstream =
+      branch?.upstream !== undefined && branch.upstream.length > 0
+    this.update({
+      confirm: {
+        title: hasUpstream
+          ? `Push ${ahead} commit${ahead === 1 ? '' : 's'} to ${name}?`
+          : `Publish ${name} to origin?`,
+        message: hasUpstream
+          ? `origin/${name} receives the branch's ${ahead} commit${ahead === 1 ? '' : 's'}.`
+          : `The branch ${name} is published to origin and starts tracking it.`,
+        confirmLabel: hasUpstream ? 'Push' : 'Publish',
+        onConfirm: async () => {
+          this.update({ confirm: null })
+          const ok = await this.runGit(async () => {
+            await call('pushBranch', repo.path, name)
+          }, 'push-branch')
+          if (ok) {
+            this.toast(
+              'success',
+              hasUpstream
+                ? `Pushed ${name}.`
+                : `Published ${name} to origin.`
+            )
+            void this.refreshBranches()
+          }
+        }
+      }
+    })
+  }
+
+  async refreshRulesets(): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    this.update({ rulesetsLoading: true })
+    try {
+      this.update({
+        rulesets: await call('listRulesets', repo.path),
+        rulesetsLoading: false
+      })
+    } catch (err) {
+      this.update({ rulesetsLoading: false })
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  async openRepoRules(): Promise<void> {
+    this.update({ rulesetsOpen: true })
+    await this.refreshRulesets()
+  }
+
+  setRulesetsOpen(open: boolean): void {
+    this.update({ rulesetsOpen: open })
+  }
+
+  // --- Co-authors + commit-box focus ------------------------------------------
+
+  setCoAuthorsOpen(open: boolean): void {
+    this.update({ coAuthorsOpen: open })
+  }
+
+  addCoAuthor(name: string, email: string): void {
+    const trimmedName = name.trim()
+    const trimmedEmail = email.trim()
+    if (trimmedName.length === 0 || trimmedEmail.length === 0) {
+      this.toast('error', 'A co-author needs both a name and an email.')
+      return
+    }
+    const exists = this.state.coAuthors.some(
+      a =>
+        a.name.toLowerCase() === trimmedName.toLowerCase() &&
+        a.email.toLowerCase() === trimmedEmail.toLowerCase()
+    )
+    if (exists) return
+    this.update({
+      coAuthors: [
+        ...this.state.coAuthors,
+        { name: trimmedName, email: trimmedEmail }
+      ]
+    })
+  }
+
+  removeCoAuthor(index: number): void {
+    this.update({
+      coAuthors: this.state.coAuthors.filter((_, i) => i !== index)
+    })
+  }
+
+  focusCommitMessage(): void {
+    this.update({ summaryFocusSignal: this.state.summaryFocusSignal + 1 })
+  }
+
+  // --- multi-commit selection & history rewrites --------------------------------
+
+  /** Selected commits in history order (newest first). */
+  selectedShasInHistoryOrder(): ReadonlyArray<string> {
+    const selected = new Set(this.state.selectedCommits)
+    return this.state.commits
+      .filter(c => selected.has(c.sha))
+      .map(c => c.sha)
+  }
+
+  /** Ctrl/Cmd-click toggles a commit in or out of the multi-selection. */
+  toggleCommitSelection(commit: CommitInfo): void {
+    const current = this.state.selectedCommits
+    const next = current.includes(commit.sha)
+      ? current.filter(sha => sha !== commit.sha)
+      : [...current, commit.sha]
+    this.update({ selectedCommits: next })
+  }
+
+  cherryPickSelectedCommits(): void {
+    const repo = this.state.selectedRepo
+    const commit = this.state.selectedCommit
+    if (repo === null || commit === null) {
+      this.toast('error', 'Select a commit first.')
+      return
+    }
+    const shas = this.selectedShasInHistoryOrder()
+    if (shas.length === 0) {
+      this.toast('error', 'Select a commit first.')
+      return
+    }
+    const dirty = this.state.status?.files.length ?? 0
+    if (dirty > 0) {
+      this.toast(
+        'error',
+        'Commit or stash your local changes before cherry-picking commits.'
+      )
+      return
+    }
+    const plural = shas.length > 1
+    this.update({
+      confirm: {
+        title: plural
+          ? `Cherry-pick ${shas.length} commits?`
+          : 'Cherry-pick this commit?',
+        message: plural
+          ? `${shas.length} selected commits will be applied to ${this.state.status?.branch ?? 'the current branch'}, oldest first.`
+          : `"${commit.summary.slice(0, 70)}" will be applied to ${this.state.status?.branch ?? 'the current branch'}.`,
+        confirmLabel: 'Cherry-pick',
+        onConfirm: async () => {
+          this.update({ confirm: null })
+          const ok = await this.runGit(async () => {
+            if (plural) {
+              await call('cherryPickCommits', repo.path, shas)
+            } else {
+              await call('cherryPickCommit', repo.path, commit.sha)
+            }
+          }, 'cherry-pick')
+          if (ok) void this.loadLog(false)
+        }
+      }
+    })
+  }
+
+  openSquashCommits(): void {
+    const shas = this.selectedShasInHistoryOrder()
+    if (shas.length < 2) {
+      this.toast(
+        'error',
+        'Ctrl+click at least two commits in History to squash them.'
+      )
+      return
+    }
+    this.update({ squashShas: shas, squashCommitsOpen: true })
+  }
+
+  setSquashCommitsOpen(open: boolean): void {
+    this.update({ squashCommitsOpen: open })
+  }
+
+  async squashSelectedCommits(ontoSha: string, message: string): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    const toSquash = this.state.squashShas.filter(sha => sha !== ontoSha)
+    if (toSquash.length === 0) {
+      this.toast('error', 'Pick a commit to squash onto.')
+      return
+    }
+    const ok = await this.runGit(async () => {
+      await call('squashCommits', repo.path, toSquash, ontoSha, message)
+    }, 'squash')
+    if (ok) {
+      this.update({ squashCommitsOpen: false, squashShas: [] })
+      this.toast('success', 'Squashed the selected commits.')
+      void this.loadLog(false)
+    }
+  }
+
+  openReorderCommits(): void {
+    const shas = this.selectedShasInHistoryOrder()
+    if (shas.length === 0) {
+      this.toast('error', 'Select a commit in History first.')
+      return
+    }
+    this.update({ reorderShas: shas, reorderCommitsOpen: true })
+  }
+
+  setReorderCommitsOpen(open: boolean): void {
+    this.update({ reorderCommitsOpen: open })
+  }
+
+  async reorderSelectedCommits(beforeCommitSha: string | null): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    const ok = await this.runGit(async () => {
+      await call(
+        'reorderCommits',
+        repo.path,
+        this.state.reorderShas,
+        beforeCommitSha
+      )
+    }, 'reorder')
+    if (ok) {
+      this.update({ reorderCommitsOpen: false, reorderShas: [] })
+      this.toast(
+        'success',
+        beforeCommitSha === null
+          ? 'Moved the selected commits to the end of the history.'
+          : 'Moved the selected commits.'
+      )
+      void this.loadLog(false)
+    }
+  }
+
   async stashWithMessage(
     title: string,
     description: string
@@ -3581,11 +5290,6 @@ export class AppStore {
     return ok
   }
 
-  /**
-   * ✨ inside the stash dialog: describe *all* dirty paths (the stash takes
-   * everything), returning the draft for the dialog's fields. Shares the
-   * commit flow's config guard, busy flag and cancel channel.
-   */
   async generateStashDraft(): Promise<GeneratedCommitMessage | null> {
     const repo = this.state.selectedRepo
     if (repo === null) return null
@@ -3618,11 +5322,6 @@ export class AppStore {
     }
   }
 
-  /**
-   * ✨ on an existing stash: ask the agent to describe that entry's stored
-   * diff, then — after a preview confirm — rewrite the entry's message in
-   * place. Cancel or a failed confirm leaves the stash untouched.
-   */
   async summarizeStash(entry: StashEntry): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null || this.state.busy !== null) return
@@ -3710,7 +5409,6 @@ export class AppStore {
     })
   }
 
-  // ------------------------------------------------------ dialogs/settings
 
   setSettingsOpen(open: boolean): void {
     this.update({
@@ -3731,17 +5429,9 @@ export class AppStore {
     this.update({ showAbout: open })
   }
 
-  // ------------------------------------------------------------------ updates
 
-  /** Last pushed phase — toasts fire on transitions, not on repeats of a
-   *  phase a re-check can push again (checking → … → checking → …). */
   private lastUpdatePhase: UpdateState['phase'] | null = null
 
-  /** Mirror main's push and speak only for the moments that matter:
-   *  a found update (download note, or the page link for builds that
-   *  can't self-apply or releases that never authenticated) and a
-   *  finished download. Errors and up-to-date answers come from the manual
-   *  call itself, so the silent startup pass never nags. */
   private applyUpdatePush(state: UpdateState): void {
     const repeated = this.lastUpdatePhase === state.phase
     this.lastUpdatePhase = state.phase
@@ -3764,8 +5454,6 @@ export class AppStore {
       if (state.canInstall && state.authenticated === true) {
         this.promptAvailableUpdate(state)
       } else {
-        // The page-only tier prompts too — it's the same "an update waits
-        // on you" state, only without a self-update button.
         this.raiseAttention(
           updateAvailableAttention(state.version ?? null, () => {
             void call('openExternal', state.releaseUrl)
@@ -3775,10 +5463,6 @@ export class AppStore {
     }
   }
 
-  /** The approval gate for the full-update tier: nothing downloads until
-   *  the user says yes here — the app never fetches an installer
-   *  unprompted. Shared by the background push and manual checks (whose
-   *  phase dedupe would otherwise swallow a re-prompt after a dismiss). */
   private promptAvailableUpdate(state: UpdateState): void {
     this.update({
       confirm: {
@@ -3798,8 +5482,6 @@ export class AppStore {
     })
   }
 
-  /** Kick off the user-approved installer download (full-update tier).
-   *  Progress and the ready prompt arrive on the update-state push. */
   async downloadAvailableUpdate(): Promise<void> {
     try {
       await call('downloadUpdate')
@@ -3819,9 +5501,6 @@ export class AppStore {
     }
   }
 
-  /** Help → "Check for updates…" and the About dialog's button. When an
-   *  update already sits downloaded the honest next step is the restart
-   *  question, not another round-trip. */
   async checkForUpdatesNow(): Promise<void> {
     const ready = this.state.update
     if (ready !== null && ready.phase === 'ready') {
@@ -3852,15 +5531,10 @@ export class AppStore {
           }
         ])
       }
-      // 'available': re-prompt through the same gate. The background push
-      // usually fires first, but if the user dismissed the earlier prompt
-      // the phase dedupe would swallow the re-broadcast — saying nothing
-      // here would leave a manual check unanswered on self-update builds.
       if (res.status === 'available') {
         const pushed = this.state.update
         if (pushed !== null && pushed.phase === 'available') {
           if (pushed.canInstall && pushed.authenticated === true) this.promptAvailableUpdate(pushed)
-          // The page-only / unauthenticated tier already toasted via applyUpdatePush.
         }
       }
     } catch (err) {
@@ -3868,9 +5542,6 @@ export class AppStore {
     }
   }
 
-  /** Hand off to the downloaded installer. In practice the app quits
-   *  before the promise answers; a refusal (no download, portable build)
-   *  lands as the actionable toast. */
   private async applyDownloadedUpdate(): Promise<void> {
     try {
       await call('quitAndInstallUpdate')
@@ -3895,15 +5566,7 @@ export class AppStore {
     this.update({ confirm: null })
   }
 
-  // ------------------------------------------------------------- attention
 
-  /**
-   * Raise the centered needs-attention prompt. A notice never stomps an
-   * open conflicts dialog — a paused repo blocks the desk, and its notice
-   * still reads in the corner — while a conflicts prompt does replace a
-   * standing notice (it is the louder truth) and refreshes its own file
-   * list.
-   */
   raiseAttention(request: AttentionRequest): void {
     const current = this.state.attention
     if (
@@ -3917,11 +5580,6 @@ export class AppStore {
     this.update({ attention: request })
   }
 
-  /**
-   * Defer the prompt. The state behind it does not go away — the desk,
-   * banner and status bar keep showing it — so this only records that the
-   * current conflicted set must not re-ask until it changes.
-   */
   dismissAttention(): void {
     const current = this.state.attention
     if (current !== null && current.kind === 'conflicts' && this.state.status !== null) {
@@ -3931,8 +5589,6 @@ export class AppStore {
     this.update({ attention: null })
   }
 
-  /** Retire exactly one notice kind when its state resolves (a landing
-   *  push clears the rejected-push prompt); anything else on screen stays. */
   clearAttentionIf(id: AttentionNoticeId): void {
     const current = this.state.attention
     if (current !== null && current.kind === 'notice' && current.id === id) {
@@ -3940,19 +5596,31 @@ export class AppStore {
     }
   }
 
-  /**
-   * The conflicts prompt's single funnel: every path that discovers a newly
-   * conflicted worktree ends here. A prompt already on screen keeps its
-   * caption — a second pass must not overwrite the cause line with a bare
-   * workflow title — while a standing notice yields to it. `force` re-asks
-   * even a set the visitor dismissed with Later: the Pull or Merge they just
-   * ran, and the conflicts it produced, is news however the last episode
-   * ended.
-   */
+  private lastAutoConflictBatchSig: string | null = null
+
   private maybeRaiseConflicts(status: RepositoryStatus, force: boolean): void {
     if (status.conflictCount === 0) {
       this.attentionCause = null
+      this.lastAutoConflictBatchSig = null
       return
+    }
+    // GD's _setAlwaysUseCopilotForConflictResolution: with the preference on
+    // there is no nudge — the AI resolves conflicts as soon as they appear
+    // (once per distinct conflict set; resolveAllConflictsWithAi guards the
+    // busy/unconfigured cases).
+    if (
+      this.state.settings?.alwaysUseAiForConflicts === true &&
+      this.state.aiBatch === null &&
+      this.state.aiMerge === null &&
+      this.state.busy === null
+    ) {
+      const sig = `${this.state.selectedRepo?.path ?? ''}|${conflictSignature(
+        conflictedPaths(status)
+      )}`
+      if (sig !== this.lastAutoConflictBatchSig) {
+        this.lastAutoConflictBatchSig = sig
+        this.resolveAllConflictsWithAi()
+      }
     }
     if (this.state.attention?.kind === 'conflicts') {
       this.attentionCause = null
@@ -3970,11 +5638,34 @@ export class AppStore {
 
   async saveSettings(patch: SettingsPatch): Promise<PublicSettings | null> {
     try {
+      const prev = this.state.settings
       const settings = await call('saveSettings', patch)
       this.update({ settings })
-      // A new cadence (or Off) takes effect on Save, not on the next launch.
       this.restartAutoFetchTimer()
       this.applyTheme(settings.theme)
+      // GD Advanced: the GCM / system OpenSSH toggles write global git config.
+      if (
+        patch.useGitCredentialManager !== undefined &&
+        prev !== null &&
+        patch.useGitCredentialManager !== prev.useGitCredentialManager
+      ) {
+        await call(
+          'setGlobalGitConfig',
+          'credential.helper',
+          patch.useGitCredentialManager ? 'manager' : null
+        ).catch(() => undefined)
+      }
+      if (
+        patch.useSystemOpenSsh !== undefined &&
+        prev !== null &&
+        patch.useSystemOpenSsh !== prev.useSystemOpenSsh
+      ) {
+        await call(
+          'setGlobalGitConfig',
+          'core.sshCommand',
+          patch.useSystemOpenSsh ? 'ssh' : null
+        ).catch(() => undefined)
+      }
       this.toast('success', 'Settings saved.')
       return settings
     } catch (err) {
@@ -4025,12 +5716,6 @@ export class AppStore {
     } catch (err) {
       this.update({ busy: null })
       const message = err instanceof Error ? err.message : String(err)
-      // A failure that paused the worktree on conflicts — a revert or
-      // cherry-pick stopping mid-way, a rebase continue hitting the next
-      // commit — reports through the conflicts dialog instead of the raw
-      // git text. Unlike the happy path, this refresh is deliberate: a
-      // failed operation may well have changed the repository state, which
-      // is exactly the case being judged here.
       await this.refresh()
       const status = this.state.status
       if (

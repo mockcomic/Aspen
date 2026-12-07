@@ -5,30 +5,13 @@ import {
   tryRunGitViaBroker
 } from './sandbox'
 
-/**
- * Minimal `git` child-process runner (no shell, array args), modeled on the
- * exec layer GitHub Desktop runs on top of dugite: predictable environment,
- * collected stdout/stderr, allowed exit codes and kill timeouts.
- *
- * On Windows, an Aspen launched from an agent/command sandbox runs its git
- * children at Low process integrity, where writes into the repository's
- * `.git` directory are blocked by the OS while reads still work. When that
- * specific failure surfaces (`Unable to create '…\.git\index.lock':
- * Permission denied`), the command is re-run once through the elevated
- * file-queue broker (see ./sandbox.ts) so staging/committing keeps working
- * in the UI; if no broker can help, the raw fatal is replaced with a
- * `GitWriteBlockedError` that explains the fix.
- */
 export interface GitExecOptions {
   readonly cwd: string
   readonly timeoutMs?: number
   readonly input?: string
-  /** Exit codes beyond 0 that count as success. */
   readonly successExitCodes?: ReadonlySet<number>
-  /** Extra variables merged on top of the default git environment. */
   readonly env?: Readonly<Record<string, string>>
   readonly maxOutputBytes?: number
-  /** Skip the default `-c core.quotepath=false` (used for plumbing we parse raw). */
   readonly noDefaults?: boolean
 }
 
@@ -63,11 +46,6 @@ function firstLine(s: string): string {
 
 const DEFAULT_MAX_OUTPUT = 64 * 1024 * 1024
 
-/**
- * The single place that decides whether a git result counts as success.
- * Shared by the direct spawn and the brokered rerun so allowed exit codes
- * and error shapes stay identical on both paths.
- */
 export function settleGitResult(
   command: string,
   result: GitExecResult,
@@ -117,9 +95,6 @@ async function runGitDirect(
         chunks.push(d)
       }
     })
-    // stderr shares the output budget: without this a command flooding stderr
-    // (progress noise, a repo that makes git warn per line) accumulates
-    // unbounded memory while the stdout cap and the timeout both stay silent.
     child.stderr?.on('data', (d: Buffer) => {
       outBytes += d.length
       if (outBytes > maxOut) {
@@ -168,12 +143,8 @@ export async function execGit(
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     GIT_TERMINAL_PROMPT: '0',
-    // Never pick up a caller-provided editor for interactive operations.
     GIT_EDITOR: ':'
   }
-  // Remove rather than blank: on Windows a *set-but-empty* GIT_EXTERNAL_DIFF
-  // still activates the external-diff machinery, and git then tries to spawn
-  // a program named "" ("error: cannot spawn : No such file or directory").
   delete env.GIT_ASKPASS
   delete env.GIT_EXTERNAL_DIFF
   delete env.GIT_PAGER
@@ -188,9 +159,6 @@ export async function execGit(
     return settleGitResult(command, result, options)
   } catch (err) {
     if (err instanceof GitExecError && isGitWriteBlocked(err.result)) {
-      // A sandbox blocked the .git write. The command could not have applied
-      // anything (git died opening its lock file), so rerunning it at normal
-      // integrity through the broker is safe.
       const viaBroker = await tryRunGitViaBroker(command, finalArgs, options)
       if (viaBroker !== null) return settleGitResult(command, viaBroker, options)
       throw new GitWriteBlockedError(command, err.result)

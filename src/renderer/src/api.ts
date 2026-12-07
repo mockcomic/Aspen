@@ -30,7 +30,6 @@ declare global {
   }
 }
 
-/** Typed call helper: unwraps the {ok,data|error} envelope from main. */
 export async function call<K extends RequestResponseChannel>(
   channel: K,
   ...args: Parameters<RequestResponseChannels[K]>

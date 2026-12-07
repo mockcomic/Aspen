@@ -14,25 +14,7 @@ import { Dialog } from './Dialog'
 import { DivergenceChips, UpstreamGoneChip } from './BranchBadges'
 import { divergenceSentence } from '../divergence'
 
-/**
- * Manage repositories — the repository hub. Rows carry live git truth
- * (branch, changed files, ahead/behind, last commit) so the dialog is the
- * fastest way to pick the next repo, and doubles as the bulk workspace for
- * adding, removing, trashing and missing-folder cleanup.
- *
- * Layout is one command rail per concern: the filter rail always, a bulk
- * action rail that exists only while a selection exists, and a sticky column
- * header that labels — and sorts — the git-truth columns. Folders that fell
- * off the disk are grouped under their own heading so cleanup never hides
- * behind the healthy rows.
- *
- * Selection is file-manager style (click, Ctrl/Shift click, arrows) with the
- * green selected surface and a checkbox in every row. Opening is a
- * single-repository verb: the bulk button always names what it will open.
- * Destructive actions always route through the store's shared confirm dialog.
- */
 
-/** Sortable columns; `null` sort keeps the order repositories were added in. */
 type SortKey = 'name' | 'branch' | 'changes' | 'sync' | 'last'
 interface SortState {
   readonly key: SortKey
@@ -100,12 +82,7 @@ export function RepoManagerDialog(): JSX.Element | null {
     }
     setSummaries(new Map())
     run()
-    // Opening the hub is also a chance to reconcile with the watch folder;
-    // if the scan changes the list, REPOS_CHANGED repopulates state and this
-    // effect re-runs — the follow-up scan finds no changes and settles.
     void call('scanRepositories').catch(() => undefined)
-    // Fill once on open and refresh when the window regains focus — no
-    // polling; the hub is a snapshot, not a dashboard.
     window.addEventListener('focus', run)
     return () => {
       cancelled = true
@@ -120,18 +97,18 @@ export function RepoManagerDialog(): JSX.Element | null {
   const matchesFilter = (r: ManagedRepository): boolean =>
     needle.length === 0 ||
     r.name.toLowerCase().includes(needle) ||
+    (r.alias?.toLowerCase().includes(needle) ?? false) ||
     r.path.toLowerCase().includes(needle)
 
   const summaryOf = (repo: ManagedRepository): RepoSummary | null =>
     summaries.get(repo.path) ?? null
 
-  /** Sort term for a row; null means "no git truth" and always sinks. */
   const sortValue = (
     repo: ManagedRepository,
     key: SortKey
   ): string | number | null => {
     const s = summaryOf(repo)
-    if (key === 'name') return repo.name.toLowerCase()
+    if (key === 'name') return (repo.alias ?? repo.name).toLowerCase()
     if (repo.missing || s === null || s.unreadable) return null
     switch (key) {
       case 'branch':
@@ -139,9 +116,6 @@ export function RepoManagerDialog(): JSX.Element | null {
       case 'changes':
         return s.conflicts * 100_000 + s.dirty
       case 'sync':
-        // A deleted upstream has no measurable divergence — sorting by sync
-        // sinks it with the rows that have no upstream at all, rather than
-        // ranking its two meaningless zeroes against real counts.
         return s.hasUpstream && s.upstreamGone !== true ? s.ahead + s.behind : null
       case 'last':
         return s.lastCommitAt === null ? null : Date.parse(s.lastCommitAt)
@@ -152,8 +126,6 @@ export function RepoManagerDialog(): JSX.Element | null {
     if (sort === null) return 0
     const va = sortValue(a, sort.key)
     const vb = sortValue(b, sort.key)
-    // Rows without git truth sink in both directions: sorting is for
-    // comparing real state, not for hiding what could not be read.
     if (va === null && vb === null) return a.name.localeCompare(b.name)
     if (va === null) return 1
     if (vb === null) return -1
@@ -177,7 +149,6 @@ export function RepoManagerDialog(): JSX.Element | null {
   const missingRows = visible
     .filter(r => r.missing)
     .sort(compareRows)
-  /** Navigation order — what the arrows, ranges and Select-all act on. */
   const rows: ReadonlyArray<ManagedRepository> = [...shownRows, ...missingRows]
 
   const selectedRows = state.repositories.filter(r => selected.has(r.id))
@@ -185,7 +156,6 @@ export function RepoManagerDialog(): JSX.Element | null {
   const selNone = selectedRows.length === 0
   const selectedExisting = selectedRows.filter(r => !r.missing)
   const allVisibleSelected = rows.length > 0 && rows.every(r => selected.has(r.id))
-  /** Which repo the bulk Open verb will take: the focused one when possible. */
   const openTarget =
     selectedExisting.find(r => r.id === cursorId) ?? selectedExisting[0]
   const filtering = needle.length > 0
@@ -204,7 +174,6 @@ export function RepoManagerDialog(): JSX.Element | null {
     setCursorId(id)
   }
 
-  /** Range of visible rows between two ids, inclusive, in list order. */
   const rangeIds = (fromId: string, toId: string): string[] => {
     const a = rows.findIndex(r => r.id === fromId)
     const b = rows.findIndex(r => r.id === toId)
@@ -231,7 +200,6 @@ export function RepoManagerDialog(): JSX.Element | null {
     if (rows.length === 0) return
     const idx = cursorId === null ? -1 : rows.findIndex(r => r.id === cursorId)
     if (delta < 0 && idx === 0) {
-      // Up at the top of the list returns to the filter, file-manager style.
       setCursorId(null)
       focusFilter()
       return
@@ -334,7 +302,6 @@ export function RepoManagerDialog(): JSX.Element | null {
     void store.selectRepo(repo).then(() => close())
   }
 
-  /** Rows an action targets: all of them when the clicked row is selected. */
   const rowsFor = (row: ManagedRepository): ManagedRepository[] => {
     const ids = selected.has(row.id) ? selectedIds : [row.id]
     return state.repositories.filter(r => ids.includes(r.id))
@@ -479,7 +446,6 @@ export function RepoManagerDialog(): JSX.Element | null {
                 focusList()
                 moveCursor(1, false)
               } else if (e.key === 'Escape' && filter.length > 0) {
-                // Clear the filter first; a second Escape closes the dialog.
                 e.stopPropagation()
                 setFilter('')
               }
@@ -505,9 +471,7 @@ export function RepoManagerDialog(): JSX.Element | null {
         >
           Add…
         </button>
-        {/* Handing off closes this dialog: every dialog shares one overlay
-            z-index, so a clone dialog opened on top of the manager would
-            paint underneath it — and one Escape would close both. */}
+        {}
         <button
           className="btn"
           disabled={fetching}
@@ -726,6 +690,7 @@ export function RepoManagerDialog(): JSX.Element | null {
                 onToggle={toggleSelect}
                 onMenu={(e, items) => setMenu(menuStateFromEvent(e, items))}
                 menuFor={rowMenu}
+                indicators={state.settings?.repositoryIndicators !== false}
               />
             ))}
             {missingRows.length > 0 && (
@@ -758,6 +723,7 @@ export function RepoManagerDialog(): JSX.Element | null {
                 onToggle={toggleSelect}
                 onMenu={(e, items) => setMenu(menuStateFromEvent(e, items))}
                 menuFor={rowMenu}
+                indicators={state.settings?.repositoryIndicators !== false}
               />
             ))}
           </>
@@ -769,7 +735,6 @@ export function RepoManagerDialog(): JSX.Element | null {
   )
 }
 
-/** One repository row: identity on the left, git truth in labelled columns. */
 function RepoRow({
   repo,
   summary,
@@ -777,6 +742,7 @@ function RepoRow({
   isSelected,
   isCursor,
   isCurrent,
+  indicators,
   onClick,
   onOpen,
   onToggle,
@@ -789,6 +755,7 @@ function RepoRow({
   isSelected: boolean
   isCursor: boolean
   isCurrent: boolean
+  indicators: boolean
   onClick: (e: ReactMouseEvent, repo: ManagedRepository) => void
   onOpen: (repo: ManagedRepository) => void
   onToggle: (id: string) => void
@@ -798,8 +765,6 @@ function RepoRow({
   ) => void
   menuFor: (repo: ManagedRepository) => ContextMenuItem[]
 }): JSX.Element {
-  // A row has nothing to say until git answers for it, and an unreadable
-  // folder reports no counts at all — never a false "clean".
   const pending = loading || summary === null
   const unavailable = pending || summary.unreadable
   const branchText = unavailable ? '—' : summary.branch ?? '—'
@@ -822,26 +787,25 @@ function RepoRow({
     : summary.conflicts > 0
       ? `${summary.conflicts} conflicted of ${summary.dirty} changed`
       : 'changed files'
-  // The sync column speaks in the same divergence chips as the strip and the
-  // branch rows; a dash means "this row has no divergence to report", never
-  // "zero". A deleted upstream gets the word instead of two zeroes that would
-  // claim a sync git could not actually measure.
   const gone = !unavailable && summary.upstreamGone === true
   const syncIdle =
+    !indicators ||
     unavailable ||
     !summary.hasUpstream ||
     (!gone && summary.ahead === 0 && summary.behind === 0)
-  const syncTitle = unavailable
-    ? summary?.unreadable === true
-      ? 'git status failed for this folder'
-      : 'checking…'
-    : gone
-      ? `The upstream branch ${summary.upstream ?? ''} no longer exists on the remote — opening the repo and pushing republishes it`
-      : !summary.hasUpstream
-        ? 'no upstream branch — push sets one on origin'
-        : summary.ahead === 0 && summary.behind === 0
-          ? 'in sync with its upstream'
-          : divergenceSentence(summary.ahead, summary.behind)
+  const syncTitle = !indicators
+    ? ''
+    : unavailable
+      ? summary?.unreadable === true
+        ? 'git status failed for this folder'
+        : 'checking…'
+      : gone
+        ? `The upstream branch ${summary.upstream ?? ''} no longer exists on the remote — opening the repo and pushing republishes it`
+        : !summary.hasUpstream
+          ? 'no upstream branch — push sets one on origin'
+          : summary.ahead === 0 && summary.behind === 0
+            ? 'in sync with its upstream'
+            : divergenceSentence(summary.ahead, summary.behind)
   const syncAria = syncTitle
   const lastText = unavailable
     ? '—'
@@ -877,12 +841,12 @@ function RepoRow({
           onChange={() => onToggle(repo.id)}
           onClick={e => e.stopPropagation()}
           tabIndex={-1}
-          aria-label={`Select ${repo.name}`}
+          aria-label={`Select ${repo.alias ?? repo.name}`}
         />
       </span>
       <span className="repo-row-text" role="gridcell">
         <span className="repo-row-name">
-          <span className="repo-name-text">{repo.name}</span>
+          <span className="repo-name-text">{repo.alias ?? repo.name}</span>
           {isCurrent && <span className="repo-badge repo-current-badge">open</span>}
           {summary?.unreadable === true && (
             <span
@@ -916,7 +880,9 @@ function RepoRow({
             aria-label={syncAria}
             title={syncTitle}
           >
-            {gone ? (
+            {!indicators ? (
+              '—'
+            ) : gone ? (
               <UpstreamGoneChip upstream={summary.upstream ?? 'its upstream'} />
             ) : syncIdle ? (
               '—'
@@ -951,7 +917,6 @@ function RepoRow({
   )
 }
 
-/** Split a path into the parent directory (truncates) and folder name (stays). */
 function pathParts(path: string): { dir: string; leaf: string } {
   const trimmed = path.replace(/[\\/]+$/, '')
   const leaf = trimmed.split(/[\\/]/).pop() ?? trimmed

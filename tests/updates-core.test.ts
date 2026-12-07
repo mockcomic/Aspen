@@ -1,8 +1,3 @@
-/**
- * update-core: the security invariants of the Nucleus-style self-update,
- * exercised without Electron or the network — fake fetch responses, a real
- * temp directory, an injected spawn, and an ephemeral signing keypair.
- */
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { createHash, generateKeyPairSync, sign as edSign } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -23,12 +18,12 @@ const { publicKey, privateKey } = generateKeyPairSync('ed25519', {
   privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
 })
 
-const DL = 'https://github.com/mockcomic/BetterGitHub/releases/download/v9.9.9'
+const DL = 'https://github.com/mockcomic/Aspen/releases/download/v9.9.9'
 
-function manifestBytes(assets: { name: string; sha256: string; size: number }[]): Buffer {
+function manifestBytes(assets: { name: string; sha256: string; size: number }[], repo = 'mockcomic/Aspen'): Buffer {
   const manifest = {
     schema: 1,
-    repo: 'mockcomic/BetterGitHub',
+    repo,
     tag: 'v9.9.9',
     generatedAt: new Date().toISOString(),
     nonce: 'test-nonce',
@@ -41,9 +36,6 @@ function signBytes(bytes: Buffer): string {
   return edSign(null, bytes, privateKey).toString('base64')
 }
 
-/** A fake Response over fixed bytes (or JSON text) whose final `url` is
- *  pinned — Response#url is read-only on the real class, so it is defined
- *  after construction. `ok:false` stands in for an HTTP failure status. */
 function fakeResponse(
   body: Uint8Array | string,
   url: string,
@@ -60,8 +52,6 @@ function fakeResponse(
 
 type FetchStub = (url: string, init?: unknown) => Promise<Response>
 
-/** Map one update-check round trip: release JSON at the API URL, then
- *  whichever asset bytes the URL asks for (missing asset -> HTTP 500). */
 function fetchRouter(releaseJson: unknown, assets: Record<string, Uint8Array>): FetchStub {
   return async (url: string): Promise<Response> => {
     if (url.includes('/releases/latest')) {
@@ -121,9 +111,21 @@ describe('verifyManifest', () => {
     expect(v.ok).toBe(false)
     if (!v.ok) expect(v.reason).toMatch(/malformed/)
   })
+
+  it('accepts a legacy manifest signed under the pre-rename repo name', () => {
+    const bytes = manifestBytes([{ name: 'Aspen-Setup.exe', sha256: 'a'.repeat(64), size: 10 }], 'mockcomic/BetterGitHub')
+    const v = verifyManifest(bytes, signBytes(bytes), 'v9.9.9', { keyPem: publicKey })
+    expect(v.ok).toBe(true)
+  })
+
+  it('rejects a manifest signed for an unrelated repository', () => {
+    const bytes = manifestBytes([{ name: 'a.exe', sha256: 'a'.repeat(64), size: 1 }], 'someoneelse/Aspen')
+    const v = verifyManifest(bytes, signBytes(bytes), 'v9.9.9', { keyPem: publicKey })
+    expect(v.ok).toBe(false)
+    if (!v.ok) expect(v.reason).toMatch(/different repository/)
+  })
 })
 
-/* ------------------------- check: auth verdicts --------------------------- */
 
 const exeBytes = Buffer.from('installer-bytes')
 const exeSha = createHash('sha256').update(exeBytes).digest('hex')
@@ -150,7 +152,6 @@ function releaseJson(withPair: boolean): unknown {
   }
 }
 
-/** A build from yesterday: v9.9.9 published tomorrow is strictly newer. */
 const oneDayAgo = () => Date.now() - 86_400_000
 
 describe('check', () => {
@@ -185,7 +186,6 @@ describe('check', () => {
     const mBytes = manifestBytes([{ name: 'Aspen-Setup.exe', sha256: exeSha, size: exeBytes.length }])
     const fetchImpl = fetchRouter(releaseJson(true), {
       'update-manifest.json': mBytes
-      // .sig deliberately missing -> HTTP 500
     })
     const res = await check({ appVersion: '0.1.0', appPublishMs: oneDayAgo(), fetchImpl })
     expect(res.status).toBe('available')
@@ -210,9 +210,6 @@ describe('check', () => {
     })
     await check({ appVersion: '0.1.0', appPublishMs: oneDayAgo(), fetchImpl, verifyKeyPem: publicKey })
     expect(existsSync(join(dir, 'update-info.json'))).toBe(true)
-    // Fresh boot: the cache loads, the release is known, but authenticated
-    // does NOT survive it — read-back is data, not authority until the next
-    // check re-verifies the manifest (seconds after launch).
     _reset()
     configure(dir)
     const snap = snapshot('0.1.0', oneDayAgo())
@@ -221,7 +218,6 @@ describe('check', () => {
   })
 })
 
-/* ------------------------------- download --------------------------------- */
 
 describe('download', () => {
   const body = Buffer.from('MZ installer payload')

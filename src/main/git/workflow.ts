@@ -2,14 +2,6 @@ import type { WorkflowKind } from '../../shared/models'
 import { execGit } from './exec'
 import { getStatus } from './status'
 
-/**
- * Finishes a paused operation. execGit sets `GIT_EDITOR=:`, so git commits the
- * message it already prepared instead of blocking on an editor.
- *
- * `merge --continue` takes no other arguments (git 2.55 rejects `--no-edit`
- * there with "fatal: --continue expects no arguments"), while the sequencer
- * commands cherry-pick/revert do accept it — verified against the binary.
- */
 export async function continueOperation(
   repoPath: string,
   kind: WorkflowKind
@@ -51,7 +43,6 @@ export async function continueOperation(
   }
 }
 
-/** Aborts a paused operation, restoring the pre-operation state. */
 export async function abortOperation(
   repoPath: string,
   kind: WorkflowKind
@@ -75,7 +66,6 @@ export async function abortOperation(
   }
 }
 
-/** The single operation currently paused, if any (null when the tree is idle). */
 export async function activeWorkflow(
   repoPath: string
 ): Promise<WorkflowKind | null> {

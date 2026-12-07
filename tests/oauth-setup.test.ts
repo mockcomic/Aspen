@@ -10,17 +10,12 @@ import { OAUTH_REDIRECT_URI, DEFAULT_GITHUB_CLIENT_ID } from '../src/main/provid
 
 describe('DEFAULT_GITHUB_CLIENT_ID', () => {
   it('ships a device-flow id so the GitHub button shows a code with no setup', () => {
-    // The device-code flow cannot start without an OAuth App id, so an empty
-    // constant here means the button opens the registration step instead of
-    // generating a code — the whole point of GitHub sign-in in this app.
     expect(DEFAULT_GITHUB_CLIENT_ID.trim().length).toBeGreaterThan(0)
   })
 })
 
 describe('OAUTH_CALLBACK_URL', () => {
   it('is the exact redirect the loopback server listens for', () => {
-    // The sign-in panel tells people to type this into a registration form,
-    // so it must be the same string main binds, not a copy that can drift.
     expect(OAUTH_CALLBACK_URL).toBe(OAUTH_REDIRECT_URI)
   })
 })
@@ -101,8 +96,6 @@ describe('appSetupSteps', () => {
   it('gives GitHub the Device Flow tick box, no callback, and the secret note', () => {
     const steps = appSetupSteps('github')
     expect(steps).toHaveLength(4)
-    // GitHub signs in with the device one-time code only — nothing may
-    // instruct the user to register a loopback callback.
     expect(steps.join('\n')).not.toContain('127.0.0.1:8765')
     expect(steps.some(s => s.includes('Enable Device Flow'))).toBe(true)
     expect(steps.some(s => s.includes('Client ID'))).toBe(true)

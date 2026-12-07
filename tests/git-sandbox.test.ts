@@ -62,8 +62,6 @@ describe('isGitWriteBlocked', () => {
     expect(
       isGitWriteBlocked(failResult("fatal: bad revision 'HEAD'"))
     ).toBe(false)
-    // Permission denied, but not on a .git path → some other filesystem
-    // problem the broker cannot fix either.
     expect(
       isGitWriteBlocked(
         failResult("error: unable to create big.txt: Permission denied")
@@ -128,7 +126,6 @@ describe('git-broker.mjs --once', () => {
       expect(res.ok).toBe(true)
       expect(res.exitCode).toBe(0)
       expect(res.stdout).toContain('git version')
-      // Queue layout is drained: claimed, answered, archived.
       expect(readdirSync(join(q, 'requests'))).toEqual([])
       expect(readdirSync(join(q, 'processing'))).toEqual([])
       expect(readdirSync(join(q, 'done'))).toEqual(['ok.json'])
@@ -188,7 +185,6 @@ describe('git-broker.mjs --once', () => {
     const q = makeQueue()
     try {
       writeRequest(q, 'orphan', { id: 'orphan', kind: 'git', args: ['--version'], cwd: process.cwd() })
-      // Simulate a crash after claiming.
       const processing = join(q, 'processing')
       mkdirSync(processing, { recursive: true })
       writeFileSync(
@@ -271,7 +267,6 @@ describe('tryRunGitViaBroker', () => {
         cwd: process.cwd()
       })
       expect(res).toBeNull()
-      // The request was written and removed — not left for a phantom broker.
       const leftovers = existsSync(join(q, 'requests'))
         ? readdirSync(join(q, 'requests'))
         : []
@@ -291,7 +286,6 @@ describe('tryRunGitViaBroker', () => {
       { stdio: 'ignore' }
     )
     try {
-      // Wait for the broker heartbeat (lock file) to appear.
       const lock = join(q, 'broker.lock')
       const deadline = Date.now() + 10_000
       while (!existsSync(lock) && Date.now() < deadline) {

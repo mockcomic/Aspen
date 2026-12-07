@@ -6,7 +6,6 @@ export type DiffLineKind =
   | 'ctx'
   | 'warning'
 
-/** A run of characters inside a changed line, marked when it actually differs. */
 export interface DiffSegment {
   readonly text: string
   readonly changed: boolean
@@ -17,10 +16,6 @@ export interface DiffLine {
   readonly text: string
   readonly oldNo: number | null
   readonly newNo: number | null
-  /**
-   * Present on paired add/del lines: the same text split into unchanged and
-   * changed runs (GitHub Desktop's word-level diff highlighting).
-   */
   readonly segments?: ReadonlyArray<DiffSegment>
 }
 
@@ -28,29 +23,15 @@ interface MutableDiffLine extends DiffLine {
   segments?: ReadonlyArray<DiffSegment>
 }
 
-/**
- * Parse unified diff text into renderable lines with old/new line numbers,
- * then annotate paired changes with character-level "what really moved".
- */
 export function parseDiff(text: string): DiffLine[] {
   const lines: MutableDiffLine[] = []
   let oldNo = 0
   let newNo = 0
   let binary = false
 
-  // Track whether we are inside a hunk: only OUTSIDE a hunk may a `--- `/
-  // `+++ ` line be a file header. Inside a hunk those prefixes are content
-  // (a deleted `--- foo` line arrives raw as `---- foo`? no — as `--- foo`
-  // when the removed line itself begins with `-- `), and misreading them as
-  // meta skips the line-number counters and shifts every later line.
-  // A new `diff --git` header ends the previous hunk: multi-file diffs must
-  // not parse the next file's `--- a/x` / `+++ b/x` header as -/+ content
-  // (that would paint header lines as changes and shift every line number).
   let inHunk = false
   for (const raw of text.split('\n')) {
     if (raw.length === 0) {
-      // git never emits a truly empty body line (empty context is " "), so
-      // this is only the trailing piece from the split; keep dropping it.
       continue
     }
 
@@ -62,7 +43,6 @@ export function parseDiff(text: string): DiffLine[] {
 
     if (raw.startsWith('@@')) {      const m =
         raw.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/) ??
-        // Combined diff (merge commits) headers: @@@ -1,2 -1,2 +1,3 @@@
         raw.match(/^@@@+ -\d+(?:,\d+)? -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@@+/)
       if (m !== null) {
         oldNo = 0
@@ -72,7 +52,6 @@ export function parseDiff(text: string): DiffLine[] {
           oldNo = mm ? parseInt(mm[0].slice(1), 10) - 1 : 0
         }
       } else {
-        // Unparseable header: reset counters rather than continue stale ones.
         oldNo = 0
         newNo = 0
       }
@@ -134,12 +113,6 @@ export function parseDiff(text: string): DiffLine[] {
   return lines
 }
 
-/**
- * Walks the parsed lines and, for each run of deletions immediately followed
- * by a run of additions, pairs the two sides through `alignRuns` and records
- * the character runs that differ. Lines beyond a token budget are left
- * unannotated (the LCS is quadratic) — they still render normally.
- */
 export function annotateWordDiff(lines: MutableDiffLine[]): void {
   let i = 0
   while (i < lines.length) {
@@ -157,8 +130,6 @@ export function annotateWordDiff(lines: MutableDiffLine[]): void {
     for (const pair of alignRuns(dels, adds)) {
       const left = pair.del
       const right = pair.add
-      // A single-sided row, or a pair whose lines already match, has nothing
-      // to highlight word by word.
       if (left === undefined || right === undefined) continue
       if (left.text === right.text) continue
       if (
@@ -168,8 +139,6 @@ export function annotateWordDiff(lines: MutableDiffLine[]): void {
         continue
       }
       const parts = charDiff(left.text, right.text)
-      // `del`/`add` are readonly references, but the lines they point at are
-      // the very objects in `lines`, so the annotation lands on the row.
       left.segments = parts
         .filter(part => !part.inserted)
         .map(part => ({ text: part.text, changed: part.changed }))
@@ -183,20 +152,13 @@ export function annotateWordDiff(lines: MutableDiffLine[]): void {
 
 const MAX_WORD_DIFF_CHARS = 2000
 
-/** One row of an aligned change block: at most one removed and one added line. */
 export interface AlignedPair<Line> {
   readonly del?: Line
   readonly add?: Line
 }
 
-/**
- * Ceiling for the alignment table (del count x add count). Past it the block
- * falls back to positional pairing: a moved few-thousand-line block must not
- * freeze the diff pane while it is being laid out.
- */
 const MAX_ALIGN_CELLS = 250_000
 
-/** Pairs the two sides index-wise, with the longer side's surplus single-row. */
 function positionalPairs<Line>(
   dels: ReadonlyArray<Line>,
   adds: ReadonlyArray<Line>
@@ -209,19 +171,6 @@ function positionalPairs<Line>(
   return rows
 }
 
-/**
- * Aligns a deletion run with the addition run that follows it so identical
- * lines face each other, which is what both the split view and the word-level
- * highlight need in order to compare lines that really do pair up.
- *
- * A plain modification shares no lines between the two sides, so its del block
- * and add block pair index-wise exactly as before. The alignment earns its keep
- * where the sides only partially overlap — conflicted files above all, since
- * with `diff3`/`zdiff3` markers the added side carries the whole `<<<<<<<` /
- * `|||||||` / `=======` / `>>>>>>>` scaffolding around unchanged lines. Pairing
- * that block by position alone puts every old line opposite a marker line, so
- * the split view's two windows stop lining up with the file they describe.
- */
 export function alignRuns<Line extends { readonly text: string }>(
   dels: ReadonlyArray<Line>,
   adds: ReadonlyArray<Line>
@@ -232,7 +181,6 @@ export function alignRuns<Line extends { readonly text: string }>(
     return positionalPairs(dels, adds)
   }
 
-  // Longest-common-subsequence table over exact line text.
   const table = new Uint32Array((n + 1) * (m + 1))
   const width = m + 1
   const at = (i: number, j: number): number => table[i * width + j]
@@ -245,9 +193,6 @@ export function alignRuns<Line extends { readonly text: string }>(
     }
   }
 
-  // Backtrack. Lines that match face each other; runs that do not are held
-  // back and then paired positionally, so a real modification still lines up
-  // side by side instead of drifting into two single-sided stacks.
   const rows: AlignedPair<Line>[] = []
   let pendingDels: Line[] = []
   let pendingAdds: Line[] = []
@@ -286,19 +231,12 @@ export function alignRuns<Line extends { readonly text: string }>(
   return rows
 }
 
-/** One row of the side-by-side table: a banner, or the two facing lines. */
 export interface SplitRow {
   readonly hunk?: string
   readonly left?: DiffLine
   readonly right?: DiffLine
 }
 
-/**
- * Lays parsed diff text out as side-by-side rows: context and file headers are
- * mirrored onto both windows, and every change block goes through `alignRuns`
- * so the left window shows what a line was and the right window the line it
- * actually became.
- */
 export function buildSplitRows(lines: ReadonlyArray<DiffLine>): SplitRow[] {
   const rows: SplitRow[] = []
   let i = 0
@@ -319,7 +257,6 @@ export function buildSplitRows(lines: ReadonlyArray<DiffLine>): SplitRow[] {
       i++
       continue
     }
-    // A del run, optionally followed by an add run.
     let delEnd = i
     while (delEnd < lines.length && lines[delEnd].kind === 'del') delEnd++
     let addEnd = delEnd
@@ -342,19 +279,16 @@ interface CharPart {
   readonly inserted: boolean
 }
 
-/** Tokenizes into words / runs of spaces / single punctuation marks. */
 export function tokenizeForDiff(text: string): string[] {
   return text.match(/\s+|\w+|[^\s\w]/g) ?? []
 }
 
-/** Classic LCS diff over tokens, with equal runs merged. */
 export function charDiff(a: string, b: string): CharPart[] {
   const left = tokenizeForDiff(a)
   const right = tokenizeForDiff(b)
   const n = left.length
   const m = right.length
 
-  // Longest-common-subsequence table (rows of n+1 x m+1).
   const table: number[][] = Array.from({ length: n + 1 }, () =>
     new Array<number>(m + 1).fill(0)
   )
@@ -415,4 +349,43 @@ export function charDiff(a: string, b: string): CharPart[] {
 
 export function isBinaryDiff(text: string): boolean {
   return text.includes('Binary files') || text.includes('GIT binary patch')
+}
+
+// ---------------------------------------------------------------------------
+// Find in diff (pure display helpers — unit-tested)
+// ---------------------------------------------------------------------------
+
+export function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Wraps every case-insensitive occurrence of `query` in <mark> tags,
+ * skipping HTML tags so the syntax-highlight markup stays intact. Used by
+ * the diff view's find bar.
+ */
+export function markMatchesInHtml(html: string, query: string): string {
+  const needle = query.trim()
+  if (needle.length === 0) return html
+  const re = new RegExp(escapeRegExp(needle), 'gi')
+  return html
+    .split(/(<[^>]*>)/g)
+    .map(part =>
+      part.startsWith('<') ? part : part.replace(re, m => `<mark>${m}</mark>`)
+    )
+    .join('')
+}
+
+/** Counts non-overlapping case-insensitive occurrences in one line. */
+export function countLineMatches(text: string, query: string): number {
+  const needle = query.trim().toLowerCase()
+  if (needle.length === 0) return 0
+  const lowered = text.toLowerCase()
+  let count = 0
+  let idx = lowered.indexOf(needle)
+  while (idx !== -1) {
+    count++
+    idx = lowered.indexOf(needle, idx + needle.length)
+  }
+  return count
 }

@@ -1,6 +1,6 @@
 import type { JSX } from 'react'
-import { useEffect, useMemo, useState } from 'react'
-import type { FilePreview } from '../../../shared/models'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { DiffCheck, FilePreview } from '../../../shared/models'
 import Prism from 'prismjs'
 import 'prismjs/components/prism-clike'
 import 'prismjs/components/prism-javascript'
@@ -23,9 +23,20 @@ import 'prismjs/components/prism-csharp'
 import 'prismjs/components/prism-ini'
 import 'prismjs/components/prism-toml'
 import type { DiffLine } from '../diff-parse'
-import { buildSplitRows, isBinaryDiff, parseDiff } from '../diff-parse'
+import {
+  buildSplitRows,
+  countLineMatches,
+  isBinaryDiff,
+  markMatchesInHtml,
+  parseDiff
+} from '../diff-parse'
 import { formatBytes } from '../format'
 import { ModelPreview } from './ModelPreview'
+import { ImageDiffView } from './ImageDiffView'
+import {
+  buildSelectionPatch,
+  effectiveNewNumbers
+} from '../../../shared/diff-selection'
 
 const EXT_LANGUAGES = new Map<string, string>([
   ['ts', 'typescript'],
@@ -55,7 +66,6 @@ const EXT_LANGUAGES = new Map<string, string>([
   ['toml', 'toml']
 ])
 
-/** Lines rendered before the "show all" guard kicks in. */
 const RENDER_LIMIT = 3000
 
 const VIEW_KEY = 'aspen.diffView'
@@ -89,11 +99,8 @@ function languageFor(path: string | null): string | null {
 function highlightText(text: string, language: string | null): string {
   if (language !== null && Prism.languages[language] !== undefined) {
     try {
-      // Prism escapes internally; pre-escaping here double-escapes and the
-      // user sees literal `&lt;`/`&amp;` garbage in every highlighted line.
       return Prism.highlight(text, Prism.languages[language], language)
     } catch {
-      /* fall through */
     }
   }
   return escapeHtml(text)
@@ -103,7 +110,6 @@ function highlight(line: DiffLine, language: string | null): string {
   const highlightable =
     line.kind === 'add' || line.kind === 'del' || line.kind === 'ctx'
   if (line.segments !== undefined && line.segments.length > 0) {
-    // Word-level highlighting wins over token colours on changed lines.
     return line.segments
       .map(s => {
         const html = highlightText(s.text, highlightable ? language : null)
@@ -131,26 +137,96 @@ export function DiffView({
   emptyHint,
   error,
   preview,
+  oldPreview,
+  checks,
+  findSignal,
+  tabSize,
   onRetry,
-  onOpenFile
+  onOpenFile,
+  onStageSelected
 }: {
   diff: string | null
   title: string | null
   emptyTitle: string
   emptyHint: string
-  /** Distinct from "nothing selected": fetching or rendering failed. */
   error?: string | null
-  /** Media bytes when the selected file is an image/video/audio/model. */
   preview?: FilePreview | null
+  oldPreview?: FilePreview | null
+  checks?: ReadonlyArray<DiffCheck>
+  findSignal?: number
+  tabSize?: number
   onRetry?: () => void
   onOpenFile?: () => void
+  /** GD's line-level selection: stage exactly the selected lines. */
+  onStageSelected?: (patch: string) => void
 }): JSX.Element {
   const language = useMemo(() => languageFor(title), [title])
   const lines = useMemo(() => (diff !== null && diff !== '…' ? parseDiff(diff) : []), [diff])
+  const checkByNewNo = useMemo(() => {
+    const map = new Map<number, DiffCheck>()
+    for (const check of checks ?? []) map.set(check.line, check)
+    return map
+  }, [checks])
+  // GD's line-level diff selection: checkboxes on changed lines feed a
+  // partial-commit patch (unified view; split view stays read-only).
+  const [selectedLines, setSelectedLines] = useState<ReadonlySet<number>>(
+    new Set()
+  )
+  const effNumbers = useMemo(() => effectiveNewNumbers(lines), [lines])
+  useEffect(() => {
+    setSelectedLines(new Set())
+  }, [lines])
+  const toggleLine = (eff: number): void => {
+    setSelectedLines(prev => {
+      const next = new Set(prev)
+      if (next.has(eff)) next.delete(eff)
+      else next.add(eff)
+      return next
+    })
+  }
+  const stageSelection = (): void => {
+    if (selectedLines.size === 0 || onStageSelected === undefined) return
+    const patch = buildSelectionPatch(lines, selectedLines)
+    if (patch !== null) onStageSelected(patch)
+  }
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQuery, setFindQuery] = useState('')
+  const [findIndex, setFindIndex] = useState(0)
+  const findInputRef = useRef<HTMLInputElement>(null)
+  const rowRefs = useRef<Array<HTMLTableRowElement | null>>([])
+
+  useEffect(() => {
+    if (findSignal !== undefined && findSignal > 0) {
+      setFindOpen(true)
+      requestAnimationFrame(() => {
+        findInputRef.current?.focus()
+        findInputRef.current?.select()
+      })
+    }
+  }, [findSignal])
+
+  useEffect(() => {
+    setFindIndex(0)
+  }, [findQuery, diff, title])
+
+  const matches = useMemo(() => {
+    if (findQuery.trim().length === 0) return [] as ReadonlyArray<number>
+    const out: number[] = []
+    lines.forEach((line, i) => {
+      const n = countLineMatches(line.text, findQuery)
+      for (let k = 0; k < n; k++) out.push(i)
+    })
+    return out
+  }, [lines, findQuery])
+
+  function gotoMatch(delta: number): void {
+    if (matches.length === 0) return
+    const next = (findIndex + delta + matches.length) % matches.length
+    setFindIndex(next)
+    rowRefs.current[matches[next]]?.scrollIntoView({ block: 'center' })
+  }
   const [view, setView] = useState<DiffViewState>(readViewState)
   const [showAll, setShowAll] = useState(false)
-  // An .obj, .gltf, .dae or ASCII .fbx is a model *and* readable text, so the
-  // pane offers both and remembers which one was asked for.
   const [modelAsText, setModelAsText] = useState(false)
 
   useEffect(() => {
@@ -189,10 +265,34 @@ export function DiffView({
 
   const isModel = preview?.kind === 'model'
   if (isBinaryDiff(diff)) {
-    // Image/video/audio/model changes: show the file instead of announcing it
-    // is binary (store.ts fills `preview` from the getPreview channel).
     if (preview !== undefined && preview !== null) {
+      if (
+        preview.kind === 'image' &&
+        oldPreview !== undefined &&
+        oldPreview !== null &&
+        oldPreview.kind === 'image' &&
+        oldPreview.data !== undefined &&
+        preview.data !== undefined
+      ) {
+        return (
+          <ImageDiffView
+            old={oldPreview}
+            next={preview}
+            title={title}
+            onOpenFile={onOpenFile}
+          />
+        )
+      }
       return <MediaPreview preview={preview} title={title} onOpenFile={onOpenFile} />
+    }
+    if (
+      oldPreview !== undefined &&
+      oldPreview !== null &&
+      oldPreview.kind === 'image' &&
+      oldPreview.data !== undefined
+    ) {
+      // Deleted image (GD's deleted-image-diff): show the old version.
+      return <MediaPreview preview={oldPreview} title={title} onOpenFile={onOpenFile} />
     }
     return (
       <div className="diff-view empty-diff">
@@ -206,8 +306,6 @@ export function DiffView({
   const truncated = !showAll && lines.length > RENDER_LIMIT
   const visible = truncated ? lines.slice(0, RENDER_LIMIT) : lines
 
-  // A model whose diff is readable text (.obj, .gltf, .dae, ASCII .fbx) still
-  // leads with the stage: a triangle soup is a poor way to review an asset.
   if (isModel === true && preview !== undefined && preview !== null && modelAsText === false) {
     return (
       <MediaPreview
@@ -220,7 +318,10 @@ export function DiffView({
   }
 
   return (
-    <div className={`diff-view${view.wrap ? '' : ' nowrap'}`}>
+    <div
+      className={`diff-view${view.wrap ? '' : ' nowrap'}`}
+      style={tabSize !== undefined ? { tabSize } : undefined}
+    >
       {title !== null && (
         <div className="diff-title">
           <span className="diff-title-path">{title}</span>
@@ -244,6 +345,15 @@ export function DiffView({
             >
               {view.wrap ? 'No wrap' : 'Wrap'}
             </button>
+            {onStageSelected !== undefined && selectedLines.size > 0 && (
+              <button
+                className="mini"
+                onClick={stageSelection}
+                title="Stage exactly the selected lines (git apply --cached --recount), then commit as usual"
+              >
+                Stage {selectedLines.size} line{selectedLines.size === 1 ? '' : 's'}
+              </button>
+            )}
             {onOpenFile !== undefined && (
               <button className="mini" onClick={onOpenFile} title="Open in default program">
                 Open
@@ -252,22 +362,113 @@ export function DiffView({
           </span>
         </div>
       )}
+      {findOpen && (
+        <div className="diff-find">
+          <input
+            ref={findInputRef}
+            className="diff-find-input"
+            type="search"
+            placeholder="Find in diff"
+            aria-label="Find in diff"
+            value={findQuery}
+            onChange={e => setFindQuery(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                gotoMatch(e.shiftKey ? -1 : 1)
+              } else if (e.key === 'Escape') {
+                setFindOpen(false)
+              }
+            }}
+          />
+          <span className="diff-find-count">
+            {findQuery.trim().length === 0
+              ? ''
+              : matches.length === 0
+                ? '0/0'
+                : `${findIndex + 1}/${matches.length}`}
+          </span>
+          <button
+            className="mini"
+            title="Previous match (Shift+Enter)"
+            onClick={() => gotoMatch(-1)}
+          >
+            ↑
+          </button>
+          <button
+            className="mini"
+            title="Next match (Enter)"
+            onClick={() => gotoMatch(1)}
+          >
+            ↓
+          </button>
+          <button
+            className="mini"
+            title="Close find (Esc)"
+            onClick={() => setFindOpen(false)}
+          >
+            ✕
+          </button>
+        </div>
+      )}
       {view.split ? (
-        <SplitTable lines={visible} language={language} />
+        <SplitTable
+          lines={visible}
+          language={language}
+          checkByNewNo={checkByNewNo}
+          findQuery={findQuery}
+        />
       ) : (
         <table className="diff-table">
           <tbody>
-            {visible.map((line, i) => (
-              <tr key={i} className={`diff-line ${line.kind}`}>
-                <td className="lineno">{line.oldNo ?? ''}</td>
-                <td className="lineno">{line.newNo ?? ''}</td>
-                <td className="sign">{signFor(line.kind)}</td>
-                <td
-                  className="content"
-                  dangerouslySetInnerHTML={{ __html: highlight(line, language) }}
-                />
-              </tr>
-            ))}
+            {visible.map((line, i) => {
+              const check =
+                line.newNo !== undefined && line.newNo !== null
+                  ? checkByNewNo.get(line.newNo)
+                  : undefined
+              return (
+                <tr
+                  key={i}
+                  ref={el => {
+                    rowRefs.current[i] = el
+                  }}
+                  className={`diff-line ${line.kind}${check !== undefined ? ' has-check' : ''}`}
+                >
+                  <td className="lineno">{line.oldNo ?? ''}</td>
+                  <td className="lineno">{line.newNo ?? ''}</td>
+                  <td className="sign">{signFor(line.kind)}</td>
+                  <td className="select-mark">
+                    {(line.kind === 'add' || line.kind === 'del') &&
+                      effNumbers[i] !== null && (
+                        <input
+                          type="checkbox"
+                          checked={selectedLines.has(effNumbers[i] as number)}
+                          onChange={() => toggleLine(effNumbers[i] as number)}
+                          aria-label={`Select line ${effNumbers[i] as number}`}
+                        />
+                      )}
+                  </td>
+                  <td
+                    className="content"
+                    dangerouslySetInnerHTML={{
+                      __html: markMatchesInHtml(
+                        highlight(line, language),
+                        findQuery
+                      )
+                    }}
+                  />
+                  <td className="check-mark">
+                    {check !== undefined ? (
+                      <span title={check.message} aria-label={check.message}>
+                        ⚠
+                      </span>
+                    ) : (
+                      ''
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       )}
@@ -293,7 +494,6 @@ function updateView(
   try {
     localStorage.setItem(VIEW_KEY, JSON.stringify(next))
   } catch {
-    /* ignore */
   }
 }
 
@@ -304,15 +504,6 @@ const KIND_LABELS: Record<FilePreview['kind'], string> = {
   model: 'Model'
 }
 
-/**
- * The preview panel replacing the "Binary file" state for media files. The
- * bytes arrive from main (working tree or commit tree) as an ArrayBuffer and
- * are wrapped in a blob URL — revoked when the selection changes. Chromium's
- * own <video>/<audio> decoding decides playability; a codec it lacks (HEVC
- * .mov…) surfaces as the fallback note rather than a broken frame. 3D models
- * hand their bytes straight to the WebGL stage instead, with the sidecar files
- * main followed for them.
- */
 function MediaPreview({
   preview,
   title,
@@ -322,7 +513,6 @@ function MediaPreview({
   preview: FilePreview
   title: string | null
   onOpenFile?: () => void
-  /** Only for a model whose diff is readable text: switch to the line diff. */
   onShowText?: () => void
 }): JSX.Element {
   const [url, setUrl] = useState<string | null>(null)
@@ -331,8 +521,6 @@ function MediaPreview({
   useEffect(() => {
     setUrl(null)
     setFailed(false)
-    // The model viewer reads the ArrayBuffer directly; a URL it cannot use
-    // would only have to be revoked again.
     if (preview.data === undefined || preview.kind === 'model') return
     const objectUrl = URL.createObjectURL(new Blob([preview.data], { type: preview.mime }))
     setUrl(objectUrl)
@@ -398,33 +586,52 @@ function MediaPreview({
 
 function SplitTable({
   lines,
-  language
+  language,
+  checkByNewNo,
+  findQuery
 }: {
   lines: ReadonlyArray<DiffLine>
   language: string | null
+  checkByNewNo: Map<number, DiffCheck>
+  findQuery: string
 }): JSX.Element {
   const rows = useMemo(() => buildSplitRows(lines), [lines])
   return (
     <table className="diff-table split">
       <tbody>
-        {rows.map((row, i) =>
-          row.hunk !== undefined ? (
+        {rows.map((row, i) => {
+          const rightCheck =
+            row.right !== undefined &&
+            row.right.newNo !== undefined &&
+            row.right.newNo !== null
+              ? checkByNewNo.get(row.right.newNo)
+              : undefined
+          return row.hunk !== undefined ? (
             <tr key={i} className="diff-line hunk">
               <td className="lineno" />
               <td className="sign">@</td>
-              <td className="content" colSpan={4}>
+              <td className="content" colSpan={5}>
                 {escapeHtml(row.hunk)}
               </td>
             </tr>
           ) : (
-            <tr key={i} className="diff-line split-row">
+            <tr
+              key={i}
+              className={`diff-line split-row${rightCheck !== undefined ? ' has-check' : ''}`}
+            >
               <td className="lineno">{row.left?.oldNo ?? ''}</td>
               <td
                 className={`content side left${
                   row.left !== undefined ? ` ${row.left.kind}` : ' empty'
                 }`}
                 dangerouslySetInnerHTML={{
-                  __html: row.left !== undefined ? highlight(row.left, language) : ''
+                  __html:
+                    row.left !== undefined
+                      ? markMatchesInHtml(
+                          highlight(row.left, language),
+                          findQuery
+                        )
+                      : ''
                 }}
               />
               <td className="lineno">{row.right?.newNo ?? ''}</td>
@@ -433,12 +640,30 @@ function SplitTable({
                   row.right !== undefined ? ` ${row.right.kind}` : ' empty'
                 }`}
                 dangerouslySetInnerHTML={{
-                  __html: row.right !== undefined ? highlight(row.right, language) : ''
+                  __html:
+                    row.right !== undefined
+                      ? markMatchesInHtml(
+                          highlight(row.right, language),
+                          findQuery
+                        )
+                      : ''
                 }}
               />
+              <td className="check-mark">
+                {rightCheck !== undefined ? (
+                  <span
+                    title={rightCheck.message}
+                    aria-label={rightCheck.message}
+                  >
+                    ⚠
+                  </span>
+                ) : (
+                  ''
+                )}
+              </td>
             </tr>
           )
-        )}
+          })}
       </tbody>
     </table>
   )

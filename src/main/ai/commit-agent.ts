@@ -1,17 +1,5 @@
 import type { GeneratedCommitMessage } from '../../shared/models'
 
-/**
- * Provider-neutral port of the commit-message generation flow observed in
- * GitHub Desktop 3.6.7 (`app/src/lib/stores/copilot-store.ts` and
- * `app/src/lib/copilot-commit-message.ts`, verified from the shipped
- * artifact):
- *
- *  - a fixed system prompt describing the JSON contract,
- *  - the untrusted diff wrapped in randomized `<diff-TOKEN>` tags so diff
- *    content cannot break the trust boundary,
- *  - user-editable rules injected as *fixed* constraints,
- *  - response parsed leniently (optional ``` fences) then validated strictly.
- */
 
 export const COMMIT_MESSAGE_SYSTEM_PROMPT = `
 You're an AI assistant whose job is to concisely summarize code changes into
@@ -53,13 +41,11 @@ export interface CommitMessagePromptTags {
   readonly diffClose: string
 }
 
-/** Fresh tags per request so the diff cannot forge the trust boundary. */
 export function generateCommitMessagePromptTags(): CommitMessagePromptTags {
   const token = Math.random().toString(36).slice(2, 10)
   return { diffOpen: `<diff-${token}>`, diffClose: `</diff-${token}>` }
 }
 
-/** Cap the diff so huge changesets don't explode the request budget. */
 export const MAX_DIFF_CHARS = 100_000
 
 export function truncateDiff(diff: string): string {
@@ -96,10 +82,6 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/**
- * Tolerant-then-strict parsing of the model response (ported from
- * `parseCopilotCommitMessage`).
- */
 export function parseCommitMessageResponse(
   content: string
 ): GeneratedCommitMessage {
@@ -151,14 +133,9 @@ export interface GenerateOptions {
   readonly apiKey: string
   readonly customInstructions: string
   readonly signal?: AbortSignal
-  /** Injectable for tests. */
   readonly fetchFn?: typeof fetch
 }
 
-/**
- * Calls an OpenAI-compatible chat-completions endpoint
- * (`POST {baseUrl}/chat/completions`) and returns the parsed message.
- */
 export async function generateCommitMessage(
   options: GenerateOptions
 ): Promise<GeneratedCommitMessage> {
@@ -213,7 +190,6 @@ export async function generateCommitMessage(
   return parseCommitMessageResponse(content)
 }
 
-/** Light-weight connection probe: GET {baseUrl}/models. */
 export async function testConnection(
   baseUrl: string,
   apiKey: string,
@@ -221,13 +197,21 @@ export async function testConnection(
   fetchFn?: typeof fetch
 ): Promise<{ ok: boolean; message: string }> {
   const doFetch = fetchFn ?? fetch
+  // The endpoint probe below can pass on connectivity alone; a missing model
+  // would then report success while every real request fails downstream.
+  if (model.trim().length === 0) {
+    return {
+      ok: false,
+      message:
+        'No model configured. Set a model id in Preferences → AI agent first.'
+    }
+  }
   try {
     const base = baseUrl.replace(/\/+$/, '')
     let res = await doFetch(`${base}/models`, {
       headers: { Authorization: `Bearer ${apiKey}` }
     })
     if (!res.ok) {
-      // Fall back to a minimal completion (some providers don't expose /models).
       res = await doFetch(`${base}/chat/completions`, {
         method: 'POST',
         headers: {

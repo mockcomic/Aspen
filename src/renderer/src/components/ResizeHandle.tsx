@@ -1,7 +1,6 @@
 import type { JSX } from 'react'
 import { useEffect, useRef, useState } from 'react'
 
-/** Allowed span for a resizable panel, and the width it falls back to. */
 export interface WidthRange {
   readonly min: number
   readonly max: number
@@ -13,42 +12,20 @@ export function clampWidth(value: number, range: WidthRange): number {
 }
 
 interface ResizeHandleProps {
-  /** Which neighbour the handle drags: the pane before or after it. */
   readonly side: 'prev' | 'next'
   readonly range: WidthRange
   readonly label: string
-  /** The panel's flex-basis variable, set on the shared .work-area parent. */
   readonly cssVar: string
-  /** The committed width, or null while the pane follows the CSS defaults. */
   readonly width: number | null
-  /** Persist once the gesture ends (and immediately for keypresses). */
   readonly onCommit: (width: number | null) => void
-  /**
-   * 'vertical' turns the strip into a horizontal divider that drags the
-   * pane's *height* (the bottom-docked terminal uses it above the status
-   * bar); the sign logic is identical — the divider always reads as moving
-   * the wall itself, and the keys become ArrowUp / ArrowDown.
-   */
   readonly direction?: 'horizontal' | 'vertical'
+  /** GD's "active resizable": the pane Ctrl+9/8 adjusts. */
+  readonly onActivate?: () => void
 }
 
-/** Arrow-key step; Shift steps further. */
 const KEY_STEP = 8
 const KEY_STEP_FAST = 40
 
-/**
- * The draggable hairline between the desk's zones — it resizes the queue
- * column on one side of the work area and the commit tray on the other.
- *
- * The drag mutates the layout variable straight on the .work-area parent
- * instead of pushing per-frame state through the app, so a 3 000-line diff
- * never reconciles mid-gesture; the committed width reaches React state only
- * when the pointer is released. Pointer capture keeps the drag alive when the
- * cursor races past the 5px strip, arrow keys move the divider for the
- * keyboard, and Home / double-click hand the pane back to its responsive
- * default. `body.desk-resizing` holds the cursor and kills selection across
- * the window for the duration.
- */
 export function ResizeHandle({
   side,
   range,
@@ -56,7 +33,8 @@ export function ResizeHandle({
   cssVar,
   width,
   onCommit,
-  direction = 'horizontal'
+  direction = 'horizontal',
+  onActivate
 }: ResizeHandleProps): JSX.Element {
   const ref = useRef<HTMLDivElement | null>(null)
   const [liveWidth, setLiveWidth] = useState<number | null>(null)
@@ -67,14 +45,12 @@ export function ResizeHandle({
     lastWidth: number
   } | null>(null)
 
-  /** The zone element whose width this handle controls. */
   const target = (): HTMLElement | null => {
     const el = ref.current
     const sibling = side === 'prev' ? el?.previousElementSibling : el?.nextElementSibling
     return sibling instanceof HTMLElement ? sibling : null
   }
 
-  /** Write the width onto the shared parent, bypassing React while dragging. */
   const apply = (value: number | null): void => {
     const parent = ref.current?.parentElement
     if (!parent) return
@@ -83,7 +59,6 @@ export function ResizeHandle({
     setLiveWidth(value)
   }
 
-  /** The width right now: inline value, else the rendered pane, else default. */
   const currentWidth = (): number => {
     const inline = ref.current?.parentElement?.style.getPropertyValue(cssVar)
     const parsed = inline !== undefined ? Number.parseFloat(inline) : Number.NaN
@@ -93,8 +68,6 @@ export function ResizeHandle({
     return measured ?? width ?? range.def
   }
 
-  // A view swap or unmount mid-gesture must not leave the window stuck in
-  // the resizing state.
   useEffect(() => {
     return () => {
       document.body.classList.remove('desk-resizing', 'desk-resizing-row')
@@ -103,12 +76,12 @@ export function ResizeHandle({
 
   const beginDrag = (e: React.PointerEvent<HTMLDivElement>): void => {
     if (e.button !== 0) return
+    onActivate?.()
     e.currentTarget.setPointerCapture(e.pointerId)
     const start = currentWidth()
     const coord = direction === 'vertical' ? e.clientY : e.clientX
     drag.current = { pointerId: e.pointerId, startCoord: coord, startWidth: start, lastWidth: start }
     document.body.classList.add('desk-resizing')
-    // The terminal divider drags rows; everything else drags columns.
     if (direction === 'vertical') document.body.classList.add('desk-resizing-row')
   }
 
@@ -117,8 +90,6 @@ export function ResizeHandle({
     if (d === null || d.pointerId !== e.pointerId) return
     const now = direction === 'vertical' ? e.clientY : e.clientX
     const delta = now - d.startCoord
-    // Dragging the divider "past" the pane widens a leading pane and narrows
-    // a trailing one — the gesture always reads as moving the wall itself.
     const raw = side === 'prev' ? d.startWidth + delta : d.startWidth - delta
     d.lastWidth = clampWidth(raw, range)
     apply(d.lastWidth)

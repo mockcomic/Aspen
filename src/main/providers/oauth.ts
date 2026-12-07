@@ -21,34 +21,6 @@ import {
   pkceMaterial
 } from './oauth-urls'
 
-/**
- * Browser sign-in flows, kept entirely in main so tokens never touch the
- * renderer:
- *
- * - **GitHub (the only browser flow offered)**: the device-code one-time
- *   code — the `gh` / GitHub Desktop dance. Main fetches a device code, the
- *   user types the short code at github.com/login/device (or the enterprise
- *   root's equivalent), main polls until GitHub says yes. No local port to
- *   hold and no redirect to catch, so it works behind strict NAT and on
- *   GitHub Enterprise roots alike (the endpoints mirror per host). GitHub's
- *   authorization-code + PKCE web redirect is deliberately not offered:
- *   GitHub sign-in is the one-time code or a personal access token, nothing
- *   else.
- * - **GitLab**: OAuth **authorization code + PKCE** (public client — no
- *   client secret) against the instance the user signs into; main opens the
- *   authorize URL and catches the redirect on the loopback server.
- *
- * The web flow uses a single 127.0.0.1 callback server (fixed port, see
- * config.ts); the handler dispatches purely on the unguessable `state`
- * parameter so two GitLab sign-ins can never cross wires, and the GitHub
- * device flow needs no port at all.
- *
- * GitHub's other path — a personal access token pasted in the panel — needs
- * no application at all and is always offered.
- *
- * Every challenge is in-memory, single per provider, and dies on expiry,
- * cancel, or the next beginSignIn.
- */
 
 interface PendingSignIn {
   readonly requestId: string
@@ -57,11 +29,9 @@ interface PendingSignIn {
   readonly clientId: string
   readonly kind: SignInChallenge['kind']
   readonly expiresAt: number
-  /** github device */
   deviceCode?: string
   intervalMs: number
   nextPollAt: number
-  /** gitlab authorization-code + PKCE */
   verifier?: string
   state?: string
   code?: string
@@ -70,7 +40,6 @@ interface PendingSignIn {
 
 const pending = new Map<string, PendingSignIn>()
 
-/** Live web challenges indexed by their CSRF state token. */
 const byState = new Map<string, PendingSignIn>()
 
 let callbackServer: Server | null = null
@@ -89,12 +58,6 @@ function closeEntry(entry: PendingSignIn): void {
   pruneCallbackServer()
 }
 
-/**
- * Enforce the one-live-challenge-per-provider invariant at the INSERT site,
- * not just at the top of beginSignIn: the replace pass there runs before
- * begin's awaits, so two overlapping begins (double-click, or setup-save
- * racing a still-in-flight begin) both see an empty map and both insert.
- */
 function closeProviderPending(provider: AccountProvider): void {
   for (const entry of [...pending.values()]) {
     if (entry.provider === provider) closeEntry(entry)
@@ -108,12 +71,8 @@ function webChallengesLive(): boolean {
   return false
 }
 
-/** Once no web challenge can still receive a redirect, release the port. */
 function pruneCallbackServer(): void {
   if (callbackServer !== null && !webChallengesLive() && callbackStarting === null) {
-    // Drop lingering keep-alive connections too: a browser holding the old
-    // redirect's connection open makes the immediate re-listen of a
-    // replacement sign-in fail with EADDRINUSE on close-then-rebind.
     callbackServer.closeAllConnections?.()
     callbackServer.close()
     callbackServer = null
@@ -130,11 +89,6 @@ function providerName(provider: AccountProvider): string {
   return provider === 'github' ? 'GitHub' : 'GitLab'
 }
 
-/**
- * Start (once) the shared loopback callback server. The handler is fully
- * provider-agnostic: it only trusts the `state` parameter, which was
- * generated per challenge and is matched against the live web challenges.
- */
 function ensureCallbackServer(): Promise<void> {
   if (callbackServer !== null && callbackServer.listening) return Promise.resolve()
   if (callbackStarting !== null) return callbackStarting
@@ -203,9 +157,6 @@ async function beginGitHubDevice(
     scope: 'repo'
   })
   if (!res.ok) {
-    // A 404 here means the id names no device-flow app on that server: either
-    // the pasted id is wrong or Device Flow is unticked (github.com), or the
-    // baked-in id simply does not exist on a GitHub Enterprise host.
     const hint =
       root.toLowerCase() === 'https://github.com'
         ? 'Check the OAuth App\u2019s client id under Preferences \u2192 Accounts \u2014 it must have \u201cEnable Device Flow\u201d ticked.'
@@ -260,7 +211,6 @@ async function beginGitLabBrowser(
     apiBase,
     clientId,
     kind: 'gitlab-browser',
-    // Generous human window: read the page, log in, approve.
     expiresAt: Date.now() + 5 * 60_000,
     intervalMs: 1000,
     nextPollAt: Date.now(),
@@ -278,49 +228,30 @@ async function beginGitLabBrowser(
   }
 }
 
-/**
- * Start a browser sign-in for a provider; returns what the UI must show.
- * GitHub always runs the device-code one-time-code flow (the only code
- * sign-in offered besides a personal access token); GitLab runs its
- * authorization-code + PKCE browser flow.
- */
 export async function beginSignIn(
   provider: AccountProvider,
   apiBase?: string
 ): Promise<SignInChallenge> {
   sweepExpired()
-  // One live challenge per provider: a second begin replaces the first.
-  // (Also re-checked at each begin's insert — see closeProviderPending.)
   closeProviderPending(provider)
   const config = await getAccountsConfig()
   const clientId = provider === 'github' ? config.githubClientId : config.gitlabClientId
   if (clientId.length === 0) {
-    // Reached only when the id vanished after the panel looked at it (or an
-    // IPC caller skipped the panel): the panel's own setup step normally
-    // asks for the id before a sign-in ever starts here.
     throw new Error(
       provider === 'github'
         ? 'GitHub one-time-code sign-in needs an OAuth App client id with \u201cEnable Device Flow\u201d ticked (its callback URL is never used) \u2014 press \u201cSign in with GitHub\u201d again and paste it in the setup step, add one under Preferences \u2192 Accounts \u2192 Browser sign-in apps, or sign in with a personal access token.'
         : 'GitLab browser sign-in needs an application id (redirect URI http://127.0.0.1:8765/callback) \u2014 press \u201cSign in with GitLab\u201d again and paste it in the setup step, add one under Preferences \u2192 Accounts \u2192 Browser sign-in apps, or sign in with a personal access token.'
     )
   }
-  // The stored apiBase follows each provider's token sign-in convention
-  // (GitHub: REST root, GitLab: site root) so both sign-in paths replace
-  // the same account row for the same user + instance.
   const root = instanceRoot(
     apiBase,
     provider === 'github' ? 'https://github.com' : 'https://gitlab.com'
   )
-  // GitHub stores the REST root (like token sign-in); GitLab the site root.
   const base = provider === 'github' ? normalizeGitHubApiBase(root) : root
   if (provider === 'gitlab') return beginGitLabBrowser(base, clientId)
   return beginGitHubDevice(base, clientId)
 }
 
-/**
- * Site root for either provider (defaults apply when none given; an
- * enterprise root may carry an API path suffix, which is stripped).
- */
 function instanceRoot(apiBase: string | undefined, fallback: string): string {
   const value =
     apiBase === undefined || apiBase.trim().length === 0 ? fallback : apiBase.trim()
@@ -347,9 +278,6 @@ async function pollGitHubDevice(entry: PendingSignIn): Promise<SignInStatus> {
       }
     )
   } catch {
-    // A network hiccup mid-wait must not abort a sign-in whose device code
-    // is still valid: report pending, back off one interval, and let the
-    // expiry deadline (checked by the caller) be the only thing that ends it.
     entry.nextPollAt = Date.now() + entry.intervalMs
     return { status: 'pending' }
   }
@@ -382,9 +310,6 @@ async function pollGitHubDevice(entry: PendingSignIn): Promise<SignInStatus> {
     closeEntry(entry)
     return { status: 'failed', message: 'GitHub returned no access token.' }
   }
-  // GitHub OAuth tokens do not expire unless the app opted into expiring
-  // authorizations \u2014 then a refresh token rides along and is stored, so the
-  // account keeps working through providers/refresh.ts.
   const expiresAt =
     typeof res.json.expires_in === 'number' && res.json.expires_in > 0
       ? Date.now() + res.json.expires_in * 1000
@@ -456,7 +381,6 @@ async function pollGitLab(entry: PendingSignIn): Promise<SignInStatus> {
   return { status: 'signed-in', account }
 }
 
-/** Poll a pending sign-in once. Expired challenges report failed once, then vanish. */
 export async function pollSignIn(requestId: string): Promise<SignInStatus> {
   const entry = pending.get(requestId)
   if (entry === undefined) {

@@ -18,3 +18,12 @@ release/
 brag-output/
 /brag-output
 
+# Local rework scratch: GitHub Desktop installer extraction (nupkg/payload/sources)
+.rework/
+
+# Downloaded installers kept at the repo root
+/GitHubDesktopSetup-*.exe
+
+# Disposable browser profile used by .probe tooling (cache only; scripts stay tracked)
+.probe/profile/
+

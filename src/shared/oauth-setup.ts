@@ -1,18 +1,6 @@
 import type { AccountProvider } from './models'
 
-/**
- * The renderer-safe half of browser sign-in: everything the sign-in panel
- * needs to tell someone how to give Aspen an OAuth application. Kept free of
- * Node imports (unlike providers/oauth-urls.ts, which pulls in `crypto`) so
- * the renderer bundle can import it, and free of Electron so the URL
- * contract is unit-testable.
- */
 
-/**
- * The loopback redirect to type into the registration form, byte for byte.
- * Only GitLab's browser sign-in needs it — GitHub signs in with the device
- * one-time code, which never redirects back to Aspen.
- */
 export const OAUTH_CALLBACK_URL = 'http://127.0.0.1:8765/callback'
 
 const CLOUD_ROOT: Record<AccountProvider, string> = {
@@ -20,13 +8,6 @@ const CLOUD_ROOT: Record<AccountProvider, string> = {
   gitlab: 'https://gitlab.com'
 }
 
-/**
- * Site root a browser sign-in would run against: the instance line when it
- * names one (scheme optional, API suffix and trailing slashes trimmed), the
- * provider's cloud host when it does not. Mirrors the normalization main
- * applies in providers/oauth.ts, so the setup copy and the actual authorize
- * URL always name the same server.
- */
 export function oauthInstanceRoot(
   provider: AccountProvider,
   instance?: string
@@ -49,7 +30,6 @@ export function oauthInstanceRoot(
   }
 }
 
-/** The host to name in the setup copy — 'github.com', or the instance host. */
 export function oauthInstanceLabel(
   provider: AccountProvider,
   instance?: string
@@ -62,12 +42,6 @@ export function oauthInstanceLabel(
   }
 }
 
-/**
- * Where to register the application. The cloud paths go straight to the
- * creation form; a self-hosted server opens its developer-settings listing
- * (org/instance permissions vary, so the form itself is one click away
- * rather than a guess at its path).
- */
 export function appRegistrationUrl(
   provider: AccountProvider,
   instance?: string
@@ -79,13 +53,6 @@ export function appRegistrationUrl(
     : `${root}/settings/developer/applications`
 }
 
-/**
- * Ordered registration steps shown in the panel's one-step setup. The trap
- * that silently breaks each flow afterwards — GitHub's Device Flow tick box,
- * GitLab's confidential flag and redirect URI — is spelled out rather than
- * assumed. GitHub signs in with the device one-time code only, so its app
- * needs no callback URL; GitLab's browser redirect does.
- */
 export function appSetupSteps(
   provider: AccountProvider,
   instance?: string

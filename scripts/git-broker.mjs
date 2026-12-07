@@ -1,56 +1,4 @@
 #!/usr/bin/env node
-/**
- * Aspen elevated git broker (Windows sandbox hardening).
- *
- * When Aspen is launched from an agent/command sandbox, its whole process
- * tree runs at Low process integrity: reads of a repository work, but any
- * git command that writes into `.git` (add / commit / stash / checkout …)
- * dies on `Unable to create '…\.git\index.lock': Permission denied`.
- * RPC- and named-pipe-based launchers (Task Scheduler API, WMI) are also
- * unreachable from inside such a sandbox, so the app cannot spawn its own
- * elevated helper. A plain file queue can cross that boundary — and that is
- * exactly this broker.
- *
- * How it works (per watched queue root):
- *   <queue>/requests/<id>.json    app → broker   (atomic rename publish)
- *   <queue>/processing/<id>.json  broker claim   (atomic rename claim)
- *   <queue>/responses/<id>.json   broker → app   (atomic rename publish)
- *   <queue>/done/<id>.json        archived request for debugging (swept)
- *   <queue>/broker.lock           {pid, startedAt, node, queue}, touched as
- *                                 a heartbeat every poll (what --status reads)
- *   <queue>/broker.log            best-effort append log (rotated at 1 MB)
- *
- * Queue roots watched (deduplicated):
- *   - every --queue <dir> passed on the command line (or ASPEN_BROKER_DIR,
- *     or the platform default %APPDATA%/Aspen/git-broker);
- *   - when running from an Aspen checkout, <repo>/.userdata-dev/git-broker —
- *     the directory a Low-integrity dev instance can actually write to;
- *   - the ASPEN_PROFILE (or legacy GITDESK_PROFILE) override dir, if set, same reasoning.
- * So `npm run git-broker:install` from a normal shell needs no arguments and
- * still serves the sandboxed dev server out of the box.
- *
- * The broker runs git with the same environment hygiene as the in-app direct
- * path (src/main/git/exec.ts): GIT_TERMINAL_PROMPT=0, GIT_EDITOR=:, and
- * GIT_ASKPASS / GIT_EXTERNAL_DIFF / GIT_PAGER / EDITOR removed. The app
- * already passes the fully-built argv (including `-c core.quotepath=false`),
- * so both paths execute identical commands.
- *
- * Wire types live in src/main/git/sandbox.ts (GitBrokerRequest /
- * GitBrokerResponse). A response always echoes the request id (falling back
- * to the file stem for unparseable requests), reports exit code, captured
- * stdout/stderr, and truncation/timeout flags — the *app* decides success
- * semantics (allowed exit codes etc.), never the broker.
- *
- * Usage
- *   node scripts/git-broker.mjs                       run resident (foreground)
- *   node scripts/git-broker.mjs --install-task        register + start a Windows
- *                                                     Task Scheduler logon task
- *                                                     (run this from a *normal* shell)
- *   node scripts/git-broker.mjs --uninstall-task      remove the logon task
- *   node scripts/git-broker.mjs --status              report broker state per queue
- *   node scripts/git-broker.mjs --once                drain pending requests and exit
- *   Options: --queue <dir> (repeatable)  --git <path>  --poll <ms>  --idle-exit <ms>
- */
 import { spawn, spawnSync } from 'node:child_process'
 import { appendFile, mkdir, readFile, readdir, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
@@ -92,8 +40,6 @@ function defaultQueueDir() {
   return join(xdg, 'Aspen', 'git-broker')
 }
 
-/** The queue roots a pre-rename GitDesk install used, so one broker still
- *  serves an upgraded machine's leftovers (see src/main/migrate.ts). */
 function legacyQueueDirs() {
   const dirs = []
   if (process.platform === 'win32') {
@@ -110,13 +56,6 @@ const flags = parseArgs(process.argv.slice(2))
 const scriptPath = fileURLToPath(import.meta.url)
 const projectRoot = resolve(dirname(scriptPath), '..')
 
-/**
- * Which queue roots this broker instance serves. Explicit --queue (possibly
- * several) replaces the platform default; the dev-profile queues reachable
- * from a Low-integrity dev launch are always added when they belong to this
- * checkout, so a broker installed without arguments still serves a sandboxed
- * `npm run dev` instance.
- */
 function collectQueues() {
   const roots = new Set()
   const add = p => roots.add(resolve(p))
@@ -136,7 +75,6 @@ function collectQueues() {
       if (typeof profile === 'string' && profile.length > 0) add(join(profile, 'git-broker'))
     }
   } catch {
-    /* not an Aspen checkout — only the configured queue */
   }
   return [...roots]
 }
@@ -173,7 +111,6 @@ async function ensureDirs(queue) {
   }
 }
 
-/** Rotate the log once at startup rather than growing forever. */
 async function rotateLogs() {
   for (const q of queues) {
     const d = dirsOf(q)
@@ -181,12 +118,10 @@ async function rotateLogs() {
       const info = await stat(d.log)
       if (info.size > LOG_MAX_BYTES) await rename(d.log, `${d.log}.old`)
     } catch {
-      /* no log yet */
     }
   }
 }
 
-/** A crash mid-request leaves claims behind; put them back for a rerun. */
 async function reclaimOrphans(queue) {
   const d = dirsOf(queue)
   let names = []
@@ -217,15 +152,11 @@ async function sweepQueue(queue) {
         const info = await stat(full)
         if (now - info.mtimeMs > maxAgeMs) await unlink(full).catch(() => undefined)
       } catch {
-        /* raced away */
       }
     }
   }
   await prune(d.responses, RESPONSE_MAX_AGE_MS)
   await prune(d.done, DONE_MAX_AGE_MS)
-  // Stale *.tmp publishes only: a plain request here is *pending* work (the
-  // app is still polling for it), and deleting it after an hour — e.g. while
-  // the broker was busy on a long command — silently loses that command.
   try {
     const tmpNames = (await readdir(d.requests)).filter(n => n.endsWith('.tmp'))
     for (const name of tmpNames) {
@@ -234,11 +165,9 @@ async function sweepQueue(queue) {
         const info = await stat(full)
         if (now - info.mtimeMs > TMP_MAX_AGE_MS) await unlink(full).catch(() => undefined)
       } catch {
-        /* raced away */
       }
     }
   } catch {
-    /* requests dir unreadable */
   }
 }
 
@@ -261,10 +190,6 @@ async function writeJsonAtomic(path, value) {
   await rename(`${path}.tmp`, path)
 }
 
-/**
- * Run one git command faithfully — success/failure semantics belong to the
- * app (it re-applies allowed exit codes), the broker only reports.
- */
 function executeGit(req) {
   return new Promise(resolvePromise => {
     const maxOut =
@@ -348,9 +273,6 @@ function executeGit(req) {
       }
     })
     child.stderr?.on('error', () => undefined)
-    // git may exit before reading stdin (e.g. `git --version`); a write to
-    // the closed pipe surfaces as EPIPE on the stdin socket. Swallow it —
-    // the result is reported from stdout/stderr/exit code anyway.
     child.stdin?.on('error', () => undefined)
     child.stdin?.end(typeof req.input === 'string' ? req.input : '')
 
@@ -432,7 +354,6 @@ async function processRequest(queue, stem) {
   ).catch(() => undefined)
 }
 
-/** Claim by rename, then run — concurrent brokers can never double-run one. */
 async function drainQueue(queue) {
   const d = dirsOf(queue)
   let names = []
@@ -448,7 +369,7 @@ async function drainQueue(queue) {
     try {
       await rename(join(d.requests, name), join(d.processing, name))
     } catch {
-      continue // another broker claimed it first
+      continue
     }
     await processRequest(queue, stem)
     processed += 1
@@ -473,18 +394,15 @@ async function statusReport() {
       try {
         pid = Number((await readJson(join(q, 'broker.lock'))).pid) || 0
       } catch {
-        /* lock unreadable */
       }
       state = ageMs < LOCK_STALE_MS && pidAlive(pid) ? 'running' : 'stale'
       detail = ` pid=${pid} lastHeartbeat=${Math.round(ageMs / 1000)}s ago`
     } catch {
-      /* no lock file */
     }
     let pending = 0
     try {
       pending = (await readdir(join(q, 'requests'))).filter(n => n.endsWith('.json')).length
     } catch {
-      /* queue not created yet */
     }
     console.log(`git broker ${state}${detail}`)
     console.log(`queue: ${q}`)
@@ -546,7 +464,6 @@ async function main() {
     return
   }
 
-  // Single instance: refuse to double-poll while another broker is alive.
   try {
     const other = await readJson(lockPath)
     const fresh = Date.now() - (await stat(lockPath)).mtimeMs < LOCK_STALE_MS
@@ -555,7 +472,6 @@ async function main() {
       return
     }
   } catch {
-    /* no lock yet */
   }
   await writeJsonAtomic(lockPath, {
     pid: process.pid,

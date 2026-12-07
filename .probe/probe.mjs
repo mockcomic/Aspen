@@ -1,7 +1,3 @@
-/**
- * Temporary QA probe (deleted after the run): drives the dev app over CDP to
- * prove whether "Sign in with GitHub" produces a device code.
- */
 import { writeFileSync } from 'fs'
 
 const CDP = process.env.PROBE_CDP ?? 'http://127.0.0.1:9334'
@@ -15,7 +11,6 @@ for (let i = 0; i < 80; i++) {
     targets = await (await fetch(`${CDP}/json/list`)).json()
     if (targets.some(p => p.type === 'page' && p.webSocketDebuggerUrl)) break
   } catch {
-    /* not up yet */
   }
   await sleep(500)
 }

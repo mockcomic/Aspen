@@ -42,8 +42,6 @@ describe('sanitizeAutoFetchMinutes', () => {
   })
 
   it('falls back to the default for a hand-edited settings file', () => {
-    // A cadence nobody asked for is merely unexpected; a background fetch that
-    // quietly stopped (0) would be invisible, so garbage never reads as off.
     for (const value of [7, -1, '5', null, undefined, NaN]) {
       expect(sanitizeAutoFetchMinutes(value)).toBe(
         DEFAULT_AUTO_FETCH_MINUTES
@@ -108,8 +106,6 @@ describe('autoFetchSkipReason', () => {
   })
 
   it('is not blocked by an in-flight fetch of a different repository', () => {
-    // The switch dropped the old selection mid-flight; the new repo still
-    // deserves its fetch rather than waiting a whole interval.
     expect(
       autoFetchSkipReason(guard({ inFlightPath: 'C:/repos/two' }))
     ).toBeNull()

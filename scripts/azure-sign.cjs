@@ -1,18 +1,3 @@
-/* Azure Trusted Signing hook for electron-builder (win.sign).
- *
- * electron-builder calls the exported function once per signable artifact
- * (app exe, bundled dlls, the NSIS uninstaller, and the finished installer).
- * We shell out to the cross-platform `sign-universal` dotnet tool, which
- * talks to the Trusted Signing account directly — no Windows, no wine,
- * no signtool (see scripts/README-signing or repo docs).
- *
- * One-time rig setup:
- *   dotnet tool:  ~/.dotnet/tools/sign-universal   (NuGet: SignUniversal.Cli)
- *   auth:         `az login --use-device-code` — the tool rides the az CLI
- *                 token via DefaultAzureCredential; an expired login makes
- *                 the build FAIL LOUDLY, which is the point: an unsigned
- *                 release is a mistake, not a fallback.
- */
 const { execFileSync } = require('node:child_process')
 const os = require('node:os')
 const path = require('node:path')

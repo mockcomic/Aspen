@@ -1,11 +1,6 @@
 import type { AccountCredential } from '../accounts'
 import { apiFetch, str } from './http'
 
-/**
- * Exchange a GitLab OAuth refresh token for a fresh access token. Returns
- * null on any failure (no client id, revoked grant, network) — the caller
- * then hands out the old token and lets the provider's own 401 explain.
- */
 export async function gitlabRefreshToken(
   apiBase: string,
   clientId: string,
@@ -43,13 +38,6 @@ export async function gitlabRefreshToken(
   }
 }
 
-/**
- * Exchange a GitHub OAuth refresh token for a fresh access token. Only
- * relevant for apps with expiring authorizations enabled — a plain GitHub
- * OAuth token never expires, so most credentials have nothing to refresh.
- * Same failure contract as {@link gitlabRefreshToken}: null keeps the old
- * token and lets the provider's 401 explain.
- */
 export async function githubRefreshToken(
   siteRoot: string,
   clientId: string,

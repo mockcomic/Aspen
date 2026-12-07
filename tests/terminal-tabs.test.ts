@@ -7,12 +7,6 @@ import {
   type TabStrip
 } from '../src/renderer/src/terminal-tabs'
 
-/**
- * The panel used to hard-code a single session, so the rules for a strip of
- * them are new: which tab wins when one closes, what happens to the last one,
- * and that a closed id never comes back as a live tab's key. Pure data, so no
- * DOM and no PTY — same split as the shell-choice rules in terminal.test.ts.
- */
 
 function stripWith(count: number): TabStrip {
   let strip = emptyStrip
@@ -47,8 +41,6 @@ describe('openTab', () => {
       command: 'npm run dev',
       label: 'npm run dev'
     })
-    // Closing the shell beside it must not disturb the script tab or the
-    // active selection.
     const closed = closeTab(script.strip, 1)
     expect(closed.strip.tabs).toEqual([
       { id: 2, command: 'npm run dev', label: 'npm run dev' }

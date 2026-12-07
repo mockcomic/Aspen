@@ -1,19 +1,3 @@
-/**
- * Puts electron-builder output in release/ at the repo root.
- *
- * The Windows NSIS target has to launch the installer it just wrote in
- * order to extract the uninstaller. That process exits immediately when
- * the executable is inside this repository, so the build is staged in the
- * system temp directory and the finished files are moved into release/.
- *
- * makensis resolves its own scratch space through GetTempPath (TMP/TEMP),
- * which silently falls back to C:\WINDOWS\TEMP under tokens whose user
- * environment did not flow through — and a non-writable fallback is the
- * "Error writing temporary file. Make sure your temp folder is valid."
- * dialog. The builder child is therefore handed a pinned TMP/TEMP inside
- * the staging dir, created fresh for this run, so the build never trusts
- * inherited temp variables no matter how dist is launched.
- */
 import { spawn } from 'child_process'
 import { existsSync } from 'fs'
 import { cp, mkdir, rm } from 'fs/promises'

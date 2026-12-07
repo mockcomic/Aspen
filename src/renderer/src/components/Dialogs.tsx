@@ -24,7 +24,6 @@ const autoEntries = THEME_ENTRIES.filter(e => e.group === 'auto')
 const lightEntries = THEME_ENTRIES.filter(e => e.group === 'light')
 const darkEntries = THEME_ENTRIES.filter(e => e.group === 'dark')
 
-/** How each offered fetch cadence is named in Preferences ▸ Behavior. */
 const AUTO_FETCH_LABELS: Record<AutoFetchMinutes, string> = {
   0: 'Off — fetch only when I press Fetch',
   1: 'Every minute',
@@ -34,17 +33,13 @@ const AUTO_FETCH_LABELS: Record<AutoFetchMinutes, string> = {
   60: 'Every hour'
 }
 
-/** The preferences rail, in panel order. General leads: it is where the
- *  app-level switches live, and the conventional first item of a settings
- *  window — and the selected item has to be the first one, or the rail reads
- *  as broken. Accounts, the first thing a fresh install needs, is a click or
- *  an arrow key away; the AI pointer note still overrides on open. */
 type SettingsSection =
   | 'general'
   | 'accounts'
   | 'ai'
   | 'appearance'
   | 'behavior'
+  | 'advanced'
 
 const SECTION_ENTRIES: ReadonlyArray<{
   readonly id: SettingsSection
@@ -55,7 +50,8 @@ const SECTION_ENTRIES: ReadonlyArray<{
   { id: 'accounts', label: 'Accounts', sub: 'Providers, tokens, OAuth apps' },
   { id: 'ai', label: 'AI agent', sub: 'The endpoint behind ✨ Generate' },
   { id: 'appearance', label: 'Appearance', sub: 'Theme and palettes' },
-  { id: 'behavior', label: 'Behavior', sub: 'Commit prompts, auto-refresh' }
+  { id: 'behavior', label: 'Behavior', sub: 'Commit prompts, auto-refresh' },
+  { id: 'advanced', label: 'Advanced', sub: 'Indicators, Git auth, first run' }
 ]
 
 export function SettingsDialog(): JSX.Element | null {
@@ -74,7 +70,47 @@ export function SettingsDialog(): JSX.Element | null {
   const [autoFetchMinutes, setAutoFetchMinutes] =
     useState<AutoFetchMinutes>(DEFAULT_AUTO_FETCH_MINUTES)
   const [hintsEnabled, setHintsEnabled] = useState(true)
+  const [alwaysShowWorktrees, setAlwaysShowWorktrees] = useState(false)
   const [autoUpdateChecks, setAutoUpdateChecks] = useState(true)
+  const [pushAfterCommit, setPushAfterCommit] = useState(false)
+  const [showCommitLengthWarning, setShowCommitLengthWarning] = useState(true)
+  const [commitSpellcheck, setCommitSpellcheck] = useState(true)
+  const [hideWhitespaceInDiff, setHideWhitespaceInDiff] = useState(false)
+  const [diffTabSize, setDiffTabSize] = useState(4)
+  const [absoluteDates, setAbsoluteDates] = useState(false)
+  const [notificationsEnabled, setNotificationsEnabled] = useState(true)
+  const [repositoryIndicators, setRepositoryIndicators] = useState(true)
+  const [useGitCredentialManager, setUseGitCredentialManager] = useState(true)
+  const [useSystemOpenSsh, setUseSystemOpenSsh] = useState(true)
+  const [confirmForcePush, setConfirmForcePush] = useState(true)
+  const [confirmDiscard, setConfirmDiscard] = useState(true)
+  const [confirmRemoveFromDisk, setConfirmRemoveFromDisk] = useState(true)
+  const [defaultBranch, setDefaultBranch] = useState('main')
+  const [terminalShell, setTerminalShell] = useState('')
+  const [copilotAppPath, setCopilotAppPath] = useState('')
+  const [customEditorPath, setCustomEditorPath] = useState('')
+  const [checkoutStrategy, setCheckoutStrategy] = useState<'ask' | 'stash'>(
+    'ask'
+  )
+  const [alwaysUseAiForConflicts, setAlwaysUseAiForConflicts] = useState(false)
+  const [models, setModels] = useState<string[] | null>(null)
+  const [modelsError, setModelsError] = useState<string | null>(null)
+  const [loadingModels, setLoadingModels] = useState(false)
+  const [providerRows, setProviderRows] = useState<
+    Array<{
+      id: string
+      label: string
+      baseUrl: string
+      model: string
+      hasKey: boolean
+      key?: string
+    }>
+  >([])
+  const [activeProviderId, setActiveProviderId] = useState<string>('legacy')
+  const [pLabel, setPLabel] = useState('')
+  const [pBaseUrl, setPBaseUrl] = useState('')
+  const [pModel, setPModel] = useState('')
+  const [pKey, setPKey] = useState('')
   const [theme, setTheme] = useState<ThemeId>('system')
   const [scanFolder, setScanFolder] = useState('')
   const [appVersion, setAppVersion] = useState<string | null>(null)
@@ -93,27 +129,40 @@ export function SettingsDialog(): JSX.Element | null {
       setAutoRefresh(settings.autoRefresh)
       setAutoFetchMinutes(settings.autoFetchMinutes)
       setHintsEnabled(settings.hintsEnabled)
+      setAlwaysShowWorktrees(settings.alwaysShowWorktrees)
       setAutoUpdateChecks(settings.autoUpdateChecks)
+      setPushAfterCommit(settings.pushAfterCommit)
+      setShowCommitLengthWarning(settings.showCommitLengthWarning)
+      setCommitSpellcheck(settings.commitSpellcheck)
+      setHideWhitespaceInDiff(settings.hideWhitespaceInDiff)
+      setDiffTabSize(settings.diffTabSize)
+      setAbsoluteDates(settings.absoluteDates)
+      setNotificationsEnabled(settings.notificationsEnabled)
+      setRepositoryIndicators(settings.repositoryIndicators)
+      setUseGitCredentialManager(settings.useGitCredentialManager)
+      setUseSystemOpenSsh(settings.useSystemOpenSsh)
+      setConfirmForcePush(settings.confirmForcePush)
+      setConfirmDiscard(settings.confirmDiscard)
+      setConfirmRemoveFromDisk(settings.confirmRemoveFromDisk)
+      setDefaultBranch(settings.defaultBranch)
+      setTerminalShell(settings.terminalShell)
+      setCopilotAppPath(settings.copilotAppPath)
+      setCustomEditorPath(settings.customEditorPath)
+      setCheckoutStrategy(settings.checkoutStrategy)
+      setAlwaysUseAiForConflicts(settings.alwaysUseAiForConflicts)
+      setProviderRows(settings.ai.providers.map(p => ({ ...p })))
+      setActiveProviderId(settings.ai.selectedProviderId ?? 'legacy')
       setTheme(settings.theme)
       setScanFolder(settings.scanFolder)
       setApiKey('')
       setGitHubClientId('')
       setGitLabClientId('')
       setTestResult(null)
-      // Land where the visitor came for: the AI pointer note opens the AI
-      // rail item, otherwise General — the first item, where the app-level
-      // switches live. The sign-in-apps drawer stays closed by default — an
-      // unconfigured browser button now explains itself by opening the
-      // one-step setup right in the sign-in panel, so nothing here has to
-      // pre-emptively apologise for a greyed button.
       setSection(state.settingsAiNote ? 'ai' : 'general')
       setAppsOpen(false)
     }
   }, [settings, state.showSettings, state.settingsAiNote])
 
-  // The packaged version, so the update line can name the release it just
-  // checked against instead of trailing off. Asked once per open, exactly as
-  // the About card asks it.
   useEffect(() => {
     if (!state.showSettings) return
     let alive = true
@@ -122,7 +171,6 @@ export function SettingsDialog(): JSX.Element | null {
         if (alive) setAppVersion(v)
       })
       .catch(() => {
-        /* the update line keeps its version-free wording */
       })
     return () => {
       alive = false
@@ -173,11 +221,18 @@ export function SettingsDialog(): JSX.Element | null {
                     baseUrl,
                     model,
                     customInstructions,
-                    ...(apiKey.length > 0 ? { apiKey } : {})
+                    ...(apiKey.length > 0 ? { apiKey } : {}),
+                    providers: providerRows.map(p => ({
+                      id: p.id,
+                      label: p.label,
+                      baseUrl: p.baseUrl,
+                      model: p.model,
+                      ...(p.key !== undefined ? { key: p.key } : {})
+                    })),
+                    selectedProviderId:
+                      activeProviderId === 'legacy' ? null : activeProviderId
                   },
                   accounts: {
-                    // Same leave-unchanged rule as the AI key: empty boxes
-                    // mean "keep what's stored".
                     ...(githubClientId.trim().length > 0
                       ? { githubClientId: githubClientId.trim() }
                       : {}),
@@ -189,10 +244,28 @@ export function SettingsDialog(): JSX.Element | null {
                   autoRefresh,
                   autoFetchMinutes,
                   hintsEnabled,
+                  alwaysShowWorktrees,
                   autoUpdateChecks,
+                  pushAfterCommit,
+                  showCommitLengthWarning,
+                  commitSpellcheck,
+                  hideWhitespaceInDiff,
+                  diffTabSize,
+                  absoluteDates,
+                  notificationsEnabled,
+                  repositoryIndicators,
+                  useGitCredentialManager,
+                  useSystemOpenSsh,
+                  confirmForcePush,
+                  confirmDiscard,
+                  confirmRemoveFromDisk,
+                  alwaysUseAiForConflicts,
+                  copilotAppPath: copilotAppPath.trim(),
+                  customEditorPath: customEditorPath.trim(),
+                  checkoutStrategy,
+                  defaultBranch: defaultBranch.trim().length > 0 ? defaultBranch.trim() : 'main',
+                  terminalShell: terminalShell.trim(),
                   theme,
-                  // Only when it actually moved: an untouched box must not
-                  // trigger main's folder resync on every Save.
                   ...(scanFolder !== settings.scanFolder ? { scanFolder } : {})
                 })
                 .then(s => {
@@ -266,6 +339,85 @@ export function SettingsDialog(): JSX.Element | null {
           <span>Show tips for getting started</span>
           <InfoTip text={'Hides the one-time coach banner, the first-run captions, and the pointer notes in these pages. Git facts, counts and errors stay visible regardless.'} />
         </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={alwaysShowWorktrees}
+            onChange={e => setAlwaysShowWorktrees(e.target.checked)}
+          />
+          <span>Always show the worktree list</span>
+          <InfoTip text={'Adds a Worktrees… entry to the repository menu (⋯) so you can jump between the worktrees of the current repository. View ▸ Worktrees list always works too.'} />
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={pushAfterCommit}
+            onChange={e => setPushAfterCommit(e.target.checked)}
+          />
+          <span>Push after committing</span>
+          <InfoTip text={'After every commit Aspen pushes the current branch to its upstream (publishing it on the first push). Matches GitHub Desktop\u2019s push-after-commit option.'} />
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={showCommitLengthWarning}
+            onChange={e => setShowCommitLengthWarning(e.target.checked)}
+          />
+          <span>Warn about long commit summaries</span>
+          <InfoTip text={'Shows the character count beside the summary box while you type. GitHub shows only the first line in most views.'} />
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={commitSpellcheck}
+            onChange={e => setCommitSpellcheck(e.target.checked)}
+          />
+          <span>Spell-check commit messages</span>
+          <InfoTip text={'Uses the system spell-checker in the summary and description fields, with right-click suggestions.'} />
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={hideWhitespaceInDiff}
+            onChange={e => setHideWhitespaceInDiff(e.target.checked)}
+          />
+          <span>Hide whitespace changes in diffs</span>
+          <InfoTip text={'Ignores whitespace-only changes (git diff -w), like GitHub Desktop\u2019s hide-whitespace option.'} />
+        </label>
+        <Field
+          label="Diff tab size"
+          hint="How wide a tab character renders in the diff view (1–8)."
+        >
+          <input
+            type="number"
+            min={1}
+            max={8}
+            value={diffTabSize}
+            onChange={e => {
+              const n = Number.parseInt(e.target.value, 10)
+              if (Number.isFinite(n)) setDiffTabSize(Math.min(8, Math.max(1, n)))
+            }}
+            aria-label="Diff tab size"
+          />
+        </Field>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={absoluteDates}
+            onChange={e => setAbsoluteDates(e.target.checked)}
+          />
+          <span>Show absolute dates in commit lists</span>
+          <InfoTip text={'Replaces "3 hours ago" style times with full date and time stamps in the changes and history lists.'} />
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={notificationsEnabled}
+            onChange={e => setNotificationsEnabled(e.target.checked)}
+          />
+          <span>Show desktop notifications</span>
+          <InfoTip text={'Shows a desktop notification when a push, pull, fetch or clone finishes.'} />
+        </label>
         <Field
           label="Watch folder for repositories"
           hint="Its direct subfolders that are git repositories keep the list in step \u2014 new ones appear, folders that leave the disk are dropped. Applies when you press Save; Rescan stays in the repository manager."
@@ -297,6 +449,41 @@ export function SettingsDialog(): JSX.Element | null {
                 title="Keep the list as it is; stops watching on Save"
               >
                 Stop watching
+              </button>
+            )}
+          </div>
+        </Field>
+        <Field
+          label="Custom editor path (optional)"
+          hint="Executable Aspen offers first in Open in external editor / Open with… (GD's custom-integration preference). Absolute path; empty falls back to the detected editors."
+          tip={'Used by Repository ▸ Open in external editor and the Open with… picker. Saving clears the detection cache so the new entry shows up immediately.'}
+        >
+          <div className="row">
+            <input
+              readOnly
+              placeholder="No custom editor"
+              value={customEditorPath}
+              onClick={async () => {
+                const dir = await call('selectFile')
+                if (dir !== null) setCustomEditorPath(dir)
+              }}
+            />
+            <button
+              className="btn"
+              onClick={async () => {
+                const dir = await call('selectFile')
+                if (dir !== null) setCustomEditorPath(dir)
+              }}
+            >
+              Choose…
+            </button>
+            {customEditorPath.length > 0 && (
+              <button
+                className="mini"
+                onClick={() => setCustomEditorPath('')}
+                title="Remove the custom editor on Save"
+              >
+                Clear
               </button>
             )}
           </div>
@@ -391,6 +578,199 @@ export function SettingsDialog(): JSX.Element | null {
             </span>
           )}
         </div>
+        <div className="test-row">
+          <button
+            className="btn"
+            disabled={loadingModels}
+            title="Asks the endpoint for its model list (GET /models) and offers them above."
+            onClick={() => {
+              setLoadingModels(true)
+              setModels(null)
+              setModelsError(null)
+              void call('listAiModels')
+                .then(list => setModels(list))
+                .catch(err => {
+                  setModels([])
+                  setModelsError(
+                    err instanceof Error ? err.message : String(err)
+                  )
+                })
+                .finally(() => setLoadingModels(false))
+            }}
+          >
+            {loadingModels ? 'Loading…' : 'Load models from endpoint'}
+          </button>
+          {models !== null && models.length > 0 && (
+            <select
+              value={model}
+              onChange={e => setModel(e.target.value)}
+              aria-label="Model from endpoint"
+            >
+              {!models.includes(model) && model.length > 0 && (
+                <option value={model}>{model} (typed)</option>
+              )}
+              {models.map(m => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          )}
+          {models !== null && models.length === 0 && modelsError === null && (
+            <span className="bad">The endpoint returned no models.</span>
+          )}
+          {modelsError !== null && (
+            <span className="bad">{modelsError}</span>
+          )}
+        </div>
+        <h4>BYOK providers</h4>
+        <p className="field-hint">
+          Provider profiles in the spirit of GD's Copilot BYOK: each keeps
+          its own encrypted key, and the active one overrides the Base URL,
+          Model and API key above. Per-row Test uses the row's fresh key or
+          the active provider's stored key.
+        </p>
+        <div className="provider-list">
+          <label className="provider-row">
+            <input
+              type="radio"
+              name="active-provider"
+              checked={activeProviderId === 'legacy'}
+              onChange={() => setActiveProviderId('legacy')}
+            />
+            <span>Legacy fields above</span>
+          </label>
+          {providerRows.map(row => (
+            <div className="provider-row" key={row.id}>
+              <label>
+                <input
+                  type="radio"
+                  name="active-provider"
+                  checked={activeProviderId === row.id}
+                  onChange={() => setActiveProviderId(row.id)}
+                />
+                <span className="provider-label">
+                  {row.label.length > 0 ? row.label : '(unnamed)'}
+                </span>
+              </label>
+              <span className="provider-meta muted">
+                {row.baseUrl} · {row.model}
+                {row.hasKey || (row.key !== undefined && row.key.length > 0)
+                  ? ' · key ✓'
+                  : ''}
+              </span>
+              <button
+                className="mini"
+                onClick={() => {
+                  setProviderRows(rows => rows.filter(p => p.id !== row.id))
+                  if (activeProviderId === row.id) setActiveProviderId('legacy')
+                }}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+        <div className="provider-add">
+          <input
+            placeholder="Label"
+            value={pLabel}
+            onChange={e => setPLabel(e.target.value)}
+            aria-label="Provider label"
+          />
+          <input
+            placeholder="Base URL"
+            value={pBaseUrl}
+            onChange={e => setPBaseUrl(e.target.value)}
+            aria-label="Provider base URL"
+          />
+          <input
+            placeholder="Model"
+            value={pModel}
+            onChange={e => setPModel(e.target.value)}
+            aria-label="Provider model"
+          />
+          <input
+            type="password"
+            placeholder="API key (optional)"
+            value={pKey}
+            onChange={e => setPKey(e.target.value)}
+            aria-label="Provider API key"
+          />
+          <button
+            className="btn"
+            disabled={
+              pLabel.trim().length === 0 || pBaseUrl.trim().length === 0
+            }
+            onClick={() => {
+              setProviderRows(rows => [
+                ...rows,
+                {
+                  id: `p${Date.now().toString(36)}`,
+                  label: pLabel.trim(),
+                  baseUrl: pBaseUrl.trim(),
+                  model: pModel.trim(),
+                  hasKey: false,
+                  ...(pKey.length > 0 ? { key: pKey } : {})
+                }
+              ])
+              setPLabel('')
+              setPBaseUrl('')
+              setPModel('')
+              setPKey('')
+            }}
+          >
+            Add provider
+          </button>
+        </div>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={alwaysUseAiForConflicts}
+            onChange={e => setAlwaysUseAiForConflicts(e.target.checked)}
+          />
+          <span>Always use the AI for conflict resolution</span>
+          <InfoTip text={'GD\u2019s always-use-Copilot preference: with it on, conflicted files go to the AI agent as soon as they appear (once per conflict set) with no nudge. The agent still refuses to guess when it needs an answer.'} />
+        </label>
+        <Field
+          label="GitHub Copilot app path (optional)"
+          hint="Executable used by Repository ▸ Open in Copilot app (GD's copilot-app integration). Absolute path to the app's .exe; empty auto-discovers the usual install locations."
+          tip={'Aspen runs <copilot-app> open <repository> with a 30-second cold-start budget. When the app is missing, a dialog offers gh.io/app.'}
+        >
+          <div className="row">
+            <input
+              readOnly
+              placeholder="Auto-discover"
+              value={copilotAppPath}
+              onClick={async () => {
+                const file = await call('selectFile')
+                if (file !== null) setCopilotAppPath(file)
+              }}
+            />
+            <button
+              className="btn"
+              onClick={async () => {
+                const file = await call('selectFile')
+                if (file !== null) setCopilotAppPath(file)
+              }}
+            >
+              Choose…
+            </button>
+            {copilotAppPath.length > 0 && (
+              <button
+                className="mini"
+                onClick={() => setCopilotAppPath('')}
+                title="Go back to auto-discovery on Save"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </Field>
+        <p className="field-hint">
+          AI output is a suggestion — review resolved conflicts and generated
+          messages before committing.
+        </p>
       </section>
       )}
 
@@ -489,6 +869,111 @@ export function SettingsDialog(): JSX.Element | null {
             ))}
           </select>
         </Field>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={confirmForcePush}
+            onChange={e => setConfirmForcePush(e.target.checked)}
+          />
+          <span>Confirm before force-pushing</span>
+          <InfoTip text={'GD\u2019s force-push confirmation setting. When off, Force push runs straight away \u2014 it still uses --force-with-lease.'} />
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={confirmDiscard}
+            onChange={e => setConfirmDiscard(e.target.checked)}
+          />
+          <span>Confirm before discarding changes</span>
+          <InfoTip text={'GD\u2019s discard confirmations. When off, Discard changes / Discard selected run immediately.'} />
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={confirmRemoveFromDisk}
+            onChange={e => setConfirmRemoveFromDisk(e.target.checked)}
+          />
+          <span>Confirm before moving repository folders to the Recycle Bin</span>
+          <InfoTip text={'GD\u2019s removal confirmations. When off, removing a repository with its folder runs straight away.'} />
+        </label>
+        <Field
+          label="Default branch for new repositories"
+          hint={'Used by git init -b when you create a local repository. Empty or invalid values fall back to main.'}
+        >
+          <input
+            value={defaultBranch}
+            onChange={e => setDefaultBranch(e.target.value)}
+            placeholder="main"
+            aria-label="Default branch for new repositories"
+          />
+        </Field>
+        <Field
+          label="Terminal shell"
+          hint={'Full path to the shell the integrated terminal uses. Empty picks PowerShell 7 / PowerShell / $SHELL automatically.'}
+          tip={'GD\u2019s terminal-shell preference. The path must exist on this machine; Aspen falls back to its automatic choice otherwise.'}
+        >
+          <input
+            value={terminalShell}
+            onChange={e => setTerminalShell(e.target.value)}
+            placeholder={'e.g. C:\\Program Files\\Git\\bin\\bash.exe'}
+            aria-label="Terminal shell"
+          />
+        </Field>
+        <Field
+          label="Uncommitted changes when switching branches"
+          hint={'GD\u2019s checkout strategy: what Aspen does with local changes a branch switch would overwrite.'}
+          tip={'Ask: git decides; if it refuses, a dialog offers Stash & switch or Discard & switch. Stash: local changes are stashed automatically before the switch (find them under Stash).\nCreating a branch carries your changes along either way.'}
+        >
+          <select
+            value={checkoutStrategy}
+            onChange={e =>
+              setCheckoutStrategy(
+                e.target.value === 'stash' ? 'stash' : 'ask'
+              )
+            }
+            aria-label="Uncommitted changes when switching branches"
+          >
+            <option value="ask">Ask me (stash or discard when git refuses)</option>
+            <option value="stash">Always stash first</option>
+          </select>
+        </Field>
+      </section>
+      )}
+
+      {section === 'advanced' && (
+      <section className="settings-section">
+        <h3>Advanced</h3>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={repositoryIndicators}
+            onChange={e => setRepositoryIndicators(e.target.checked)}
+          />
+          <span>Show ahead/behind indicators in the repository list</span>
+          <InfoTip text={'GD\u2019s repository indicators: the sync column of the repository manager shows ↑/↓ counts and upstream-gone chips. Turn off for a quieter list.'} />
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={useGitCredentialManager}
+            onChange={e => setUseGitCredentialManager(e.target.checked)}
+          />
+          <span>Use Git Credential Manager</span>
+          <InfoTip text={'Writes credential.helper=manager to your global git config (GD\u2019s advanced preference). Turn off to unset it and let Aspen\u2019s stored tokens handle authentication.'} />
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={useSystemOpenSsh}
+            onChange={e => setUseSystemOpenSsh(e.target.checked)}
+          />
+          <span>Use system OpenSSH</span>
+          <InfoTip text={'Pins core.sshCommand=ssh in your global git config so git uses the OpenSSH on your PATH (GD\u2019s advanced preference). Turn off to unset it.'} />
+        </label>
+        <span className="field-hint">
+          The credential-helper and ssh-command changes apply to your global
+          git config the next time you save.
+        </span>
       </section>
       )}
 
@@ -536,7 +1021,6 @@ export function SettingsDialog(): JSX.Element | null {
   )
 }
 
-/** Per-account clone-pane cache entry; survives tab switches, not close. */
 interface PaneEntry {
   readonly state: RepoPaneState
   readonly search: string
@@ -571,23 +1055,16 @@ export function CloneDialog(): JSX.Element | null {
       setPanes({})
       return
     }
-    // The destination defaults to the folder used last, then the watch
-    // folder \u2014 the same rule the Create dialog runs, so the Clone verb is
-    // live the moment a URL lands in the box instead of waiting on a picker.
     setBaseDir(
       window.localStorage.getItem('aspen.lastCloneDir') ??
         state.settings?.scanFolder ??
         ''
     )
-    // The tab list must reflect accounts added since the app booted \u2014 and
-    // sign-ins completed from inside this very dialog.
     void store.refreshAccounts()
   }, [state.showClone, store])
 
   useEffect(() => {
     if (!state.showClone) return
-    // Ask main for the folder name so the clone dialog and `git clone`
-    // agree on one rule (picking a hosted row routes through the same path).
     const timer = setTimeout(() => {
       if (url.trim().length === 0) return
       void call('suggestCloneFolder', url)
@@ -597,8 +1074,6 @@ export function CloneDialog(): JSX.Element | null {
     return () => clearTimeout(timer)
   }, [state.showClone, url])
 
-  // A signed-out or vanished tab never stays selected; empty account lists
-  // own the Accounts (sign-in) tab, signed-in users land on their first.
   useEffect(() => {
     if (!state.showClone) return
     if (tab === 'url') return
@@ -635,7 +1110,6 @@ export function CloneDialog(): JSX.Element | null {
           search,
           sort,
           state: {
-            // 'more' appends to whatever was loaded for the same search.
             items: more ? [...(prev[account.id]?.state.items ?? []), ...page.items] : page.items,
             nextCursor: page.nextCursor,
             loading: false,
@@ -659,19 +1133,11 @@ export function CloneDialog(): JSX.Element | null {
     }
   }
 
-  // First view of an account tab fetches its first page automatically. Every
-  // hook of this component sits above the closed-render `return null` below:
-  // a hook beneath it changes the hook count between the closed and open
-  // render, React then throws "Rendered more hooks than during the previous
-  // render", and \u2014 with no error boundary \u2014 the whole window goes blank the
-  // moment Clone is clicked. That is what used to make the Clone verb look
-  // dead from every one of its entry points.
   useEffect(() => {
     if (!state.showClone) return
     if (activeAccount !== null && panes[activeAccount.id] === undefined) {
       void loadPane(activeAccount, '', DEFAULT_SORT, false)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.showClone, activeAccount?.id])
 
   const onSearch = (value: string): void => {
@@ -686,10 +1152,6 @@ export function CloneDialog(): JSX.Element | null {
         state: prev[account.id]?.state ?? EMPTY_PANE
       }
     }))
-    // Both providers search server-side now (GitHub Search API / GitLab
-    // ?search=); the pane re-filters loaded items for instant feedback.
-    // Debounced so typing does not chase the API (GitHub's search has its
-    // own, tighter rate limit).
     if (searchDebounce.current !== null) clearTimeout(searchDebounce.current)
     searchDebounce.current = setTimeout(() => void loadPane(account, value, sort, false), 400)
   }
@@ -701,7 +1163,6 @@ export function CloneDialog(): JSX.Element | null {
     void loadPane(account, search, value, false)
   }
 
-  // All hooks have run: only now is it safe to skip the closed render.
   if (!state.showClone) return null
 
   const derivedName = folderTouched ? folderName : suggested
@@ -814,8 +1275,6 @@ export function CloneDialog(): JSX.Element | null {
             )
           }
           onPick={repo => {
-            // Choosing a row fills the URL through the same suggestion
-            // pipeline as typing one \u2014 the footer Clone then works unchanged.
             setUrl(repo.cloneUrl)
             setFolderTouched(false)
           }}
@@ -870,15 +1329,6 @@ export function CloneDialog(): JSX.Element | null {
   )
 }
 
-/**
- * Fork \u2014 the recovery behind a permission-rejected push and the Repository
- * menu's own verb. Main's preflight already proved the flow can run here
- * (a parseable origin, a free-or-matching `upstream` name, a checked-out
- * branch, at least one GitHub account on the host), so this dialog is just
- * the last question: *into which account?* One click forks the repository,
- * rewires origin \u2192 fork / parent \u2192 upstream, and pushes the current branch
- * (src/main/git/fork.ts).
- */
 export function ForkDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -928,17 +1378,6 @@ export function ForkDialog(): JSX.Element | null {
   )
 }
 
-/**
- * Create / Publish \u2014 one dialog, two modes, mirroring how the Clone dialog
- * already grows a tab per signed-in account. 'new' builds a repository on
- * disk and can take it online in the same breath; 'publish' does the online
- * half for the selected repository that has no origin. The account tabs are
- * the answer to "which one do I publish to" when several accounts are
- * signed in, and each tab's owner dropdown adds that account's
- * organizations / groups. Without write scope the provider's own 403 (made
- * actionable by providerErrorMessage) shows here, not in a toast the user
- * has already lost.
- */
 export function NewRepositoryDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -960,8 +1399,6 @@ export function NewRepositoryDialog(): JSX.Element | null {
   const busy = state.busy === 'create' || state.busy === 'publish'
   const ownerList = activeAccount === null ? null : owners[activeAccount.id] ?? null
 
-  // Fresh fields on every open. The destination defaults to the folder used
-  // last, then the watch folder \u2014 a newcomer who set one never picks again.
   useEffect(() => {
     if (mode === null) return
     setName(publishing ? state.selectedRepo?.name ?? '' : '')
@@ -977,11 +1414,8 @@ export function NewRepositoryDialog(): JSX.Element | null {
         state.settings?.scanFolder ??
         ''
     )
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode])
 
-  // A signed-out or vanished tab never stays selected; empty account lists
-  // own the Accounts (sign-in) tab, exactly like the Clone dialog.
   useEffect(() => {
     if (mode === null) return
     if (tab === 'signin') return
@@ -1000,12 +1434,10 @@ export function NewRepositoryDialog(): JSX.Element | null {
       )
   }
 
-  // First view of an account tab fetches its owners automatically.
   useEffect(() => {
     if (activeAccount !== null && owners[activeAccount.id] === undefined) {
       loadOwners(activeAccount)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, activeAccount?.id])
 
   if (mode === null) return null
@@ -1025,7 +1457,6 @@ export function NewRepositoryDialog(): JSX.Element | null {
     try {
       window.localStorage.setItem('aspen.lastNewRepoDir', baseDir)
     } catch {
-      /* private-mode localStorage \u2014 the default just stays the scan folder */
     }
   }
 
@@ -1230,12 +1661,6 @@ export function NewRepositoryDialog(): JSX.Element | null {
   )
 }
 
-/**
- * Creates a branch from a chosen base: any local branch, a remote-tracking
- * branch (which gets local tracking, like a checkout from the branch list),
- * or \u2014 when opened from History \u2014 the selected commit. The base defaults to
- * the checked-out branch / selected commit but is freely switchable.
- */
 export function NewBranchDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -1251,7 +1676,6 @@ export function NewBranchDialog(): JSX.Element | null {
       setFilter('')
       setBase(defaultBase)
     }
-    // defaultBase only matters when the dialog closes; re-running is harmless.
   }, [state.showNewBranch, defaultBase])
 
   if (!state.showNewBranch) return null
@@ -1362,12 +1786,6 @@ export function NewBranchDialog(): JSX.Element | null {
   )
 }
 
-/**
- * Picks a branch to merge into the checked-out one. The dialog itself is
- * the confirmation (unlike the branch popover's row shortcuts, which route
- * through store.requestMergeBranch); opening it from Repository \u25b8 Merge\u2026 or
- * the branch dropdown's footer item.
- */
 export function MergeBranchDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -1545,12 +1963,6 @@ export function RenameBranchDialog(): JSX.Element | null {
   )
 }
 
-/**
- * "Stash your changes": park every working change \u2014 untracked included \u2014
- * under an optional message. \u2728 describes all dirty paths with the same
- * agent (and cancel channel) as the commit box; leaving the fields empty
- * stashes under git's plain "Aspen on <branch>" label.
- */
 export function StashDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -1653,9 +2065,6 @@ export function StashDialog(): JSX.Element | null {
   )
 }
 
-/** One honest sentence about where the self-update flow stands. Errors and
- *  up-to-date verdicts surface the last answer main gave; downloads report
- *  live progress. Never claims an update Aspen hasn't seen. */
 function updateSummary(update: UpdateState | null, currentVersion: string | null): string {
   if (update === null) {
     return 'Aspen checks GitHub releases a few seconds after launch when that pass is switched on; you can check any time from here.'
@@ -1681,10 +2090,6 @@ function updateSummary(update: UpdateState | null, currentVersion: string | null
   }
 }
 
-/** Where the update flow stands and what you can do about it, as one unit:
- *  the honest status sentence, a live download bar, and the verb that fits
- *  the current phase. Shared by Preferences \u25b8 General and the About card, so
- *  the two can never offer different update buttons. */
 function UpdateRow({
   currentVersion
 }: {
@@ -1697,6 +2102,9 @@ function UpdateRow({
   return (
     <>
       <p className="confirm-message">{updateSummary(update, currentVersion)}</p>
+      {update?.notes !== undefined && update.notes.length > 0 && (
+        <div className="update-notes">{update.notes}</div>
+      )}
       {update?.phase === 'downloading' && (
         <div
           className="update-progress"
@@ -1758,9 +2166,6 @@ export function AboutDialog(): JSX.Element | null {
   const store = useStore()
   const [appVersion, setAppVersion] = useState<string | null>(null)
 
-  // The packaged version, asked from main once per dialog open \u2014 the About
-  // card must report what is actually running, not what package.json said
-  // at the last release cut.
   useEffect(() => {
     if (!state.showAbout) return
     let alive = true
@@ -1769,7 +2174,6 @@ export function AboutDialog(): JSX.Element | null {
         if (alive) setAppVersion(v)
       })
       .catch(() => {
-        /* the line just keeps showing the ellipsis */
       })
     return () => {
       alive = false
@@ -1884,21 +2288,14 @@ export function ConfirmDialog(): JSX.Element | null {
   )
 }
 
-/**
- * The AI merge agent's side of one conflicted file: it thinks, possibly
- * asks, and the answers given here decide the merge. Closing aborts an
- * in-flight turn; a failed turn keeps the typed exchanges and offers a retry.
- */
 export function AiMergeDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
   const merge = state.aiMerge
   const [answers, setAnswers] = useState<Record<string, string>>({})
 
-  // A new question round starts the answer boxes fresh.
   useEffect(() => {
     if (merge !== null && !merge.busy && merge.error === null) setAnswers({})
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [merge?.questions])
 
   if (merge === null) return null

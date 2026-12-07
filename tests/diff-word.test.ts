@@ -22,7 +22,6 @@ describe('parseDiff word-level annotation', () => {
     expect(del?.segments).toBeDefined()
     expect(add?.segments).toBeDefined()
 
-    // Reconstruction must reproduce the original line text exactly.
     expect(del?.segments?.map(s => s.text).join('')).toBe('const value = 1')
     expect(add?.segments?.map(s => s.text).join('')).toBe('const value = 2')
 
@@ -31,7 +30,6 @@ describe('parseDiff word-level annotation', () => {
     const changedAdd = add?.segments?.filter(s => s.changed) ?? []
     expect(changedAdd.map(s => s.text)).toEqual(['2'])
 
-    // The unchanged prefix must not be flagged.
     expect(del?.segments?.[0]).toEqual({ text: 'const value = ', changed: false })
   })
 
@@ -87,7 +85,6 @@ describe('parseDiff multi-file diffs', () => {
 
   it('parses the second file header as meta, not as change lines', () => {
     const lines = parseDiff(TWO_FILES)
-    // The second file's `--- a/b.ts` / `+++ b/b.ts` must NOT become -/+ rows.
     const delTexts = lines.filter(l => l.kind === 'del').map(l => l.text)
     const addTexts = lines.filter(l => l.kind === 'add').map(l => l.text)
     expect(delTexts).toEqual(['const a = 1', 'const b = 1'])

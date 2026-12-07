@@ -3,17 +3,6 @@ import { useStore, useStoreState } from '../store'
 import { conflictedPaths, workflowKindOf, workflowNoun } from '../attention'
 import { Dialog } from './Dialog'
 
-/**
- * The needs-attention modal — centered above the desk, so a merge that
- * stopped on conflicts or a push the remote refused cannot be missed the
- * way an expiring corner toast can. The conflicts phase renders the live
- * conflicted list: the quick `ours` / `theirs` / ✨ AI resolves act in
- * place, a click walks the visitor to that file in the desk, and the
- * moment the last conflict clears the dialog answers the question the
- * operation actually has — finish it, or abandon it. A notice is the
- * quieter sibling: the story, the one verb that fixes it, and a Later that
- * stays honest because the desk keeps showing the state either way.
- */
 export function AttentionDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -56,14 +45,10 @@ export function AttentionDialog(): JSX.Element | null {
     )
   }
 
-  // Conflicts: derive everything from the live status — never a snapshot,
-  // so the dialog and the desk cannot disagree mid-resolution.
   const status = state.status
   if (status === null) return null
   const conflicted = conflictedPaths(status)
   const kind = workflowKindOf(status.inProgress)
-  // The episode is over and nothing is paused; refresh retires the request,
-  // but the paint must not briefly lie.
   if (conflicted.length === 0 && kind === null) return null
   const busy = state.busy !== null
   const batch = state.aiBatch

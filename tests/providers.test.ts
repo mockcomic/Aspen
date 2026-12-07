@@ -133,8 +133,6 @@ describe('mapGitHubIdentity', () => {
 
   it('reports no email for an account without an id or usable address', () => {
     expect(mapGitHubIdentity({ login: 'octo' }, null)?.email).toBeNull()
-    // A bad public email with no usable id still yields nothing — the
-    // noreply alias needs the numeric id GitHub mints at signup.
     expect(
       mapGitHubIdentity({ login: 'octo', email: 'not-an-email' }, null)?.email
     ).toBeNull()
@@ -183,7 +181,6 @@ describe('mapGitHubRepo', () => {
       'a'
     )
     expect(mapped?.isPrivate).toBe(true)
-    // No html_url → the clone URL without the .git suffix is a fine web URL.
     expect(mapped?.webUrl).toBe('https://github.com/o/r')
   })
 
@@ -499,8 +496,6 @@ describe('buildGitLabCreateRepoBody', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Forking — URL shapes, readiness polling, and the provider split.
 
 function apiRes(status: number, json: Record<string, unknown> = {}): ApiResponse {
   return {

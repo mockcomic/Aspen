@@ -1,10 +1,9 @@
 import type { JSX } from 'react'
 import { useStore, useStoreState } from '../store'
 
-export function Toasts(): JSX.Element | null {
+export function Toasts(): JSX.Element {
   const state = useStoreState()
   const store = useStore()
-  if (state.toasts.length === 0) return null
 
   return (
     <div className="toasts" aria-live="polite">

@@ -1,21 +1,17 @@
 import { readFile } from 'fs/promises'
+import type { DiffCheck } from '../../shared/models'
 import { execGit, GitExecError } from './exec'
 import { safeJoin } from './repo-path'
 
-/**
- * Diff helpers. Working-tree diffs are expressed as `<path> vs HEAD` so a
- * single git invocation covers staged and unstaged changes alike; untracked
- * files get a synthesized +diff (git cannot diff them against HEAD).
- */
 export async function getPathDiff(
   repoPath: string,
   path: string,
-  oldPath?: string
+  oldPath?: string,
+  hideWhitespace = false
 ): Promise<string> {
-  // `--` (not `--end-of-options`) is the portable rev/pathspec separator for
-  // git <= 2.43; with it, paths absent from the working tree still diff
-  // correctly instead of erroring out into the synthesized-added fallback.
-  const args = ['diff', '--no-ext-diff', 'HEAD', '-U3', '--']
+  const args = ['diff', '--no-ext-diff']
+  if (hideWhitespace) args.push('-w')
+  args.push('HEAD', '-U3', '--')
   if (oldPath !== undefined) args.push(oldPath)
   args.push(path)
 
@@ -29,9 +25,6 @@ export async function getPathDiff(
       })
     ).stdout
   } catch (err) {
-    // git aborts with exit 128 when the path is absent from the index/working
-    // tree (deleted since the caller's status snapshot, or ignored). Fall
-    // through to the synthesized diff below instead of failing the payload.
     if (!(err instanceof GitExecError)) throw err
     stdout = ''
   }
@@ -40,10 +33,21 @@ export async function getPathDiff(
     return stdout
   }
 
-  // Likely untracked: synthesize an added-file diff from file contents.
-  // The read goes through safeJoin — the path arrives from the renderer, and
-  // `..` segments must not turn this into an arbitrary file read outside the
-  // repository. A path that escapes (or vanished) simply yields no diff.
+  if (hideWhitespace) {
+    // -w swallowed the change. The whole-file synthesis below exists for
+    // untracked files; a file that IS in HEAD only had whitespace changes,
+    // so there is nothing to show.
+    try {
+      await execGit(['rev-parse', '--verify', '--quiet', `HEAD:${path}`], {
+        cwd: repoPath,
+        timeoutMs: 10_000
+      })
+      return ''
+    } catch {
+      // Not in HEAD (untracked) — fall through to the synthesis.
+    }
+  }
+
   try {
     const content = await readFile(safeJoin(repoPath, path))
     const text = content.toString('utf8')
@@ -59,23 +63,25 @@ export async function getPathDiff(
   }
 }
 
-/** Raw unified diff for one file within a commit (vs its first parent). */
 export async function getCommitFileDiff(
   repoPath: string,
   sha: string,
-  path: string
+  path: string,
+  hideWhitespace = false
 ): Promise<string> {
   const base = await commitBase(repoPath, sha)
-  const result = await execGit(
-    ['diff', '--no-ext-diff', base, sha, '-U3', '--', path],
-    { cwd: repoPath, timeoutMs: 30_000 }
-  )
+  const args = ['diff', '--no-ext-diff']
+  if (hideWhitespace) args.push('-w')
+  args.push(base, sha, '-U3', '--', path)
+  const result = await execGit(args, {
+    cwd: repoPath,
+    timeoutMs: 30_000
+  })
   return result.stdout
 }
 
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 
-/** First parent of a commit, or the empty tree for root commits. */
 export async function commitBase(repoPath: string, sha: string): Promise<string> {
   try {
     const out = await execGit(['rev-parse', '--verify', '--quiet', `${sha}^`], {
@@ -90,7 +96,6 @@ export async function commitBase(repoPath: string, sha: string): Promise<string>
   }
 }
 
-/** Name-status listing of files changed by a commit (first-parent). */
 export async function getCommitFileNames(
   repoPath: string,
   sha: string
@@ -103,12 +108,6 @@ export async function getCommitFileNames(
   return parseNameStatusZ(result.stdout)
 }
 
-/**
- * Parse `git diff --name-status -z` output. In the -z format there are no
- * tabs: the status token and each path are separate NUL-terminated records,
- * and renames/copies put the old path in the record right after the new one
- * (e.g. `R100\0new\0old\0M\0other\0`).
- */
 export function parseNameStatusZ(
   output: string
 ): Array<{ path: string; oldPath?: string; code: string }> {
@@ -133,12 +132,6 @@ export function parseNameStatusZ(
   return files
 }
 
-/**
- * The subset of `paths` that currently exists in the index. `git diff HEAD --
- * <paths>` aborts the whole command (exit 128, "no such path in the working
- * tree") on a single path the index does not know, so callers must know which
- * paths are safe to hand to the batched command.
- */
 async function filterIndexedPaths(
   repoPath: string,
   paths: ReadonlyArray<string>
@@ -151,14 +144,11 @@ async function filterIndexedPaths(
   return new Set(result.stdout.split('\0').filter(p => p.length > 0))
 }
 
-/**
- * Combined diff text (vs HEAD) for a set of paths — this is the payload
- * handed to the AI commit-message agent, wrapped in a trust boundary there.
- */
 export async function getPathsDiffText(
   repoPath: string,
   paths: ReadonlyArray<string>,
-  statusByPath: ReadonlyMap<string, { untracked: boolean; oldPath?: string }>
+  statusByPath: ReadonlyMap<string, { untracked: boolean; oldPath?: string }>,
+  hideWhitespace = false
 ): Promise<string> {
   if (paths.length === 0) return ''
 
@@ -169,34 +159,90 @@ export async function getPathsDiffText(
     else candidates.push(p)
   }
 
-  // Files deleted (or newly ignored) after the caller captured its status are
-  // checked in the sidebar but absent from the index; batching them kills the
-  // whole diff, so route them through the per-path fallback which tolerates a
-  // missing file. This also covers the race where a file vanishes between the
-  // index probe and the batched command.
   const indexed = await filterIndexedPaths(repoPath, candidates)
   const tracked = candidates.filter(p => indexed.has(p))
   const stale = candidates.filter(p => !indexed.has(p))
 
   const parts: string[] = []
   if (tracked.length > 0) {
+    const args = ['diff', '--no-ext-diff']
+    if (hideWhitespace) args.push('-w')
+    args.push('HEAD', '-U3', '--end-of-options', ...tracked)
     try {
-      const r = await execGit(
-        ['diff', '--no-ext-diff', 'HEAD', '-U3', '--end-of-options', ...tracked],
-        { cwd: repoPath, timeoutMs: 30_000, successExitCodes: new Set([0, 1]) }
-      )
+      const r = await execGit(args, {
+        cwd: repoPath,
+        timeoutMs: 30_000,
+        successExitCodes: new Set([0, 1])
+      })
       parts.push(r.stdout)
     } catch (err) {
       if (!(err instanceof GitExecError)) throw err
-      for (const p of tracked) parts.push(await getPathDiff(repoPath, p))
+      for (const p of tracked) parts.push(await getPathDiff(repoPath, p, undefined, hideWhitespace))
     }
   }
   for (const p of stale) {
-    parts.push(await getPathDiff(repoPath, p))
+    parts.push(await getPathDiff(repoPath, p, undefined, hideWhitespace))
   }
   for (const p of synthesized) {
-    parts.push(await getPathDiff(repoPath, p))
+    parts.push(await getPathDiff(repoPath, p, undefined, hideWhitespace))
   }
 
   return parts.join('')
+}
+
+/**
+ * Parses `git diff --check` output lines of the form
+ * `path:line: message` (trailing whitespace, conflict markers, etc.).
+ */
+export function parseDiffCheckOutput(stdout: string): DiffCheck[] {
+  const checks: DiffCheck[] = []
+  for (const m of stdout.matchAll(/^(.+?):(\d+): (.+)$/gm)) {
+    const line = Number.parseInt(m[2] ?? '', 10)
+    if (!Number.isFinite(line) || line <= 0) continue
+    checks.push({ line, message: (m[3] ?? '').trim() })
+  }
+  return checks
+}
+
+/**
+ * "Diff check marks" (GitHub Desktop's diff-check) — whitespace errors and
+ * leftover conflict markers in the working tree vs HEAD, per file.
+ */
+export async function getDiffChecks(
+  repoPath: string,
+  path?: string
+): Promise<DiffCheck[]> {
+  const args = ['diff', '--no-ext-diff', '--check', 'HEAD']
+  if (path !== undefined && path.length > 0) args.push('--', path)
+  try {
+    const r = await execGit(args, {
+      cwd: repoPath,
+      timeoutMs: 30_000,
+      successExitCodes: new Set([0, 1, 2])
+    })
+    return parseDiffCheckOutput(r.stdout)
+  } catch (err) {
+    if (err instanceof GitExecError) {
+      return parseDiffCheckOutput(err.result.stdout)
+    }
+    throw err
+  }
+}
+
+/**
+ * Stage exactly the selected lines of a file (GD's line-level diff selection
+ * feeding the assisted-commit flow): the caller builds the patch with
+ * buildSelectionPatch; `--recount` lets git fix hunk counts, `-` reads the
+ * patch from stdin.
+ */
+export async function applySelectionPatch(
+  repoPath: string,
+  patch: string
+): Promise<string> {
+  const r = await execGit(['apply', '--cached', '--recount', '-'], {
+    cwd: repoPath,
+    timeoutMs: 30_000,
+    input: patch
+  })
+  return r.stdout
 }

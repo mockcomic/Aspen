@@ -1,4 +1,3 @@
-/** Bytes as a human-readable size, the one formatter shared by diff and preview. */
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`
   const units = ['KB', 'MB', 'GB']

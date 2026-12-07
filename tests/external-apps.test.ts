@@ -18,12 +18,6 @@ import {
 
 vi.mock('child_process', () => ({ spawn: vi.fn() }))
 
-/**
- * Detection is pure over injected probes: commands resolve from a fixed
- * table, paths from a set. The electron-bound launcher and the PATH walker
- * against a real disk are exercised by hand; everything that decides *what
- * the dropdown may show* is here.
- */
 
 function stubDeps(options: {
   commands?: Readonly<Record<string, string>>
@@ -51,7 +45,6 @@ function app(detected: DetectedApp): string {
   return detected.app.id
 }
 
-/** Where a launch spec actually points, for the real-machine log line. */
 function launchTarget(launch: LaunchSpec): string {
   if (launch.kind === 'exec') return launch.command
   if (launch.kind === 'cmdShim') return launch.shim
@@ -109,13 +102,6 @@ describe('detectExternalApps — win32', () => {
   })
 })
 
-/**
- * A fork's compatibility shim on PATH must not make a foreign row detected
- * with a launcher that runs the fork: Cursor ships `codeBin\code.cmd`
- * (invoking Cursor.exe) on PATH ahead of real VS Code's bin, and the
- * "Visual Studio Code" row opened Cursor. The gate rejects the hit, so the
- * row either falls through to VS Code's own install layout or disappears.
- */
 describe('detectExternalApps — win32 PATH-shim attribution', () => {
   const CURSOR_CODE_SHIM =
     'C:\\Users\\t\\AppData\\Local\\Programs\\cursor\\resources\\app\\codeBin\\code.cmd'
@@ -145,7 +131,6 @@ describe('detectExternalApps — win32 PATH-shim attribution', () => {
       'win32'
     )
     expect(apps.find(a => a.app.id === 'code')?.launch).toEqual({ kind: 'cmdShim', shim: VSCODE_CMD })
-    // The cursor row keeps its own (correctly attributed) shim.
     expect(apps.find(a => a.app.id === 'cursor')?.launch).toEqual({ kind: 'cmdShim', shim: cursorCmd })
   })
 
@@ -222,8 +207,6 @@ describe('shimTargetExe', () => {
 
 describe('detectExternalApps — darwin', () => {
   it('always offers the Finder and prefers a bundle over a CLI shim', async () => {
-    // Bundle paths follow the *probed* platform (posix), never the host's —
-    // macAppBundle builds them with pathPosix, like the findCommand note.
     const bundle = pathPosix.join('/Applications', 'Zed.app')
     const apps = await detectExternalApps(
       stubDeps({
@@ -235,7 +218,6 @@ describe('detectExternalApps — darwin', () => {
     expect(apps.map(app)).toEqual(['files', 'zed'])
     expect(apps[0].app.label).toBe('Finder')
     expect(apps[0].launch).toEqual({ kind: 'macFolder' })
-    // The bundle wins even though the CLI also resolves.
     expect(apps[1].launch).toEqual({ kind: 'macOpen', appName: bundle })
   })
 
@@ -313,7 +295,6 @@ describe('detectExternalApps — linux', () => {
 describe('openDetected — cmdShim launch', () => {
   const spawnMock = vi.mocked(spawn)
 
-  /** A child that "spawns" on the next microtask, like a real detached helper. */
   function fakeChild(): EventEmitter {
     const child = new EventEmitter() as EventEmitter & { unref(): void }
     child.unref = () => undefined
@@ -335,9 +316,6 @@ describe('openDetected — cmdShim launch', () => {
       },
       'C:\\Users\\t\\My Repo'
     )
-    // cmd's /s rule strips the first and last quote after /c, so the whole
-    // command is wrapped once more with each part quoted; verbatim args stop
-    // Node from escaping those quotes away.
     expect(spawnMock).toHaveBeenCalledWith(
       'cmd.exe',
       [
@@ -368,9 +346,6 @@ describe('openDetected — cmdShim launch', () => {
 })
 
 describe('findCommand', () => {
-  /** Candidate paths follow the *rules'* platform, never the host's: the
-   *  walker joins win32 rules with win32 semantics and POSIX rules with
-   *  POSIX, so these expectations hold on every host. */
   const j = (...segments: string[]): string => pathPosix.join(...segments)
   const jw = (...segments: string[]): string => pathWin32.join(...segments)
   const pathVar = (...dirs: string[]): string => dirs.join(':')
@@ -415,8 +390,6 @@ describe('findCommand', () => {
   })
 
   it('skips the unspawnable extensionless shim and takes the .cmd', async () => {
-    // VS Code's bin ships `code`, `code.cmd` and `Code.exe`; only the
-    // extensionless file on disk must not count as the command.
     const rules = win(new Set([jw('C:\\bin', 'code'), jw('C:\\bin', 'code.cmd')]))
     expect(await findCommand('code', [], rules)).toBe(jw('C:\\bin', 'code.cmd'))
   })
@@ -448,10 +421,6 @@ describe('findCommand', () => {
 })
 
 describe('real-machine detection', () => {
-  // The same code path the IPC handler runs, against this machine's actual
-  // PATH and disk. Which editors answer is machine-specific by design, so
-  // only invariants are asserted: unique ids, well-formed rows, and a file
-  // manager whenever the platform guarantees one.
   it('returns a well-formed list (and a file manager on win/mac)', async () => {
     resetDetectedAppsCache()
     const apps = await getDetectedApps(true)

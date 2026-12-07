@@ -12,14 +12,6 @@ import {
   retargetToFork
 } from '../src/main/git/fork'
 
-/**
- * Integration coverage for the fork flow's git halves (src/main/git/fork.ts):
- * the pre-API checks, the remote swap, and the pull-request URL resolution.
- * Every remote is a github.com-shaped URL that is never contacted — the
- * default-branch read goes through `symbolic-ref refs/remotes/<remote>/HEAD`,
- * exactly what a clone or fetch leaves behind — so the suite needs no network.
- * Each test gets a fresh one-commit repository.
- */
 
 const PARENT = 'https://github.com/parent/repo.git'
 const FORK_CLONE_URL = 'https://github.com/octo/repo.git'
@@ -65,8 +57,6 @@ async function newRepo(): Promise<void> {
 }
 
 beforeAll(() => {
-  // Isolate from the developer's global/system config, like the other
-  // git-integration suites.
   process.env['GIT_CONFIG_GLOBAL'] = join(tmpdir(), 'aspen-fork-no-global-config')
   process.env['GIT_CONFIG_SYSTEM'] = join(tmpdir(), 'aspen-fork-no-system-config')
 })
@@ -178,8 +168,6 @@ describe('pullRequestUrlFor', () => {
   })
 
   it('treats an upstream that duplicates the origin as same-repo', async () => {
-    // An `upstream` registered with the very same URL (only reachable before
-    // precheck runs, e.g. a hand-made config) must not become a fork head.
     await setRemote('origin', PARENT)
     await setRemote('upstream', 'https://github.com/parent/repo')
     const sha = await commitTip()
