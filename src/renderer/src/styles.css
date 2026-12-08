@@ -2355,11 +2355,20 @@ select {
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: scale(0.98);
+    transform: translateX(24px);
   }
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+@keyframes toast-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
   }
 }
 
@@ -2394,6 +2403,10 @@ select {
 
 .toast {
   animation: toast-in var(--motion-layer) var(--ease-arrive) both;
+}
+
+.toast.toast-out {
+  animation: toast-out var(--motion-fast) ease-out both;
 }
 
 

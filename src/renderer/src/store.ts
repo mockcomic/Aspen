@@ -133,6 +133,8 @@ export interface Toast {
   readonly kind: 'info' | 'error' | 'success'
   readonly text: string
   readonly actions?: ReadonlyArray<ToastAction>
+  /** Set while the exit fade plays; dismissToast removes the toast shortly after. */
+  readonly leaving?: boolean
 }
 
 export interface ConfirmRequest {
@@ -713,7 +715,14 @@ export class AppStore {
   }
 
   dismissToast(id: number): void {
-    this.update({ toasts: this.state.toasts.filter(t => t.id !== id) })
+    const current = this.state.toasts.find(t => t.id === id)
+    if (current === undefined || current.leaving === true) return
+    this.update({
+      toasts: this.state.toasts.map(t => (t.id === id ? { ...t, leaving: true } : t))
+    })
+    setTimeout(() => {
+      this.update({ toasts: this.state.toasts.filter(t => t.id !== id) })
+    }, 160) // the exit fade is --motion-fast (140ms); remove just after it ends
   }
 
   celebrate(kind: CelebrationKind): void {
