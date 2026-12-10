@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   appRegistrationUrl,
   appSetupSteps,
+  deviceStartFailureMessage,
   oauthInstanceLabel,
   oauthInstanceRoot,
   OAUTH_CALLBACK_URL
@@ -89,6 +90,31 @@ describe('appRegistrationUrl', () => {
     expect(appRegistrationUrl('github', 'https://ghe.corp.example/api/v3')).toBe(
       'https://ghe.corp.example/settings/developer/applications'
     )
+  })
+})
+
+describe('deviceStartFailureMessage', () => {
+  it('blames the server, not the client id, on a 5xx', () => {
+    const msg = deviceStartFailureMessage('https://github.com', 500)
+    expect(msg).toContain('github.com errored (HTTP 500)')
+    expect(msg).toContain('server error')
+    expect(msg).toContain('personal access token')
+    expect(msg).not.toContain('Enable Device Flow')
+  })
+
+  it('still blames the client id on a 404 from the cloud host', () => {
+    const msg = deviceStartFailureMessage('https://github.com', 404)
+    expect(msg).toContain('refused the device sign-in start (HTTP 404)')
+    expect(msg).toContain('Enable Device Flow')
+  })
+
+  it('names the instance in both flavors', () => {
+    expect(deviceStartFailureMessage('https://ghe.corp.example', 404)).toContain(
+      'ghe.corp.example has no OAuth App'
+    )
+    const msg = deviceStartFailureMessage('https://ghe.corp.example', 502)
+    expect(msg).toContain('ghe.corp.example errored (HTTP 502)')
+    expect(msg).not.toContain('Enable Device Flow')
   })
 })
 

@@ -53,6 +53,29 @@ export function appRegistrationUrl(
     : `${root}/settings/developer/applications`
 }
 
+export function deviceStartFailureMessage(root: string, status: number): string {
+  if (status >= 500) {
+    // A 5xx from the device/code endpoint is the server failing, not a bad
+    // client id — blaming the OAuth App here sends users on a wild goose chase.
+    let host = root
+    try {
+      host = new URL(root).host
+    } catch {
+      /* keep the raw root as the label */
+    }
+    return (
+      `${host} errored (HTTP ${status}) while starting the one-time-code sign-in — ` +
+      `that is ${host}'s own server error, not your client id. ` +
+      'Wait a few minutes and press “Sign in with GitHub” again, or sign in with a personal access token.'
+    )
+  }
+  const hint =
+    root.toLowerCase() === CLOUD_ROOT.github
+      ? 'Check the OAuth App’s client id under Preferences → Accounts — it must have “Enable Device Flow” ticked.'
+      : `${root} has no OAuth App with that id. Register one on that server — tick “Enable Device Flow”, the callback URL may be anything — and paste its id under Preferences → Accounts, or sign in with a personal access token.`
+  return `GitHub refused the device sign-in start (HTTP ${status}). ${hint}`
+}
+
 export function appSetupSteps(
   provider: AccountProvider,
   instance?: string

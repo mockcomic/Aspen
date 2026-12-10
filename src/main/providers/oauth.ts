@@ -20,6 +20,7 @@ import {
   parseCallbackParams,
   pkceMaterial
 } from './oauth-urls'
+import { deviceStartFailureMessage } from '../../shared/oauth-setup'
 
 
 interface PendingSignIn {
@@ -157,11 +158,7 @@ async function beginGitHubDevice(
     scope: 'repo'
   })
   if (!res.ok) {
-    const hint =
-      root.toLowerCase() === 'https://github.com'
-        ? 'Check the OAuth App\u2019s client id under Preferences \u2192 Accounts \u2014 it must have \u201cEnable Device Flow\u201d ticked.'
-        : `${root} has no OAuth App with that id. Register one on that server \u2014 tick \u201cEnable Device Flow\u201d, the callback URL may be anything \u2014 and paste its id under Preferences \u2192 Accounts, or sign in with a personal access token.`
-    throw new Error(`GitHub refused the device sign-in start (HTTP ${res.status}). ${hint}`)
+    throw new Error(deviceStartFailureMessage(root, res.status))
   }
   const deviceCode = str(res.json.device_code)
   const userCode = str(res.json.user_code)
