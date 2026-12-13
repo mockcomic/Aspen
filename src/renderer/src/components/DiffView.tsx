@@ -264,7 +264,13 @@ export function DiffView({
   }
 
   const isModel = preview?.kind === 'model'
-  if (isBinaryDiff(diff)) {
+  // A mixed patch (a binary file alongside textual changes — e.g. a stash
+  // holding both) renders its text with the binary warning inline; only a
+  // purely binary diff takes the binary screen.
+  const hasTextChanges = lines.some(
+    l => l.kind === 'add' || l.kind === 'del' || l.kind === 'ctx'
+  )
+  if (isBinaryDiff(diff) && !hasTextChanges) {
     if (preview !== undefined && preview !== null) {
       if (
         preview.kind === 'image' &&

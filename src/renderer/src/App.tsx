@@ -81,7 +81,8 @@ import {
   CertTrustDialog,
   LfsMissingDialog,
   CopilotAppNotFoundDialog,
-  CheckoutStrategyDialog
+  CheckoutStrategyDialog,
+  StashApplyBlockedDialog
 } from './components/GitDialogs'
 import { SubmodulesDialog } from './components/SubmodulesDialog'
 import { RepoManagerDialog } from './components/RepoManagerDialog'
@@ -425,6 +426,7 @@ export function App(): JSX.Element {
       <SubmodulesDialog />
       <CopilotAppNotFoundDialog />
       <CheckoutStrategyDialog />
+      <StashApplyBlockedDialog />
       <ThankYouDialog />
       <RenameBranchDialog />
       <StashDialog />

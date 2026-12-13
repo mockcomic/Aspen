@@ -105,7 +105,12 @@ export function parseDiff(text: string): DiffLine[] {
     }
   }
 
-  if (binary && lines.length > 0) {
+  // A patch that mixes a binary file with textual changes keeps its text —
+  // only a purely binary patch collapses to the warning + meta lines.
+  if (
+    binary &&
+    !lines.some(l => l.kind === 'add' || l.kind === 'del' || l.kind === 'ctx')
+  ) {
     return lines.filter(l => l.kind === 'warning' || l.kind === 'meta')
   }
 

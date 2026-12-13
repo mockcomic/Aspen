@@ -1,5 +1,10 @@
+import { existsSync } from 'fs'
+import { rename, rm } from 'fs/promises'
+import type { StashApplyResult } from '../../shared/stash'
+import { capStashMessage, classifyStashApplyError } from '../../shared/stash'
 import type { StashEntry } from '../../shared/models'
-import { execGit } from './exec'
+import { execGit, GitExecError } from './exec'
+import { safeJoin } from './repo-path'
 import { getStatus } from './status'
 
 const FIELD_SEP = ''
@@ -79,24 +84,122 @@ function stashRef(index: number): string {
   return `stash@{${index}}`
 }
 
+async function runStashApply(
+  repoPath: string,
+  verb: 'apply' | 'pop',
+  index: number,
+  withIndex: boolean
+): Promise<StashApplyResult> {
+  const args: string[] = ['stash', verb]
+  if (withIndex) args.push('--index')
+  args.push(stashRef(index))
+  try {
+    await execGit(args, { cwd: repoPath, timeoutMs: 60_000 })
+    return { applied: true }
+  } catch (err) {
+    if (!(err instanceof GitExecError)) throw err
+    const failure = classifyStashApplyError(
+      err.result.stderr,
+      err.result.stdout
+    )
+    if (failure !== null) return { applied: false, failure }
+    // git exited non-zero without one of the known rejection patterns: if it
+    // left conflict state behind, that is a real merge conflict — report it
+    // so the renderer can hand the files to the conflict flow instead of
+    // dead-ending on a raw error.
+    try {
+      const status = await getStatus(repoPath)
+      if (status.conflictCount > 0) {
+        return {
+          applied: false,
+          failure: {
+            kind: 'merge-conflict',
+            paths: status.files
+              .filter(f => f.kind === 'conflicted')
+              .map(f => f.path),
+            message: capStashMessage(err.result.stdout || err.result.stderr)
+          }
+        }
+      }
+    } catch {
+      // The status probe failed — fall through and rethrow the original error.
+    }
+    throw err
+  }
+}
+
 export async function applyStash(
   repoPath: string,
-  index: number
-): Promise<void> {
-  await execGit(['stash', 'apply', '--index', stashRef(index)], {
-    cwd: repoPath,
-    timeoutMs: 60_000
-  })
+  index: number,
+  opts?: { readonly withIndex?: boolean }
+): Promise<StashApplyResult> {
+  return runStashApply(repoPath, 'apply', index, opts?.withIndex !== false)
 }
 
 export async function popStash(
   repoPath: string,
-  index: number
+  index: number,
+  opts?: { readonly withIndex?: boolean }
+): Promise<StashApplyResult> {
+  return runStashApply(repoPath, 'pop', index, opts?.withIndex !== false)
+}
+
+const BACKUP_SUFFIX = '.stash-backup'
+
+/**
+ * Rename each existing colliding path to `<path>.stash-backup` so a stash
+ * apply can restore the stashed copies. Returns the backup names (repo
+ * relative). Missing paths are skipped.
+ */
+export async function stashSetAsideCollisions(
+  repoPath: string,
+  paths: ReadonlyArray<string>
+): Promise<string[]> {
+  const moved: string[] = []
+  for (const rel of paths) {
+    const target = safeJoin(repoPath, rel)
+    if (!existsSync(target)) continue
+    let suffix = BACKUP_SUFFIX
+    let backup = `${target}${suffix}`
+    for (let n = 2; existsSync(backup); n += 1) {
+      suffix = `${BACKUP_SUFFIX}.${n}`
+      backup = `${target}${suffix}`
+    }
+    try {
+      await rename(target, backup)
+    } catch (err) {
+      throw new Error(
+        `Could not move ${rel} aside: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      )
+    }
+    moved.push(`${rel}${suffix}`)
+  }
+  return moved
+}
+
+/**
+ * Delete each existing colliding path so a stash apply can restore the
+ * stashed copies. The local copies are lost. Missing paths are skipped.
+ */
+export async function stashDiscardCollisions(
+  repoPath: string,
+  paths: ReadonlyArray<string>
 ): Promise<void> {
-  await execGit(['stash', 'pop', '--index', stashRef(index)], {
-    cwd: repoPath,
-    timeoutMs: 60_000
-  })
+  for (const rel of paths) {
+    const target = safeJoin(repoPath, rel)
+    if (!existsSync(target)) continue
+    try {
+      await rm(target, { recursive: true, force: true })
+    } catch (err) {
+      throw new Error(
+        `Could not delete local ${rel}: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      )
+    }
+  }
 }
 
 export async function dropStash(

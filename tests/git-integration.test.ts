@@ -30,7 +30,9 @@ import {
   listStashes,
   popStash,
   setStashMessage,
-  stashAll
+  stashAll,
+  stashDiscardCollisions,
+  stashSetAsideCollisions
 } from '../src/main/git/stash'
 import { resolveConflict, stagePaths, unstagePaths } from '../src/main/git/staging'
 import { getPathsDiffText } from '../src/main/git/diff'
@@ -528,6 +530,116 @@ describe('git integration', () => {
     await dropStash(repo, 0)
     expect(await listStashes(repo)).toHaveLength(0)
     expect(readFileSync(join(repo, 'body-check.txt'), 'utf8')).toBe('v1\n')
+    await resetClean()
+  })
+
+  it('blocks a stash restore when the stashed staged file exists in the index, and recovers without --index', async () => {
+    await resetClean()
+    write('build.bat', 'stashed\n')
+    await stagePaths(repo, ['build.bat'])
+    await stashAll(repo, 'staged build.bat')
+    // Land the same path in the index so the stash's staged state collides.
+    write('build.bat', 'local\n')
+    await commitAll('add build.bat')
+
+    const blocked = await applyStash(repo, 0)
+    expect(blocked.applied).toBe(false)
+    if (!blocked.applied) {
+      expect(blocked.failure.kind).toBe('index-conflict')
+      expect(blocked.failure.paths).toContain('build.bat')
+    }
+    // The stash survives a rejected restore.
+    expect(await listStashes(repo)).toHaveLength(1)
+
+    // git's own suggestion: apply without --index → add/add conflict.
+    const retry = await applyStash(repo, 0, { withIndex: false })
+    expect(retry.applied).toBe(false)
+    if (!retry.applied) {
+      expect(retry.failure.kind).toBe('merge-conflict')
+      expect(retry.failure.paths).toContain('build.bat')
+    }
+    expect((await getStatus(repo)).conflictCount).toBe(1)
+    // A conflicted apply keeps the entry so nothing is lost.
+    expect(await listStashes(repo)).toHaveLength(1)
+
+    await resolveConflict(repo, 'build.bat', 'theirs')
+    await commitAll('resolve build.bat')
+    await dropStash(repo, 0)
+    await resetClean()
+  })
+
+  it('pop without --index reports the conflict and keeps the entry', async () => {
+    await resetClean()
+    write('pop.bat', 'stashed\n')
+    await stagePaths(repo, ['pop.bat'])
+    await stashAll(repo, 'staged pop.bat')
+    write('pop.bat', 'local\n')
+    await commitAll('add pop.bat')
+
+    const popped = await popStash(repo, 0, { withIndex: false })
+    expect(popped.applied).toBe(false)
+    if (!popped.applied) {
+      expect(popped.failure.kind).toBe('merge-conflict')
+      expect(popped.failure.paths).toContain('pop.bat')
+    }
+    expect((await getStatus(repo)).conflictCount).toBe(1)
+    // git keeps the entry when the apply conflicts.
+    expect(await listStashes(repo)).toHaveLength(1)
+
+    await resolveConflict(repo, 'pop.bat', 'ours')
+    await commitAll('resolve pop.bat')
+    await dropStash(repo, 0)
+    await resetClean()
+  })
+
+  it('moves colliding untracked files aside to restore a stash', async () => {
+    await resetClean()
+    write('fresh.txt', 'stashed\n')
+    await stashAll(repo, 'untracked fresh.txt')
+    write('fresh.txt', 'local\n')
+
+    const blocked = await applyStash(repo, 0)
+    expect(blocked.applied).toBe(false)
+    if (!blocked.applied) {
+      expect(blocked.failure.kind).toBe('untracked-collision')
+      expect(blocked.failure.paths).toEqual(['fresh.txt'])
+    }
+
+    const moved = await stashSetAsideCollisions(repo, ['fresh.txt'])
+    expect(moved).toEqual(['fresh.txt.stash-backup'])
+
+    const applied = await applyStash(repo, 0)
+    expect(applied.applied).toBe(true)
+    expect(readFileSync(join(repo, 'fresh.txt'), 'utf8')).toBe('stashed\n')
+    expect(readFileSync(join(repo, 'fresh.txt.stash-backup'), 'utf8')).toBe(
+      'local\n'
+    )
+    expect(await listStashes(repo)).toHaveLength(1)
+
+    await dropStash(repo, 0)
+    await resetClean()
+  })
+
+  it('discards colliding local copies to restore the stash version', async () => {
+    await resetClean()
+    write('fresh2.txt', 'stashed\n')
+    await stashAll(repo, 'untracked fresh2.txt')
+    write('fresh2.txt', 'local\n')
+
+    const blocked = await applyStash(repo, 0)
+    expect(blocked.applied).toBe(false)
+    if (!blocked.applied) {
+      expect(blocked.failure.kind).toBe('untracked-collision')
+      expect(blocked.failure.paths).toEqual(['fresh2.txt'])
+    }
+
+    await stashDiscardCollisions(repo, ['fresh2.txt'])
+    const applied = await applyStash(repo, 0)
+    expect(applied.applied).toBe(true)
+    expect(readFileSync(join(repo, 'fresh2.txt'), 'utf8')).toBe('stashed\n')
+    expect(existsSync(join(repo, 'fresh2.txt.stash-backup'))).toBe(false)
+
+    await dropStash(repo, 0)
     await resetClean()
   })
 

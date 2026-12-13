@@ -116,6 +116,7 @@ import {
   type SecretScanResult
 } from '../../shared/secret-scan'
 import { isLocalChangesRejection } from '../../shared/checkout'
+import type { StashApplyFailure } from '../../shared/stash'
 import {
   buildChatSystemPrompt,
   trimChatHistory,
@@ -145,6 +146,18 @@ export interface ConfirmRequest {
   readonly altLabel?: string
   readonly onAlt?: () => void
   readonly onConfirm: () => void
+}
+
+/**
+ * A stash restore that git rejected in a recoverable way (see
+ * `shared/stash.ts`); the blocked-restore dialog offers the ways through.
+ */
+export interface StashApplyBlockedPlan {
+  readonly repoPath: string
+  readonly verb: 'apply' | 'pop'
+  readonly index: number
+  readonly label: string
+  readonly failure: StashApplyFailure
 }
 
 export type DeskView =
@@ -259,6 +272,11 @@ export interface AppState {
   readonly deskFilterBarOpen: boolean
   readonly fileChecks: ReadonlyArray<DiffCheck>
   readonly selectedStashIndex: number | null
+  /** The selected stash's patch; `'…'` is DiffView's loading sentinel. */
+  readonly stashDiff: string | null
+  readonly stashDiffError: string | null
+  /** The stash index `stashDiff`/`stashDiffError` belong to; cache key. */
+  readonly stashDiffIndex: number | null
   readonly scopeAdds: number
   readonly scopeDels: number
   readonly scopeLoading: boolean
@@ -319,6 +337,7 @@ export interface AppState {
     readonly name: string
     readonly fromRemote?: string
   } | null
+  readonly stashApplyBlocked: StashApplyBlockedPlan | null
   readonly issueDetail: IssueDetail | null
   readonly issueDetailBusy: boolean
   readonly mentionables: ReadonlyArray<string>
@@ -417,6 +436,9 @@ const initialState: AppState = {
   deskFilterBarOpen: true,
   fileChecks: [],
   selectedStashIndex: null,
+  stashDiff: null,
+  stashDiffError: null,
+  stashDiffIndex: null,
   scopeAdds: 0,
   scopeDels: 0,
   scopeLoading: false,
@@ -474,6 +496,7 @@ const initialState: AppState = {
   chatMessages: [],
   chatBusy: false,
   checkoutStrategy: null,
+  stashApplyBlocked: null,
   issueDetail: null,
   issueDetailBusy: false,
   mentionables: [],
@@ -1211,6 +1234,9 @@ export class AppStore {
       mergeBranchOpen: false,
       showStash: false,
       selectedStashIndex: null,
+      stashDiff: null,
+      stashDiffError: null,
+      stashDiffIndex: null,
   scopeAdds: 0,
   scopeDels: 0,
   scopeLoading: false,
@@ -1976,15 +2002,28 @@ export class AppStore {
       const stashes = await call('listStashes', repo.path)
       if (this.state.selectedRepo?.path !== repo.path) return
       const sel = this.state.selectedStashIndex
+      const next =
+        sel !== null && stashes.some(s => s.index === sel)
+          ? sel
+          : stashes[0]?.index ?? null
       this.update({
         stashes,
-        selectedStashIndex:
-          sel !== null && stashes.some(s => s.index === sel)
-            ? sel
-            : stashes[0]?.index ?? null
+        selectedStashIndex: next,
+        // The selection moved (or vanished), so the diff cached for the old
+        // one no longer describes what is selected — drop it; the Stash desk
+        // reloads the new selection when it is visible.
+        ...(next !== sel
+          ? { stashDiff: null, stashDiffError: null, stashDiffIndex: null }
+          : {})
       })
     } catch {
-      this.update({ stashes: [], selectedStashIndex: null })
+      this.update({
+        stashes: [],
+        selectedStashIndex: null,
+        stashDiff: null,
+        stashDiffError: null,
+        stashDiffIndex: null
+      })
     }
   }
 
@@ -2118,6 +2157,47 @@ export class AppStore {
 
   selectStash(index: number | null): void {
     this.update({ selectedStashIndex: index })
+    if (index === null) {
+      this.update({
+        stashDiff: null,
+        stashDiffError: null,
+        stashDiffIndex: null
+      })
+      return
+    }
+    this.loadStashDiff(index)
+  }
+
+  /**
+   * Loads one stash's patch into the Stash desk's diff pane. `'…'` is
+   * DiffView's loading sentinel; `stashDiffIndex` keys the cache and guards
+   * against a late response for a stash the user already left.
+   */
+  loadStashDiff(index: number): void {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    this.update({ stashDiffIndex: index, stashDiff: '…', stashDiffError: null })
+    void (async () => {
+      try {
+        const diff = await call('getStashDiff', repo.path, index)
+        if (
+          this.state.selectedRepo?.path === repo.path &&
+          this.state.selectedStashIndex === index
+        ) {
+          this.update({ stashDiff: diff, stashDiffError: null })
+        }
+      } catch (err) {
+        if (
+          this.state.selectedRepo?.path === repo.path &&
+          this.state.selectedStashIndex === index
+        ) {
+          this.update({
+            stashDiff: null,
+            stashDiffError: err instanceof Error ? err.message : String(err)
+          })
+        }
+      }
+    })()
   }
 
 
@@ -5293,7 +5373,12 @@ export class AppStore {
       this.update({
         showStash: false,
         view: 'stash',
-        selectedStashIndex: 0
+        selectedStashIndex: 0,
+        // The new stash lands at index 0 and every older entry shifts down;
+        // open its diff fresh instead of showing a stale cache.
+        stashDiff: null,
+        stashDiffError: null,
+        stashDiffIndex: null
       })
     }
     return ok
@@ -5394,9 +5479,154 @@ export class AppStore {
       )
       return
     }
+    const verb: 'apply' | 'pop' = pop ? 'pop' : 'apply'
+    const outcome: { failure: StashApplyFailure | null } = { failure: null }
     void this.runGit(async () => {
-      await call(pop ? 'popStash' : 'applyStash', repo.path, entry.index)
-    }, pop ? 'stash-pop' : 'stash-apply').then(() => void this.refreshStashes())
+      const result = await call(
+        pop ? 'popStash' : 'applyStash',
+        repo.path,
+        entry.index
+      )
+      if (!result.applied) outcome.failure = result.failure
+    }, pop ? 'stash-pop' : 'stash-apply').then(() => {
+      this.invalidateStashDiffCache()
+      void this.refreshStashes()
+      this.raiseStashOutcome(
+        repo.path,
+        verb,
+        entry.index,
+        entry.label,
+        outcome.failure
+      )
+    })
+  }
+
+  /**
+   * Applying or popping renumbers the stash list; the same index can name
+   * different content afterwards, so drop the cached diff and let the
+   * desk reload whatever the selection names now.
+   */
+  private invalidateStashDiffCache(): void {
+    this.update({
+      stashDiff: null,
+      stashDiffError: null,
+      stashDiffIndex: null
+    })
+  }
+
+  /**
+   * Route the outcome of a stash apply/pop: a known rejection opens the
+   * blocked-restore dialog; real merge conflicts hand the files to the
+   * conflict flow; success (and unexpected errors) leave the dialog alone.
+   */
+  private raiseStashOutcome(
+    repoPath: string,
+    verb: 'apply' | 'pop',
+    index: number,
+    label: string,
+    failure: StashApplyFailure | null
+  ): void {
+    if (failure === null) return
+    if (failure.kind === 'merge-conflict') {
+      const status = this.state.status
+      if (status !== null && status.conflictCount > 0) {
+        this.maybeRaiseConflicts(status, true)
+      }
+      return
+    }
+    this.update({
+      stashApplyBlocked: { repoPath, verb, index, label, failure }
+    })
+  }
+
+  setStashApplyBlocked(plan: StashApplyBlockedPlan | null): void {
+    this.update({ stashApplyBlocked: plan })
+  }
+
+  viewBlockedStashChanges(): void {
+    const plan = this.state.stashApplyBlocked
+    if (plan === null) return
+    this.selectStash(plan.index)
+    this.update({ stashApplyBlocked: null })
+    this.setView('stash')
+  }
+
+  /**
+   * Run one of the blocked-restore dialog's actions, then retry the stash.
+   * A retry that is blocked again reopens the dialog with the fresh
+   * explanation; a clean retry closes it; an unexpected error toasts and
+   * leaves the dialog open so another way out can be picked.
+   */
+  async resolveStashBlocked(
+    strategy: 'without-index' | 'set-aside' | 'discard-local' | 'retry'
+  ): Promise<void> {
+    const plan = this.state.stashApplyBlocked
+    const repo = this.state.selectedRepo
+    if (plan === null || repo === null || repo.path !== plan.repoPath) return
+    this.update({ busy: 'stash-resolve' })
+    const outcome: { failure: StashApplyFailure | null; moved: string[] } = {
+      failure: null,
+      moved: []
+    }
+    try {
+      if (strategy === 'set-aside') {
+        outcome.moved = await call(
+          'stashSetAsideCollisions',
+          repo.path,
+          plan.failure.paths
+        )
+      } else if (strategy === 'discard-local') {
+        await call('stashDiscardCollisions', repo.path, plan.failure.paths)
+      }
+      const result = await call(
+        plan.verb === 'pop' ? 'popStash' : 'applyStash',
+        repo.path,
+        plan.index,
+        strategy !== 'without-index'
+      )
+      if (!result.applied) outcome.failure = result.failure
+      this.update({ busy: null })
+      this.invalidateStashDiffCache()
+      await this.refresh()
+      await this.refreshStashes()
+      if (outcome.failure === null) {
+        this.update({ stashApplyBlocked: null })
+        const movedNote =
+          outcome.moved.length > 0
+            ? ` Local copies moved to ${outcome.moved.join(', ')}.`
+            : ''
+        this.toast(
+          'success',
+          plan.verb === 'pop'
+            ? `Stash restored and removed from the stash list.${movedNote}`
+            : `Stash changes restored.${movedNote}`
+        )
+        return
+      }
+      this.update({ stashApplyBlocked: null })
+      this.raiseStashOutcome(
+        repo.path,
+        plan.verb,
+        plan.index,
+        plan.label,
+        outcome.failure
+      )
+    } catch (err) {
+      this.update({ busy: null })
+      await this.refresh()
+      const message = err instanceof Error ? err.message : String(err)
+      const status = this.state.status
+      if (
+        status !== null &&
+        status.conflictCount > 0 &&
+        /conflict/i.test(message)
+      ) {
+        this.update({ stashApplyBlocked: null })
+        this.maybeRaiseConflicts(status, true)
+      } else {
+        this.toast('error', message)
+      }
+    }
   }
 
   dropStash(entry: StashEntry): void {
@@ -5412,7 +5642,12 @@ export class AppStore {
           this.update({ confirm: null })
           void this.runGit(async () => {
             await call('dropStash', repo.path, entry.index)
-          }, 'stash-drop').then(() => void this.refreshStashes())
+          }, 'stash-drop').then(() => {
+            // Dropping renumbers the stash list — invalidate the diff cache
+            // the same way restoreStash does.
+            this.invalidateStashDiffCache()
+            void this.refreshStashes()
+          })
         }
       }
     })

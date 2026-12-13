@@ -16,6 +16,7 @@ import {
   type ContextMenuState
 } from './ContextMenu'
 import { ConfettiBurst, useCelebration } from './Celebration'
+import { DiffView } from './DiffView'
 import { useJustArmed } from '../motion'
 import rawEmojiDb from '../../../shared/emoji-db.json'
 import {
@@ -1068,7 +1069,16 @@ export function StashQueue(): JSX.Element {
         <div
           key={entry.label}
           className={`stash-row${state.selectedStashIndex === entry.index ? ' selected' : ''}`}
+          tabIndex={0}
           onClick={() => store.selectStash(entry.index)}
+          onKeyDown={e => {
+            // Keys pressed inside the row's Apply/Pop/Drop buttons belong to
+            // the buttons; only the row itself acts as the select control.
+            if (e.target !== e.currentTarget) return
+            if (e.key !== 'Enter' && e.key !== ' ') return
+            e.preventDefault()
+            store.selectStash(entry.index)
+          }}
         >
           <span className="stash-message" title={entry.message}>
             {entry.message || entry.label}
@@ -1115,6 +1125,16 @@ export function StashDetail(): JSX.Element {
   const state = useStoreState()
   const store = useStore()
   const entry = state.stashes.find(s => s.index === state.selectedStashIndex)
+  const repoPath = state.selectedRepo?.path ?? null
+  // Keep the pane's diff in step with the selection: opening the desk with a
+  // selection, reselecting after a cache invalidation, or switching repos all
+  // land here. loadStashDiff keys its cache by index and sets it
+  // synchronously, so this cannot re-fire mid-load or in a loop.
+  useEffect(() => {
+    if (entry !== undefined && state.stashDiffIndex !== entry.index) {
+      store.loadStashDiff(entry.index)
+    }
+  }, [entry?.index, state.stashDiffIndex, repoPath, store])
   if (entry === undefined) {
     return (
       <div className="diff-view empty-diff">
@@ -1167,6 +1187,18 @@ export function StashDetail(): JSX.Element {
         restores and removes it. A restore needs a clean working directory —
         commit or discard current changes first.
       </p>
+      <div className="stash-detail-diff">
+        <DiffView
+          diff={state.stashDiffIndex === entry.index ? state.stashDiff : '…'}
+          title={entry.label}
+          error={state.stashDiffError}
+          findSignal={state.findSignal}
+          tabSize={state.settings?.diffTabSize ?? 4}
+          onRetry={() => store.loadStashDiff(entry.index)}
+          emptyTitle="No changes to show"
+          emptyHint="This stash has no readable text changes."
+        />
+      </div>
     </div>
   )
 }

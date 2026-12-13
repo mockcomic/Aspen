@@ -58,6 +58,7 @@ import type { PackageScripts } from './scripts'
 import type { ReflogEntry } from './reflog'
 import type { CliShimResult } from './cli-shim'
 import type { SubmoduleEntry } from './submodule'
+import type { StashApplyResult } from './stash'
 import type { CopilotAppOpenResult } from './copilot-app'
 import type { UpdateCheckResult } from './updates'
 
@@ -178,9 +179,23 @@ export interface RequestResponseChannels {
 
   listStashes: (repoPath: string) => StashEntry[]
   stashAll: (repoPath: string, message?: string) => void
-  applyStash: (repoPath: string, index: number) => void
-  popStash: (repoPath: string, index: number) => void
+  applyStash: (
+    repoPath: string,
+    index: number,
+    withIndex?: boolean
+  ) => StashApplyResult
+  popStash: (
+    repoPath: string,
+    index: number,
+    withIndex?: boolean
+  ) => StashApplyResult
   dropStash: (repoPath: string, index: number) => void
+  stashSetAsideCollisions: (
+    repoPath: string,
+    paths: ReadonlyArray<string>
+  ) => string[]
+  stashDiscardCollisions: (repoPath: string, paths: ReadonlyArray<string>) => void
+  getStashDiff: (repoPath: string, index: number) => string
   summarizeStash: (repoPath: string, index: number) => GeneratedCommitMessage
   setStashMessage: (
     repoPath: string,

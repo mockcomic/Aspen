@@ -64,8 +64,9 @@ parsing → cancellable request).
   cherry-pick / revert with conflict count and **Continue** / **Abort**;
   per-file *ours / theirs / done* resolution buttons.
 - **Stash** — stash all changes (including untracked) under an optional
-  message (subject + description, stored on the stash commit itself), and
-  apply / pop / drop entries from the sidebar. ✨ **Summarize** describes an
+  message (subject + description, stored on the stash commit itself);
+  clicking an entry shows its full changes in the main pane, and Apply / Pop
+  / Drop live on the row. ✨ **Summarize** describes an
   existing entry's stored diff with the AI agent and rewrites its message in
   place, replaying the original author, committer and date.
 - **Diff viewer** — unified **or split** view, line wrap toggle, word-level

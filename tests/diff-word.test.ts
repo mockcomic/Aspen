@@ -101,3 +101,46 @@ describe('parseDiff multi-file diffs', () => {
     expect(dels[1].oldNo).toBe(2)
   })
 })
+
+describe('parseDiff binary patches', () => {
+  it('collapses a purely binary patch to warning and meta lines', () => {
+    const lines = parseDiff(
+      [
+        'diff --git a/img.png b/img.png',
+        'index 111..222 100644',
+        'Binary files a/img.png and b/img.png differ'
+      ].join('\n')
+    )
+    expect(lines.length).toBeGreaterThan(0)
+    expect(lines.every(l => l.kind === 'meta' || l.kind === 'warning')).toBe(true)
+    expect(lines.some(l => l.kind === 'warning')).toBe(true)
+  })
+
+  it('keeps textual changes in a patch that also holds a binary file', () => {
+    const lines = parseDiff(
+      [
+        'diff --git a/a.ts b/a.ts',
+        'index 111..222 100644',
+        '--- a/a.ts',
+        '+++ b/a.ts',
+        '@@ -1 +1 @@',
+        '-const a = 1',
+        '+const a = 2',
+        'diff --git a/img.png b/img.png',
+        'index 333..444 100644',
+        'Binary files a/img.png and b/img.png differ'
+      ].join('\n')
+    )
+    expect(lines.filter(l => l.kind === 'add').map(l => l.text)).toEqual([
+      'const a = 2'
+    ])
+    expect(lines.filter(l => l.kind === 'del').map(l => l.text)).toEqual([
+      'const a = 1'
+    ])
+    expect(
+      lines.some(
+        l => l.kind === 'warning' && l.text.startsWith('Binary files')
+      )
+    ).toBe(true)
+  })
+})

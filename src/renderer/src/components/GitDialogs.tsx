@@ -333,6 +333,199 @@ export function CheckoutStrategyDialog(): JSX.Element | null {
 }
 
 /**
+ * Aspen's stash restore-blocked dialog: git refused `stash apply/pop` with a
+ * recoverable rejection (the stashed staged state collides with the current
+ * index, an untracked file collides with a working-tree copy, or a partial
+ * apply left local changes behind). Offer the verified ways through instead
+ * of a raw error toast. Merge conflicts never reach here — the store routes
+ * them to the conflict flow.
+ */
+export function StashApplyBlockedDialog(): JSX.Element | null {
+  const state = useStoreState()
+  const store = useStore()
+  const blocked = state.stashApplyBlocked
+
+  if (blocked === null || blocked.failure.kind === 'merge-conflict') {
+    return null
+  }
+
+  const { failure, verb, label } = blocked
+  const busy = state.busy !== null
+  const paths = failure.paths
+  const close = (): void => store.setStashApplyBlocked(null)
+  const raw = <pre className="hook-failed-output">{failure.message}</pre>
+
+  if (failure.kind === 'index-conflict') {
+    return (
+      <Dialog
+        title={`Can't restore ${label}`}
+        width={480}
+        onClose={close}
+        footer={
+          <>
+            <button className="btn" onClick={close}>
+              Cancel
+            </button>
+            <button
+              className="btn"
+              onClick={() => store.viewBlockedStashChanges()}
+            >
+              View stash changes
+            </button>
+            <button
+              className="btn primary"
+              disabled={busy}
+              onClick={() => void store.resolveStashBlocked('without-index')}
+              title="git stash apply/pop without --index — the staged state is not rebuilt"
+            >
+              Apply without staging
+            </button>
+          </>
+        }
+      >
+        <p>
+          git couldn't rebuild the staged state from <strong>{label}</strong>
+          {paths.length > 0
+            ? ` — ${paths.join(', ')} already ${
+                paths.length === 1 ? 'exists' : 'exist'
+              } in your index.`
+            : '.'}
+        </p>
+        <ul>
+          <li>
+            <strong>Apply without staging</strong> merges the stash's changes
+            into your working tree without restoring its staged state. If both
+            sides added the same file, git marks it conflicted and you can
+            resolve it in the Changes view.
+          </li>
+          <li>
+            The stash entry is kept: a clean apply{' '}
+            {verb === 'pop' ? 'removes it' : 'leaves it in the stash list'}; a
+            conflict keeps it either way.
+          </li>
+        </ul>
+        {raw}
+      </Dialog>
+    )
+  }
+
+  if (failure.kind === 'untracked-collision') {
+    return (
+      <Dialog
+        title={`Can't restore ${label}`}
+        width={480}
+        onClose={close}
+        footer={
+          <>
+            <button className="btn" onClick={close}>
+              Cancel
+            </button>
+            <button
+              className="btn"
+              onClick={() => store.viewBlockedStashChanges()}
+            >
+              View stash changes
+            </button>
+            <button
+              className="btn"
+              disabled={busy}
+              onClick={() => void store.resolveStashBlocked('discard-local')}
+              title="Deletes your local copies — only the stash's versions remain"
+            >
+              Discard mine &amp; apply
+            </button>
+            <button
+              className="btn primary"
+              disabled={busy}
+              onClick={() => void store.resolveStashBlocked('set-aside')}
+            >
+              Move mine aside &amp; apply
+            </button>
+          </>
+        }
+      >
+        <p>
+          <strong>{label}</strong> holds{' '}
+          {paths.length > 1
+            ? `${paths.length} files`
+            : 'a copy of a file'}{' '}
+          that {paths.length > 1 ? 'already exist' : 'already exists'} in your
+          working tree, so git stopped before restoring the stash.
+        </p>
+        {paths.length > 0 && (
+          <ul>
+            {paths.map(path => (
+              <li key={path}>
+                <code>{path}</code>
+              </li>
+            ))}
+          </ul>
+        )}
+        <ul>
+          <li>
+            <strong>Move mine aside &amp; apply</strong> renames your local
+            copies to <code>&lt;name&gt;.stash-backup</code> and restores the
+            stash's versions — both survive.
+          </li>
+          <li>
+            <strong>Discard mine &amp; apply</strong> deletes your local
+            copies first; only the stash's versions remain.
+          </li>
+        </ul>
+        {raw}
+      </Dialog>
+    )
+  }
+
+  // local-changes
+  return (
+    <Dialog
+      title={`Can't restore ${label}`}
+      width={480}
+      onClose={close}
+      footer={
+        <>
+          <button className="btn" onClick={close}>
+            Cancel
+          </button>
+          <button
+            className="btn"
+            onClick={() => store.viewBlockedStashChanges()}
+          >
+            View stash changes
+          </button>
+          <button
+            className="btn primary"
+            disabled={busy}
+            onClick={() => void store.resolveStashBlocked('retry')}
+          >
+            Retry
+          </button>
+        </>
+      }
+    >
+      <p>
+        git applied part of <strong>{label}</strong> and then stopped: your
+        local changes
+        {paths.length > 0 ? ` to ${paths.join(', ')}` : ''} would be
+        overwritten by the rest of the stash.
+      </p>
+      <ul>
+        <li>
+          Commit or discard those partial changes first — the stash entry is
+          still in the stash list.
+        </li>
+        <li>
+          <strong>Retry</strong> restores the stash again once the working
+          tree is clear.
+        </li>
+      </ul>
+      {raw}
+    </Dialog>
+  )
+}
+
+/**
  * GD's ui/copilot-app/copilot-app-not-found-dialog: the GitHub Copilot app
  * could not be found; offer the marketing page + the settings override.
  */

@@ -54,18 +54,23 @@ describe('toast lifecycle', () => {
       { label: 'Restart now', onClick: () => {} }
     ])
     const [ok, err, acted] = store.getSnapshot().toasts.slice(-3)
+    // dismissToast replaces each toast with a new object — the store is
+    // immutable — so re-read by id instead of asserting on the captured
+    // references, the same lookup tests 1, 2 and 4 use.
+    const leavingOf = (id: number): boolean | undefined =>
+      store.getSnapshot().toasts.find(t => t.id === id)?.leaving
 
     vi.advanceTimersByTime(5_000)
-    expect(ok.leaving).toBe(true)
-    expect(err.leaving).toBeUndefined()
-    expect(acted.leaving).toBeUndefined()
+    expect(leavingOf(ok.id)).toBe(true)
+    expect(leavingOf(err.id)).toBeUndefined()
+    expect(leavingOf(acted.id)).toBeUndefined()
 
     vi.advanceTimersByTime(4_000)
-    expect(err.leaving).toBe(true)
-    expect(acted.leaving).toBeUndefined()
+    expect(leavingOf(err.id)).toBe(true)
+    expect(leavingOf(acted.id)).toBeUndefined()
 
     vi.advanceTimersByTime(11_000)
-    expect(acted.leaving).toBe(true)
+    expect(leavingOf(acted.id)).toBe(true)
 
     vi.advanceTimersByTime(160)
     expect(store.getSnapshot().toasts.length).toBe(0)

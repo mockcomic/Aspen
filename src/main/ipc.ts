@@ -95,7 +95,9 @@ import {
   listStashes,
   popStash,
   setStashMessage,
-  stashAll
+  stashAll,
+  stashDiscardCollisions,
+  stashSetAsideCollisions
 } from './git/stash'
 import {
   appendGitignoreRules,
@@ -908,14 +910,29 @@ const handlers: Handlers = {
   async stashAll(repoPath: string, message?: string) {
     await stashAll(repoPath, message)
   },
-  async applyStash(repoPath: string, index: number) {
-    await applyStash(repoPath, index)
+  async applyStash(repoPath: string, index: number, withIndex?: boolean) {
+    return applyStash(repoPath, index, { withIndex })
   },
-  async popStash(repoPath: string, index: number) {
-    await popStash(repoPath, index)
+  async popStash(repoPath: string, index: number, withIndex?: boolean) {
+    return popStash(repoPath, index, { withIndex })
   },
   async dropStash(repoPath: string, index: number) {
     await dropStash(repoPath, index)
+  },
+  async stashSetAsideCollisions(
+    repoPath: string,
+    paths: ReadonlyArray<string>
+  ) {
+    return stashSetAsideCollisions(repoPath, paths)
+  },
+  async stashDiscardCollisions(
+    repoPath: string,
+    paths: ReadonlyArray<string>
+  ) {
+    await stashDiscardCollisions(repoPath, paths)
+  },
+  async getStashDiff(repoPath: string, index: number) {
+    return getStashDiff(repoPath, index)
   },
 
   async getBranches(repoPath: string) {

@@ -5,6 +5,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcResult } from '../src/shared/models'
+import type { StashApplyResult } from '../src/shared/stash'
 
 
 const userData = mkdtempSync(join(tmpdir(), 'aspen-e2e-userdata-'))
@@ -542,6 +543,92 @@ describe('cloneRepository', () => {
   it('refuses a name that cannot be a folder', async () => {
     const r = await invoke('cloneRepository', `${gh.baseUrl}/services/seed.git`, reposParent, 'bad/name')
     expect(errorOf(r)).toMatch(/cannot be a folder/)
+  })
+})
+
+describe('getStashDiff', () => {
+  it('returns the stash patch with untracked files included', async () => {
+    const repo = await newLocalRepo('stash-diff')
+    writeFileSync(join(repo, 'app.ts'), 'export const x = 2\n')
+    writeFileSync(join(repo, 'untracked.txt'), 'fresh\n')
+    await execGit(
+      ['stash', 'push', '--include-untracked', '-m', 'parked'],
+      { cwd: repo, timeoutMs: 30_000 }
+    )
+    const diff = dataOf<string>(await invoke('getStashDiff', repo, 0))
+    expect(diff).toContain('diff --git a/app.ts b/app.ts')
+    expect(diff).toContain('export const x = 2')
+    expect(diff).toContain('untracked.txt')
+    expect(diff).toContain('fresh')
+  })
+
+  it('errors for a stash index that does not exist', async () => {
+    const repo = await newLocalRepo('stash-diff-bad-index')
+    writeFileSync(join(repo, 'app.ts'), 'export const x = 3\n')
+    await execGit(['stash', 'push', '-m', 'one'], {
+      cwd: repo,
+      timeoutMs: 30_000
+    })
+    const r = await invoke('getStashDiff', repo, 2)
+    expect(errorOf(r).length).toBeGreaterThan(0)
+  })
+})
+
+describe('stash apply blocking', () => {
+  it('returns a structured blocked result over the changed channels', async () => {
+    const repo = await newLocalRepo('stash-blocked')
+    writeFileSync(join(repo, 'build.bat'), 'stashed\n')
+    await execGit(['add', 'build.bat'], { cwd: repo, timeoutMs: 10_000 })
+    okCall(await invoke('stashAll', repo, 'staged build.bat'))
+    writeFileSync(join(repo, 'build.bat'), 'local\n')
+    await execGit(['add', 'build.bat'], { cwd: repo, timeoutMs: 10_000 })
+    await execGit(['commit', '-q', '-m', 'add build.bat'], {
+      cwd: repo,
+      timeoutMs: 10_000
+    })
+
+    const blocked = dataOf<StashApplyResult>(
+      await invoke('applyStash', repo, 0)
+    )
+    expect(blocked.applied).toBe(false)
+    if (!blocked.applied) {
+      expect(blocked.failure.kind).toBe('index-conflict')
+      expect(blocked.failure.paths).toContain('build.bat')
+    }
+
+    // Set-aside on a missing path is a no-op, not an error.
+    expect(
+      dataOf<string[]>(
+        await invoke('stashSetAsideCollisions', repo, ['nope.txt'])
+      )
+    ).toEqual([])
+  })
+
+  it('moves an untracked collision aside and restores the stash', async () => {
+    const repo = await newLocalRepo('stash-aside')
+    writeFileSync(join(repo, 'fresh.txt'), 'stashed\n')
+    okCall(await invoke('stashAll', repo, 'untracked fresh'))
+    writeFileSync(join(repo, 'fresh.txt'), 'local\n')
+
+    const blocked = dataOf<StashApplyResult>(
+      await invoke('applyStash', repo, 0)
+    )
+    if (blocked.applied) {
+      throw new Error('expected the apply to be blocked')
+    }
+    expect(blocked.failure.kind).toBe('untracked-collision')
+    expect(blocked.failure.paths).toEqual(['fresh.txt'])
+
+    expect(
+      dataOf<string[]>(
+        await invoke('stashSetAsideCollisions', repo, ['fresh.txt'])
+      )
+    ).toEqual(['fresh.txt.stash-backup'])
+
+    const applied = dataOf<StashApplyResult>(
+      await invoke('applyStash', repo, 0)
+    )
+    expect(applied).toEqual({ applied: true })
   })
 })
 

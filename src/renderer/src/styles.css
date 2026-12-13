@@ -4138,6 +4138,11 @@ img.account-avatar {
   background: var(--bg-hover);
 }
 
+.stash-row:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
 .stash-row.selected {
   background: var(--bg-selected);
   color: var(--row-on-accent);
@@ -4169,8 +4174,10 @@ img.account-avatar {
 
 .stash-detail {
   flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   padding: 16px;
-  max-width: 640px;
 }
 
 .stash-detail-head {
@@ -4210,6 +4217,14 @@ img.account-avatar {
   color: var(--text-muted);
   line-height: 1.5;
   user-select: text;
+}
+
+.stash-detail-diff {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 .resolve-help {
