@@ -6,7 +6,6 @@ import { posix as pathPosix, win32 as pathWin32 } from 'path'
 import type { ExternalApp } from '../shared/models'
 import { getPublicSettings } from './settings'
 
-
 export type ExternalPlatform = 'win32' | 'darwin' | 'linux'
 
 export type LaunchSpec =
@@ -31,7 +30,6 @@ export interface DetectDeps {
   readonly env: NodeJS.ProcessEnv
   readonly home: string
 }
-
 
 interface PlatformProbe {
   readonly commands?: ReadonlyArray<string>
@@ -203,7 +201,6 @@ export const LINUX_FILE_MANAGERS: ReadonlyArray<{
   { command: 'caja', id: 'files-caja', label: 'Caja' }
 ]
 
-
 function macAppBundle(name: string, deps: DetectDeps): string[] {
   return [
     pathPosix.join('/Applications', `${name}.app`),
@@ -347,7 +344,6 @@ export async function detectExternalApps(
   return [...files, ...editors]
 }
 
-
 export interface CommandRules {
   readonly platform: ExternalPlatform
   readonly env: NodeJS.ProcessEnv
@@ -384,7 +380,6 @@ export async function findCommand(
   }
   return null
 }
-
 
 export function openDetected(detected: DetectedApp, repoPath: string): Promise<void> {
   const spec = detected.launch
@@ -448,7 +443,6 @@ function runUntilExit(
   })
 }
 
-
 let cache: DetectedApp[] | null = null
 
 function nodeDeps(): DetectDeps {
@@ -503,9 +497,7 @@ function currentPlatform(): ExternalPlatform {
 export async function getDetectedApps(refresh: boolean): Promise<DetectedApp[]> {
   if (!refresh && cache !== null) return cache
   const detected = await detectExternalApps(nodeDeps(), currentPlatform())
-  // GD's integrations preference: a custom editor path wins the Open-with list.
-  // Best-effort: without electron's app (tests) or a broken store, fall back
-  // to the detected list alone.
+
   let custom = ''
   try {
     custom = (await getPublicSettings()).customEditorPath.trim()

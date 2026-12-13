@@ -5,7 +5,6 @@ import { isAutoRefreshEnabled } from './settings'
 import { REPO_CHANGED_CHANNEL } from '../shared/ipc'
 import { shouldIgnore } from './watch-filter'
 
-
 const DEBOUNCE_MS = 300
 
 let watcher: FSWatcher | null = null

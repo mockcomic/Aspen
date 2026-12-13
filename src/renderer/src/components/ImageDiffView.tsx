@@ -5,12 +5,6 @@ import {
   type ImageDiffMode
 } from '../../../shared/image-diff'
 
-/**
- * Aspen's image diff (GD's ui/diff/image-diffs + models/diff/image-diff.ts):
- * Two-up, Swipe, Onion skin and Highlight differences over the old (HEAD)
- * and new (worktree/index) versions of an image file.
- */
-
 const DIFF_THRESHOLD = 8
 
 function useObjectUrl(
@@ -55,7 +49,6 @@ function drawScaled(
   return ctx.getImageData(0, 0, width, height)
 }
 
-/** GD's "Difference" mode: per-pixel delta rendered as a red heat map. */
 function DifferenceCanvas({
   oldUrl,
   newUrl

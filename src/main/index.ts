@@ -38,7 +38,7 @@ if (!app.requestSingleInstanceLock()) {
       if (window.isMinimized()) window.restore()
       window.focus()
     }
-    // `github open <path>` / `github clone [-b <br>] <url>` (GD CLI verbs).
+
     void handleCliCommand(parseCliArgs(argv.slice(1)))
   })
 

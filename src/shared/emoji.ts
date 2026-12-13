@@ -1,8 +1,3 @@
-/**
- * Emoji database helpers (GD's lib/read-emoji.ts + emoji-autocompletion-
- * provider): the gemoji JSON rides bundled; these pure functions build the
- * shortcode map and drive `:shortcode:` completion in the commit summary.
- */
 
 export interface EmojiEntry {
   readonly emoji: string
@@ -16,11 +11,6 @@ interface RawEmoji {
   readonly description?: string
 }
 
-/**
- * Flatten the gemoji array into {emoji, shortcodes} entries. Entries
- * without a unicode character (GitHub custom emoji like :shipit:) are
- * skipped — they have no glyph to insert.
- */
 export function buildEmojiDb(
   raw: ReadonlyArray<RawEmoji | null | undefined>
 ): ReadonlyArray<EmojiEntry> {
@@ -43,18 +33,12 @@ export function buildEmojiDb(
   return out
 }
 
-/**
- * The shortcode being typed at the caret (`:wor` → "wor"), or null when
- * the caret is not inside a `:word` token. The closing colon is optional
- * so completion works while typing.
- */
 export function emojiShortcodeAt(text: string, caret: number): string | null {
   const before = text.slice(0, Math.max(0, caret))
   const match = /:([A-Za-z0-9_+-]*):?$/.exec(before)
   return match !== null ? (match[1] ?? '').toLowerCase() : null
 }
 
-/** Matches by shortcode substring (or glyph); capped for the dropdown. */
 export function filterEmojiDb(
   db: ReadonlyArray<EmojiEntry>,
   query: string,
@@ -71,7 +55,6 @@ export function filterEmojiDb(
     .slice(0, limit)
 }
 
-/** Replace the `:word` token ending at `caret` with the emoji glyph. */
 export function applyEmojiShortcode(
   text: string,
   caret: number,

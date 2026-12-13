@@ -8,11 +8,6 @@ function authorKey(name: string, email: string): string {
   return `${name.toLowerCase()} <${email.toLowerCase()}>`
 }
 
-/**
- * Builds the trailer block for co-authors — one
- * `Co-authored-by: Name <email>` line per author, deduplicated and
- * skipping incomplete entries. Returns '' when there is nothing to add.
- */
 export function buildCoAuthorTrailers(
   coAuthors: ReadonlyArray<CoAuthor>
 ): string {
@@ -30,11 +25,6 @@ export function buildCoAuthorTrailers(
   return lines.join('\n')
 }
 
-/**
- * Appends a trailer block to a commit message with a blank-line
- * separator, skipping trailers the message already contains. Returns the
- * message unchanged when the block is empty or fully duplicated.
- */
 export function appendTrailers(message: string, trailerBlock: string): string {
   const block = trailerBlock.trim()
   if (block.length === 0) return message
@@ -55,10 +45,6 @@ export function appendTrailers(message: string, trailerBlock: string): string {
   return `${prefix}${fresh.join('\n')}`
 }
 
-/**
- * Parses the Co-authored-by trailers already present in a commit message
- * (e.g. when amending), deduplicated, in message order.
- */
 export function parseCoAuthorTrailers(message: string): CoAuthor[] {
   const authors: CoAuthor[] = []
   const seen = new Set<string>()

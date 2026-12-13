@@ -5,7 +5,6 @@ import { join } from 'path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { collectModelResources } from '../src/main/git/preview'
 
-
 let root = ''
 
 beforeAll(async () => {

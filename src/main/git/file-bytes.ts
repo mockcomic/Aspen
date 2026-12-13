@@ -2,7 +2,6 @@ import { spawn } from 'child_process'
 import { readFile, stat } from 'fs/promises'
 import { safeJoin } from './repo-path'
 
-
 export interface FileBytes {
   readonly byteLength: number
   readonly bytes: Buffer | null

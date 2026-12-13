@@ -1,7 +1,4 @@
 #!/bin/sh
-# Run Aspen (production build) with a clean environment, immune to
-# ELECTRON_RUN_AS_NODE inherited from VS Code/Cursor/harness shells.
-# macOS/Linux counterpart of scripts/Aspen.cmd.
 set -e
 cd "$(dirname "$0")/.."
 unset ELECTRON_RUN_AS_NODE electron_run_as_node

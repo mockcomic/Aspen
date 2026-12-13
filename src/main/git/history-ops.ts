@@ -11,16 +11,6 @@ export interface TodoCommit {
   readonly summary: string
 }
 
-/**
- * Builds the `git rebase -i` todo list that moves `toMoveShas` right before
- * `beforeCommitSha` (or to the end of the history when null).
- *
- * `commitsNewestFirst` is the log range the rebase will replay, oldest entry
- * last — the same shape GitHub Desktop's reorder.ts consumes. The algorithm
- * mirrors it: commits to move are held until the anchor commit is seen (so
- * their relative order survives), then replayed at the anchor; anything after
- * the anchor is replayed last.
- */
 export function buildReorderTodo(
   commitsNewestFirst: ReadonlyArray<TodoCommit>,
   toMoveShas: ReadonlySet<string>,
@@ -31,7 +21,6 @@ export function buildReorderTodo(
   const heldBeforeBase: TodoCommit[] = []
   const afterReorder: TodoCommit[] = []
 
-  // Traversed oldest → newest, like the replay order git will use.
   for (let i = commitsNewestFirst.length - 1; i >= 0; i--) {
     const commit = commitsNewestFirst[i]
     if (toMoveShas.has(commit.sha)) {
@@ -74,12 +63,6 @@ export function buildReorderTodo(
   return lines
 }
 
-/**
- * Builds the todo list that squashes `toSquashShas` onto `squashOntoSha`:
- * the onto commit is picked, every other selected commit squashes into it,
- * and the rest of the range replays unchanged. Mirrors GitHub Desktop's
- * squash.ts ordering rules.
- */
 export function buildSquashTodo(
   commitsNewestFirst: ReadonlyArray<TodoCommit>,
   toSquashShas: ReadonlySet<string>,
@@ -135,18 +118,12 @@ export function buildSquashTodo(
 }
 
 interface RangeResult {
-  /** Log range (newest first) from the anchor commit to HEAD. */
+
   commits: ReadonlyArray<TodoCommit>
-  /** Commit just before the oldest changed commit, or null at the root. */
+
   lastRetained: string | null
 }
 
-/**
- * Loads the replay range for an interactive rebase over `anchors` (the
- * commits that will be moved or squashed) plus optional `extra` (the anchor
- * commit the move/squash targets). The range starts just before the oldest
- * affected commit so the rebase never drops anything.
- */
 async function loadRange(
   repoPath: string,
   anchors: ReadonlySet<string>,
@@ -168,8 +145,7 @@ async function loadRange(
   const relevant = log.filter(
     c => anchors.has(c.sha) || (extra !== null && c.sha === extra)
   )
-  // log is newest-first and `relevant` preserves that order, so its last
-  // entry is the oldest affected commit — the range starts just before it.
+
   const oldest = relevant[relevant.length - 1]
   const oldestIndexInLog = log.indexOf(oldest)
   const lastRetained =
@@ -214,11 +190,6 @@ function tempFile(prefix: string): string {
   )
 }
 
-/**
- * Runs `git rebase -i` with a pre-built todo list, the same mechanism GitHub
- * Desktop uses: `-c sequence.editor=cat "<todo>" >` plus a `GIT_EDITOR` that
- * cats the squashed commit's message (or `:` to accept the default).
- */
 async function runInteractiveRebase(
   repoPath: string,
   todoLines: ReadonlyArray<string>,
@@ -268,12 +239,6 @@ async function runInteractiveRebase(
   }
 }
 
-/**
- * "Reorder commit(s)…" — moves the selected commits right before
- * `beforeCommitSha` (or to the end of the history when null) via an
- * interactive rebase. Conflicts pause the rebase: the existing Continue/Abort
- * workflow finishes it.
- */
 export async function reorderCommits(
   repoPath: string,
   toMoveShas: ReadonlyArray<string>,
@@ -299,11 +264,6 @@ export async function reorderCommits(
   return output.length > 0 ? output : 'History reordered.'
 }
 
-/**
- * "Squash selected commits…" — folds `toSquashShas` into `squashOntoSha`
- * (which keeps its place in the history) with `commitMessage` as the new
- * message.
- */
 export async function squashCommits(
   repoPath: string,
   toSquashShas: ReadonlyArray<string>,

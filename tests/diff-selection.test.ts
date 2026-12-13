@@ -46,13 +46,13 @@ describe('buildSelectionPatch', () => {
     expect(lines).toContain('-const gone = 0;')
     expect(lines).toContain(' const kept = true;')
     expect(lines).toContain(' const tail = 1;')
-    // The unselected add is gone.
+
     expect(lines).not.toContain('+const added2 = 2;')
   })
 
   it('drops hunks whose changes are all unselected', () => {
     const patch = buildSelectionPatch(HEADER, new Set([13]))
-    // Only context lines remain in the hunk → nothing to stage.
+
     expect(patch).toBeNull()
   })
 

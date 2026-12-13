@@ -5,12 +5,6 @@ import { join } from 'path'
 import type { CliShimResult } from '../shared/cli-shim'
 import { shimBatchContent, shimShContent } from '../shared/cli-shim'
 
-/**
- * The `github` command shims (GD's static/github.bat|sh + Install/Uninstall
- * Windows CLI). Written into <userData>/bin; on Windows the folder is also
- * appended to the user PATH so `github open <path>` works from any shell.
- */
-
 export function shimDir(): string {
   return join(app.getPath('userData'), 'bin')
 }
@@ -57,7 +51,7 @@ export function uninstallCliShim(): CliShimResult {
     try {
       rmSync(join(dir, name), { force: true })
     } catch {
-      // Already gone.
+
     }
   }
   let pathUpdated = false

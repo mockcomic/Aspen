@@ -9,7 +9,6 @@ import {
 import { tmpdir } from 'os'
 import { basename, join } from 'path'
 
-// settings.ts pulls electron for userData paths; point it at a temp dir.
 vi.mock('electron', async () => {
   const { mkdtempSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')
@@ -101,11 +100,11 @@ describe('getLargeFiles', () => {
     await execGit(['init', '-q'], { cwd: dir })
     writeFileSync(join(dir, 'video.mp4'), 'x'.repeat(2048))
 
-    const tiny = await getLargeFiles(dir, 0.0001) // ~105 bytes
+    const tiny = await getLargeFiles(dir, 0.0001) 
     expect(tiny.map(f => f.path)).toContain('video.mp4')
     expect(tiny[0]?.sizeMb).toBe(0)
 
-    const real = await getLargeFiles(dir) // GitHub's 100 MB default
+    const real = await getLargeFiles(dir) 
     expect(real).toEqual([])
   })
 })

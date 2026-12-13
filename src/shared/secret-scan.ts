@@ -1,9 +1,3 @@
-/**
- * GitHub Secret Scanning push-protection parsing (GD's
- * extractSecretScanningResults in ui/dispatcher/error-handlers): when a push
- * is rejected because it contains a secret, git's remote message lists the
- * secret, its locations and a bypass URL. Pure parser — no git, no network.
- */
 
 export interface SecretLocation {
   readonly commitSha: string
@@ -16,7 +10,7 @@ export interface SecretScanResult {
   readonly description: string
   readonly bypassURL: string
   readonly locations: ReadonlyArray<SecretLocation>
-  /** The user cannot bypass themselves; GitHub asks for an exemption. */
+
   readonly requiresApproval: boolean
 }
 

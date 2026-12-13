@@ -2,13 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { store } from '../src/renderer/src/store'
 import type { Repository, StashEntry } from '../src/shared/models'
 
-/**
- * Stash desk diff flow: selecting a stash loads its patch into the pane
- * behind the '…' loading sentinel, a late response for a stash the user
- * already left is discarded, a failed load surfaces as an error keyed to
- * the entry, and a selection that moves under a refresh drops the cache.
- */
-
 const REPO: Repository = {
   id: 'repo-1',
   path: '/tmp/aspen-stash-diff/repo',
@@ -40,9 +33,9 @@ const DIFFS: Record<number, string> = {
 }
 
 let stashes: StashEntry[]
-/** Per-index patch text, or an Error to make that channel fail. */
+
 let diffs: Map<number, string | Error>
-/** When non-null, the getStashDiff channel for index 0 waits on it. */
+
 let slowZero: Promise<void> | null
 
 beforeEach(() => {
@@ -135,7 +128,7 @@ describe('stash desk diff', () => {
     })
     gate.release?.()
     slowZero = null
-    // Let the gated response land; its guard must reject it.
+
     await new Promise(resolve => setTimeout(resolve, 0))
     const settled = store.getSnapshot()
     expect(settled.selectedStashIndex).toBe(1)
@@ -161,8 +154,7 @@ describe('stash desk diff', () => {
     await vi.waitFor(() => {
       expect(store.getSnapshot().stashDiff).toBe(DIFFS[1])
     })
-    // The list shifts under us (stash 1 popped elsewhere): the selection
-    // falls back to stash 0, so the diff cached for index 1 is dead.
+
     stashes = [ENTRIES[0]]
     await store.refreshStashes()
     const settled = store.getSnapshot()

@@ -1,11 +1,6 @@
 import { useMemo, useState, type JSX } from 'react'
 import { useStore, useStoreState } from '../store'
 
-/**
- * Aspen's branches list (GD's branches-container / branch list view):
- * every local branch with upstream, ahead/behind and upstream-gone state,
- * plus checkout / merge / delete actions.
- */
 export function BranchesView(): JSX.Element {
   const state = useStoreState()
   const store = useStore()

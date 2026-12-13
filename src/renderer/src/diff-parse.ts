@@ -105,8 +105,6 @@ export function parseDiff(text: string): DiffLine[] {
     }
   }
 
-  // A patch that mixes a binary file with textual changes keeps its text —
-  // only a purely binary patch collapses to the warning + meta lines.
   if (
     binary &&
     !lines.some(l => l.kind === 'add' || l.kind === 'del' || l.kind === 'ctx')
@@ -356,19 +354,10 @@ export function isBinaryDiff(text: string): boolean {
   return text.includes('Binary files') || text.includes('GIT binary patch')
 }
 
-// ---------------------------------------------------------------------------
-// Find in diff (pure display helpers — unit-tested)
-// ---------------------------------------------------------------------------
-
 export function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-/**
- * Wraps every case-insensitive occurrence of `query` in <mark> tags,
- * skipping HTML tags so the syntax-highlight markup stays intact. Used by
- * the diff view's find bar.
- */
 export function markMatchesInHtml(html: string, query: string): string {
   const needle = query.trim()
   if (needle.length === 0) return html
@@ -381,7 +370,6 @@ export function markMatchesInHtml(html: string, query: string): string {
     .join('')
 }
 
-/** Counts non-overlapping case-insensitive occurrences in one line. */
 export function countLineMatches(text: string, query: string): number {
   const needle = query.trim().toLowerCase()
   if (needle.length === 0) return 0

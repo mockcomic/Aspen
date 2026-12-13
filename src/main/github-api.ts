@@ -26,14 +26,10 @@ function authHeaders(token: string): Record<string, string> {
 interface RepoContext {
   readonly apiBase: string
   readonly token: string
-  /** "owner/name" from the origin remote. */
+
   readonly path: string
 }
 
-/**
- * Finds the GitHub account whose host matches the origin remote (falling back
- * to any GitHub account) and resolves the repo path + API base for it.
- */
 async function repoContext(repoPath: string): Promise<RepoContext> {
   const remoteUrl = await getRemoteUrl(repoPath)
   const web = toWebRepository(remoteUrl)
@@ -89,10 +85,6 @@ function asArray(value: unknown): Array<Record<string, unknown>> {
     ? (value as Array<Record<string, unknown>>)
     : []
 }
-
-// ---------------------------------------------------------------------------
-// Mappers (pure — unit-tested)
-// ---------------------------------------------------------------------------
 
 export function mapPullRequest(value: unknown): PullRequestInfo | null {
   if (value === null || typeof value !== 'object') return null
@@ -192,7 +184,6 @@ export function mapCheckRuns(
     })
   }
 
-  // Failures first, then in-progress, then the rest — alphabetical inside.
   const rank = (c: CheckRunInfo): number => {
     if (c.conclusion === 'failure' || c.conclusion === 'error') return 0
     if (c.status !== 'completed') return 1
@@ -206,8 +197,7 @@ export function mapCheckRuns(
 export function mapIssues(value: unknown): IssueInfo[] {
   const issues: IssueInfo[] = []
   for (const entry of asArray(value)) {
-    // The issues endpoint includes pull requests; GitHub Desktop's issue
-    // list does not.
+
     if (entry.pull_request !== undefined) continue
     const number = typeof entry.number === 'number' ? entry.number : null
     const title = str(entry.title)
@@ -264,10 +254,6 @@ export function mapRulesets(value: unknown): RulesetInfo[] {
   return rulesets
 }
 
-// ---------------------------------------------------------------------------
-// API surface
-// ---------------------------------------------------------------------------
-
 const PR_QUERY = '?state=open&per_page=50&sort=updated&direction=desc'
 
 export async function listPullRequests(repoPath: string): Promise<PullRequestInfo[]> {
@@ -278,11 +264,6 @@ export async function listPullRequests(repoPath: string): Promise<PullRequestInf
     .filter((pr): pr is PullRequestInfo => pr !== null)
 }
 
-/**
- * "Checkout pull request" — fetches `refs/pull/<n>/head` from the head
- * repository (origin when the PR comes from the same repo, otherwise the
- * head repo's clone URL with token retry) and checks the head branch out.
- */
 export async function checkoutPullRequest(
   repoPath: string,
   pr: PullRequestInfo
@@ -350,7 +331,7 @@ export async function getCheckRuns(
   try {
     statuses = await ghGet<unknown>(ctx, `/repos/${ctx.path}/commits/${encoded}/status`)
   } catch {
-    // Legacy status endpoint can 404 on empty repos — check runs still work.
+
   }
   const checkRuns = await ghGet<unknown>(
     ctx,
@@ -394,10 +375,6 @@ function loginOf(entry: unknown): string {
   return typeof login === 'string' && login.length > 0 ? login : 'ghost'
 }
 
-/**
- * Issue (or pull request) detail: body + comments (GD's issue/PR detail
- * view). The issues endpoint serves PRs too — isPullRequest flags them.
- */
 export async function getIssueDetail(
   repoPath: string,
   number: number
@@ -452,10 +429,6 @@ export async function postIssueComment(
   }
 }
 
-/**
- * @mention candidates (GD's refreshMentionables): the repository's
- * collaborators. Org repos without collaborator visibility yield [].
- */
 export async function listMentionables(repoPath: string): Promise<string[]> {
   const ctx = await repoContext(repoPath)
   try {
@@ -496,11 +469,6 @@ export async function listSecretAlerts(
   }
 }
 
-/**
- * "Repository rules…" — the rulesets configured on the repository (GitHub
- * Desktop's repository-rules view). Ruleset evaluation happens server-side;
- * this lists what exists and its enforcement.
- */
 export async function listRulesets(repoPath: string): Promise<RulesetInfo[]> {
   const ctx = await repoContext(repoPath)
   try {

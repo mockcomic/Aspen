@@ -1,16 +1,9 @@
-/**
- * Pure submodule-status parsing (GD's lib/git/submodule.ts /
- * models/submodule.ts) for the Repository ▸ Submodules… dialog.
- * Expects `git submodule status --recursive` lines:
- *   <flag><sha> <path> [(<describe>)]
- * where flag is ' ' ok, '-' uninitialized, '+' checked-out sha differs from
- * the index, 'U' merge conflict.
- */
+
 export interface SubmoduleEntry {
   readonly path: string
   readonly sha: string
   readonly flag: 'ok' | 'uninitialized' | 'updated' | 'conflicted'
-  /** Trailing describe/tag from the status line, when git printed one. */
+
   readonly describe: string | null
 }
 

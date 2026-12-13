@@ -43,7 +43,6 @@ const MARK = {
 
 const CRC_TABLE = buildCrcTable()
 
-
 function pointInPolygon(x, y, poly) {
   let inside = false
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -94,7 +93,6 @@ function nodeCenters(g) {
     { x: g.trunkX + g.span, y: g.forkY - g.rise, accent: true }
   ]
 }
-
 
 function rasterize(size, samples) {
   const buffer = new Uint8Array(size * size * 4)
@@ -170,7 +168,6 @@ function parseHex(value) {
   const digits = value.replace('#', '')
   return [0, 2, 4].map(i => parseInt(digits.slice(i, i + 2), 16))
 }
-
 
 function encodePng(size, rgba) {
   const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
@@ -250,7 +247,6 @@ function buildIco(entries) {
 
   return Buffer.concat([header, directory, ...payloads])
 }
-
 
 mkdirSync(pngDir, { recursive: true })
 

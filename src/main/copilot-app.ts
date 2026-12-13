@@ -8,12 +8,6 @@ import {
 } from '../shared/copilot-app'
 import { getPublicSettings } from './settings'
 
-/**
- * GitHub Copilot app discovery + launch (GD's lib/copilot-app). GD finds the
- * app via the Windows uninstall registry key; Aspen checks the configured
- * override first, then the usual per-user install locations.
- */
-
 async function existsFile(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isFile()
@@ -47,14 +41,13 @@ export async function resolveCopilotApp(): Promise<string | null> {
   return null
 }
 
-/** GD's openInCopilotApp: `copilot open <repoPath>` with a 30s cold-start budget. */
 export async function openInCopilotApp(
   repoPath: string
 ): Promise<CopilotAppOpenResult> {
   const exe = await resolveCopilotApp()
   if (exe === null) return { kind: 'not-found' }
   if (!repoPath.includes('/') && !repoPath.includes('\\')) {
-    // Defensive: repo paths are absolute in Aspen; keep GD's guard shape.
+
     return { kind: 'launch-failed', message: 'The repository path must be absolute.' }
   }
   try {

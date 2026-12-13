@@ -8,11 +8,6 @@ export function Toasts(): JSX.Element {
   const itemsRef = useRef(new Map<number, HTMLDivElement>())
   const lastTops = useRef(new Map<number, number>())
 
-  // Keep the stack continuous: when a toast arrives or leaves, the toasts
-  // already on screen ease to their new rows instead of jumping. New toasts
-  // skip the shift — their own entrance plays — and reduced motion shifts
-  // instantly. The inversion rides the `translate` property so it composes
-  // with the entrance animation's `transform` instead of fighting it.
   useLayoutEffect(() => {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const nextTops = new Map<number, number>()

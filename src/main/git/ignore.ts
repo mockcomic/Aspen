@@ -3,7 +3,6 @@ import { appendFile, readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
 import type { IgnoreRequest } from '../../shared/models'
 
-
 export function escapeGitignoreSegment(segment: string): string {
   let out = segment.replace(/[[\]*?\\]/g, '\\$&')
   if (out.startsWith('!') || out.startsWith('#')) out = '\\' + out

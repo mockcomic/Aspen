@@ -18,7 +18,6 @@ import {
 
 vi.mock('child_process', () => ({ spawn: vi.fn() }))
 
-
 function stubDeps(options: {
   commands?: Readonly<Record<string, string>>
   existingPaths?: ReadonlyArray<string>

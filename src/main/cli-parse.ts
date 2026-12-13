@@ -1,11 +1,4 @@
-/**
- * Pure argument parsing for the `github` CLI verbs (GitHub Desktop's
- * src/cli/main.ts). Kept free of electron imports so it stays unit-testable.
- *
- *   github                  → focus the running app
- *   github open <path>      → add + focus a repository folder
- *   github clone [-b <br>] <url> → clone, optionally check out a branch
- */
+
 export type CliCommand =
   | { kind: 'focus' }
   | { kind: 'open'; path: string }

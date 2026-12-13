@@ -2,7 +2,6 @@ import type { JSX } from 'react'
 import type { BranchInfo } from '../../../shared/models'
 import { divergenceSentence } from '../divergence'
 
-
 export function DivergenceChips({
   ahead,
   behind,

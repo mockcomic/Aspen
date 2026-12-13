@@ -1,7 +1,6 @@
 import type { PublicSettings, RepositoryStatus } from '../../shared/models'
 import { commits } from './divergence'
 
-
 export type SyncVerb = 'fetch' | 'pull' | 'push' | 'sync'
 
 export function syncVerb(
@@ -24,8 +23,7 @@ export function showStagedBadges(status: RepositoryStatus | null): boolean {
 
 export function aiLooksUnconfigured(settings: PublicSettings | null): boolean {
   if (settings === null) return false
-  // A selected BYOK provider overrides the legacy fields (mirrors the
-  // main process's getAiConfig resolution), so judge it by its own parts.
+
   const selected = settings.ai.selectedProviderId
   if (selected !== null && selected.length > 0) {
     const provider = settings.ai.providers.find(p => p.id === selected)
@@ -133,10 +131,6 @@ export function unpushedStory(
   }
 }
 
-/**
- * First-run gate: GitHub Desktop shows its terms-and-conditions dialog
- * before the welcome flow. Settings not loaded yet → nothing to show.
- */
 export function firstRunStep(
   settings: { readonly firstRunSeen: boolean } | null | undefined
 ): 'terms' | null {

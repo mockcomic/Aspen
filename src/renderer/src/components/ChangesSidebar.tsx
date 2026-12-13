@@ -26,7 +26,6 @@ import {
   filterEmojiDb
 } from '../../../shared/emoji'
 
-/** GD's gemoji database (emoji.json) flattened at module load. */
 const EMOJI_DB = buildEmojiDb(
   rawEmojiDb as ReadonlyArray<{
     emoji?: string
@@ -136,7 +135,6 @@ function commitDate(iso: string, absolute: boolean): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString()
 }
 
-
 interface PathParts {
   readonly dir: string
   readonly name: string
@@ -243,7 +241,6 @@ function ignoreSubmenu(
   return items
 }
 
-
 function CoachBanner(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -274,7 +271,6 @@ function CoachBanner(): JSX.Element | null {
     </div>
   )
 }
-
 
 export function ChangesQueue(): JSX.Element {
   const state = useStoreState()
@@ -558,7 +554,6 @@ export function ChangesQueue(): JSX.Element {
   )
 }
 
-
 export function HistoryQueue(): JSX.Element {
   const state = useStoreState()
   const store = useStore()
@@ -738,7 +733,6 @@ export function HistoryQueue(): JSX.Element {
   )
 }
 
-
 export function OutboxQueue(): JSX.Element {
   const state = useStoreState()
   const store = useStore()
@@ -876,7 +870,6 @@ export function OutboxQueue(): JSX.Element {
     </div>
   )
 }
-
 
 export function ConflictsQueue(): JSX.Element {
   const state = useStoreState()
@@ -1037,7 +1030,6 @@ export function ResolveHelp(): JSX.Element {
   )
 }
 
-
 export function StashQueue(): JSX.Element {
   const state = useStoreState()
   const store = useStore()
@@ -1072,8 +1064,7 @@ export function StashQueue(): JSX.Element {
           tabIndex={0}
           onClick={() => store.selectStash(entry.index)}
           onKeyDown={e => {
-            // Keys pressed inside the row's Apply/Pop/Drop buttons belong to
-            // the buttons; only the row itself acts as the select control.
+
             if (e.target !== e.currentTarget) return
             if (e.key !== 'Enter' && e.key !== ' ') return
             e.preventDefault()
@@ -1126,10 +1117,7 @@ export function StashDetail(): JSX.Element {
   const store = useStore()
   const entry = state.stashes.find(s => s.index === state.selectedStashIndex)
   const repoPath = state.selectedRepo?.path ?? null
-  // Keep the pane's diff in step with the selection: opening the desk with a
-  // selection, reselecting after a cache invalidation, or switching repos all
-  // land here. loadStashDiff keys its cache by index and sets it
-  // synchronously, so this cannot re-fire mid-load or in a loop.
+
   useEffect(() => {
     if (entry !== undefined && state.stashDiffIndex !== entry.index) {
       store.loadStashDiff(entry.index)
@@ -1203,7 +1191,6 @@ export function StashDetail(): JSX.Element {
   )
 }
 
-
 export function CommitTray(): JSX.Element {
   const state = useStoreState()
   const store = useStore()
@@ -1229,7 +1216,7 @@ export function CommitTray(): JSX.Element {
             s => s.toLowerCase().includes(summaryNeedle) && s !== summary
           )
           .slice(0, 6)
-  // GD's :shortcode: emoji autocompletion (emoji-autocompletion-provider).
+
   const [emojiQuery, setEmojiQuery] = useState<string | null>(null)
   const [emojiAcIndex, setEmojiAcIndex] = useState(0)
   const emojiMatches =
@@ -1570,8 +1557,6 @@ function pushStory(state: AppState): {
         aria: `Push — ${branch} is up to date with ${upstream}`
       }
 }
-
-
 
 function workflowLabel(
   kind: 'merge' | 'rebase' | 'cherryPick' | 'revert',

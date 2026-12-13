@@ -12,7 +12,6 @@ import {
   retargetToFork
 } from '../src/main/git/fork'
 
-
 const PARENT = 'https://github.com/parent/repo.git'
 const FORK_CLONE_URL = 'https://github.com/octo/repo.git'
 

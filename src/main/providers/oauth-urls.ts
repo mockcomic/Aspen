@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from 'crypto'
 
-
 function base64url(buf: Buffer): string {
   return buf
     .toString('base64')

@@ -134,7 +134,7 @@ export interface Toast {
   readonly kind: 'info' | 'error' | 'success'
   readonly text: string
   readonly actions?: ReadonlyArray<ToastAction>
-  /** Set while the exit fade plays; dismissToast removes the toast shortly after. */
+
   readonly leaving?: boolean
 }
 
@@ -148,10 +148,6 @@ export interface ConfirmRequest {
   readonly onConfirm: () => void
 }
 
-/**
- * A stash restore that git rejected in a recoverable way (see
- * `shared/stash.ts`); the blocked-restore dialog offers the ways through.
- */
 export interface StashApplyBlockedPlan {
   readonly repoPath: string
   readonly verb: 'apply' | 'pop'
@@ -272,10 +268,10 @@ export interface AppState {
   readonly deskFilterBarOpen: boolean
   readonly fileChecks: ReadonlyArray<DiffCheck>
   readonly selectedStashIndex: number | null
-  /** The selected stash's patch; `'…'` is DiffView's loading sentinel. */
+
   readonly stashDiff: string | null
   readonly stashDiffError: string | null
-  /** The stash index `stashDiff`/`stashDiffError` belong to; cache key. */
+
   readonly stashDiffIndex: number | null
   readonly scopeAdds: number
   readonly scopeDels: number
@@ -663,11 +659,6 @@ export class AppStore {
 
   private prunedPrompted = new Set<string>()
 
-  /**
-   * GitHub Desktop's DeletePullRequest equivalent: when the upstream branch
-   * was deleted on GitHub (usually because its PR merged), offer to delete
-   * the local branch — once per repository+branch per session.
-   */
   private maybePromptPrunedBranch(
     repoPath: string,
     status: RepositoryStatus
@@ -745,7 +736,7 @@ export class AppStore {
     })
     setTimeout(() => {
       this.update({ toasts: this.state.toasts.filter(t => t.id !== id) })
-    }, 160) // the exit fade is --motion-fast (140ms); remove just after it ends
+    }, 160) 
   }
 
   celebrate(kind: CelebrationKind): void {
@@ -1178,7 +1169,6 @@ export class AppStore {
     }
   }
 
-
   async selectRepo(repo: Repository): Promise<void> {
     localStorage.setItem('aspen.lastRepo', repo.path)
     const drafts = new Map(this.state.drafts)
@@ -1440,7 +1430,6 @@ export class AppStore {
     this.removeRepositories([repo.id], false)
   }
 
-
   private quietRepoPushes = 0
 
   private applyRepoScan(outcome: RepoScanOutcome): void {
@@ -1453,7 +1442,7 @@ export class AppStore {
         if (selected !== null) {
           const still = repositories.find(r => r.id === selected.id)
           if (still !== undefined && still.path !== selected.path) {
-            // Relocated outside this dialog: keep the selection on the new path.
+
             Object.assign(patch, { selectedRepo: still })
           }
         }
@@ -1622,7 +1611,6 @@ export class AppStore {
     }
   }
 
-
   setRepoDialog(mode: 'new' | 'publish' | null): void {
     this.update({ repoDialog: mode })
     if (mode !== null) void this.refreshAccounts()
@@ -1738,7 +1726,6 @@ export class AppStore {
       }
     ])
   }
-
 
   private signInTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -1897,7 +1884,6 @@ export class AppStore {
     return call('listRemoteRepositories', accountId, { search, cursor, perPage: 50, sort })
   }
 
-
   async refresh(options?: { silent?: boolean }): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -2009,9 +1995,7 @@ export class AppStore {
       this.update({
         stashes,
         selectedStashIndex: next,
-        // The selection moved (or vanished), so the diff cached for the old
-        // one no longer describes what is selected — drop it; the Stash desk
-        // reloads the new selection when it is visible.
+
         ...(next !== sel
           ? { stashDiff: null, stashDiffError: null, stashDiffIndex: null }
           : {})
@@ -2168,11 +2152,6 @@ export class AppStore {
     this.loadStashDiff(index)
   }
 
-  /**
-   * Loads one stash's patch into the Stash desk's diff pane. `'…'` is
-   * DiffView's loading sentinel; `stashDiffIndex` keys the cache and guards
-   * against a late response for a stash the user already left.
-   */
   loadStashDiff(index: number): void {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -2200,7 +2179,6 @@ export class AppStore {
     })()
   }
 
-
   private fileByPath(path: string): FileStatus | undefined {
     return this.state.status?.files.find(f => f.path === path)
   }
@@ -2221,8 +2199,7 @@ export class AppStore {
       entry?.kind === 'conflicted'
         ? Promise.resolve(null)
         : call('getPreview', repo.path, path).catch(() => null)
-    // GD's image diff compares the HEAD version with the worktree version:
-    // fetch the old blob for every image change that has one.
+
     const oid = this.state.status?.oid
     const wantsOld =
       entry !== undefined &&
@@ -2465,7 +2442,6 @@ export class AppStore {
     }, 'resolve')
   }
 
-
   startAiMerge(path: string): void {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -2561,7 +2537,6 @@ export class AppStore {
       }
     }
   }
-
 
   resolveAllConflictsWithAi(): void {
     const repo = this.state.selectedRepo
@@ -2690,7 +2665,6 @@ export class AppStore {
     })
   }
 
-
   async revealFile(path: string): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -2716,7 +2690,6 @@ export class AppStore {
     )
   }
 
-  /** "Open in <external editor>" — the first detected app (GD's default). */
   async openInDefaultEditor(): Promise<void> {
     await this.refreshExternalApps()
     const first = this.state.externalApps[0]
@@ -2728,7 +2701,6 @@ export class AppStore {
     this.toast('success', `Opened in ${first.label}.`)
   }
 
-  /** "Open With…" — shows the detected-apps picker. */
   async openWithPicker(): Promise<void> {
     await this.refreshExternalApps()
     this.update({ openWithOpen: true })
@@ -2750,18 +2722,16 @@ export class AppStore {
     this.update({ ackOpen: open })
   }
 
-  /** First-run terms dialog: accept (or dismiss) marks first run as seen. */
   async acceptTerms(): Promise<void> {
     this.update({ firstRun: null })
     try {
       const settings = await call('saveSettings', { firstRunSeen: true })
       this.update({ settings })
     } catch {
-      // Worst case: the dialog may reappear next launch.
+
     }
   }
 
-  /** Install-git probe (GD's ui/install-git): flags a missing git binary. */
   async checkGit(): Promise<void> {
     try {
       const result = await call('checkGitAvailable')
@@ -2771,7 +2741,6 @@ export class AppStore {
     }
   }
 
-  /** GD's generic-git-auth prompt after an authentication failure. */
   async submitGitAuth(username: string, password: string): Promise<void> {
     const prompt = this.state.authPrompt
     if (prompt === null) return
@@ -2791,7 +2760,6 @@ export class AppStore {
     this.update({ authPrompt: null })
   }
 
-  /** History ▸ Show reflog… (GD's lib/git/reflog.ts). */
   async openReflog(): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -2809,11 +2777,6 @@ export class AppStore {
     this.update({ reflogOpen: open })
   }
 
-  /**
-   * GD's InitializeLFS: when a repo's .gitattributes routes files through
-   * LFS but the filters are not installed, run `git lfs install --local`.
-   * A missing git-lfs binary raises the install dialog instead.
-   */
   async checkLfs(repoPath: string): Promise<void> {
     try {
       const status = await call('checkLfs', repoPath)
@@ -2830,11 +2793,10 @@ export class AppStore {
         }
       }
     } catch {
-      // LFS probing is best-effort.
+
     }
   }
 
-  /** GD's untrusted-cert dialog: accept the certificate for this repo. */
   async trustCertificate(): Promise<void> {
     const prompt = this.state.certPrompt
     if (prompt === null) return
@@ -2858,7 +2820,6 @@ export class AppStore {
     this.update({ lfsMissing: missing })
   }
 
-  /** Repository ▸ Submodules… (GD's lib/git/submodule.ts). */
   async openSubmodules(): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -2876,7 +2837,6 @@ export class AppStore {
     this.update({ submodulesOpen: open })
   }
 
-  /** Explicit `git submodule update --init --recursive` from the dialog. */
   async updateSubmodulesNow(): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -2892,7 +2852,6 @@ export class AppStore {
     }
   }
 
-  /** Repository ▸ Open in Copilot app (GD's lib/copilot-app). */
   async openCopilotApp(): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -2912,10 +2871,6 @@ export class AppStore {
     this.update({ copilotAppNotFound: false })
   }
 
-  /**
-   * GD's ui/thank-you: celebrate the first repository once. The dialog shows
-   * when the list grows to exactly one repo and thankYouSeen is still false.
-   */
   private maybeShowThankYou(): void {
     const settings = this.state.settings
     if (settings === null || settings.thankYouSeen) return
@@ -2930,7 +2885,7 @@ export class AppStore {
       const settings = await call('saveSettings', { thankYouSeen: true })
       this.update({ settings })
     } catch {
-      // Worst case: the dialog may reappear after the next add.
+
     }
   }
 
@@ -2938,7 +2893,6 @@ export class AppStore {
     this.update({ thankYouOpen: open })
   }
 
-  /** Help ▸ Install 'github' command… (GD's install-windows-cli). */
   async installCli(): Promise<void> {
     this.update({
       confirm: {
@@ -2970,7 +2924,6 @@ export class AppStore {
     })
   }
 
-  /** Help ▸ Uninstall 'github' command… (GD's uninstall-windows-cli). */
   async uninstallCli(): Promise<void> {
     this.update({
       confirm: {
@@ -3001,7 +2954,6 @@ export class AppStore {
     })
   }
 
-  /** Drag & drop: repository folders dropped on the window are added. */
   async addDroppedPaths(paths: ReadonlyArray<string>): Promise<void> {
     const dirs = paths.filter(p => p.trim().length > 0)
     if (dirs.length === 0) return
@@ -3043,7 +2995,6 @@ export class AppStore {
     this.update({ hookFailed: message })
   }
 
-  /** Repository settings ▸ alias (GD's repository alias / rename). */
   async saveRepoAlias(alias: string): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -3062,7 +3013,6 @@ export class AppStore {
     }
   }
 
-  /** Repository settings ▸ move folder (GD's _relocateRepository). */
   async relocateTo(newPath: string): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -3081,15 +3031,10 @@ export class AppStore {
     this.update({ deskStatusFilter: filter })
   }
 
-  /** View ▸ Toggle changes filter (Ctrl+L) — GD's toggle-changes-filter. */
   toggleDeskFilterBar(): void {
     this.update({ deskFilterBarOpen: !this.state.deskFilterBarOpen })
   }
 
-  /**
-   * Recent commit summaries for the summary box's autocompletion (GD's
-   * commit-message autocompletion). Loaded lazily, refreshed after commits.
-   */
   async ensureRecentSummaries(): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -3106,7 +3051,7 @@ export class AppStore {
       }
       this.update({ recentSummaries: summaries })
     } catch {
-      // Autocompletion is best-effort; a failed log read just means no hints.
+
     }
   }
 
@@ -3203,7 +3148,6 @@ export class AppStore {
     }, 'remote')
   }
 
-  /** GD's _setRemoteURL: repoint origin at a new URL. */
   async setRemoteUrl(url: string): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -3227,7 +3171,6 @@ export class AppStore {
       this.update({ busy: null })
     }
   }
-
 
   setSummary(value: string): void {
     const repo = this.state.selectedRepo
@@ -3265,7 +3208,6 @@ export class AppStore {
       return
     }
 
-    // GD: confirm before committing files that still have conflicts.
     if (status.conflictCount > 0) {
       this.update({
         confirm: {
@@ -3288,7 +3230,6 @@ export class AppStore {
       return
     }
 
-    // GD: files-too-large guard (GitHub's 100 MB per-file push limit).
     const large = await call('getLargeFiles', repo.path).catch(
       () => [] as LargeFile[]
     )
@@ -3609,7 +3550,6 @@ export class AppStore {
     })
   }
 
-
   async generateCommitMessage(): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -3697,7 +3637,6 @@ export class AppStore {
     void call('cancelGenerateCommitMessage', repo.path).catch(() => undefined)
   }
 
-
   async doSync(op: 'fetch' | 'pull' | 'push'): Promise<boolean> {
     const repo = this.state.selectedRepo
     if (repo === null) return false
@@ -3733,8 +3672,7 @@ export class AppStore {
       await this.refresh()
       void this.refreshBranches()
       void this.refreshStashes()
-      // GD's updateSubmodulesAfterOperation: refresh submodule checkouts
-      // after a pull (best-effort, silent).
+
       if (op === 'pull') {
         void call('updateSubmodules', repo.path).catch(() => undefined)
       }
@@ -3752,8 +3690,7 @@ export class AppStore {
       if (isCertFailure(message)) {
         this.update({ certPrompt: { repoPath: repo.path, message } })
       }
-      // GD's secretScanningPushProtectionErrorHandler: a push rejected by
-      // GitHub's push protection opens the secrets dialog instead of a toast.
+
       if (op === 'push') {
         const secrets = extractSecretScanningResults(message)
         if (secrets.length > 0) {
@@ -3808,7 +3745,6 @@ export class AppStore {
     if (!(await this.doSync('pull'))) return
     await this.doSync('push')
   }
-
 
   async openForkDialog(): Promise<void> {
     const repo = this.state.selectedRepo
@@ -3903,12 +3839,10 @@ export class AppStore {
     }
   }
 
-
   async checkoutBranch(name: string, fromRemote?: string): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null || this.state.busy !== null) return
-    // GD's uncommitted-changes-strategy: 'stash' stashes first; 'ask' shows
-    // the strategy dialog when git refuses to carry the changes over.
+
     const strategy = this.state.settings?.checkoutStrategy ?? 'ask'
     const dirty = (this.state.status?.files.length ?? 0) > 0
     if (strategy === 'stash' && dirty) {
@@ -3944,7 +3878,6 @@ export class AppStore {
     }
   }
 
-  /** GD's StashOnCurrentBranch option from the strategy dialog. */
   async checkoutStashAndSwitch(): Promise<void> {
     const plan = this.state.checkoutStrategy
     const repo = this.state.selectedRepo
@@ -3964,7 +3897,6 @@ export class AppStore {
     }
   }
 
-  /** GD's overwrite option: `git checkout -f` discards the tracked changes. */
   async checkoutDiscardAndSwitch(): Promise<void> {
     const plan = this.state.checkoutStrategy
     const repo = this.state.selectedRepo
@@ -3987,7 +3919,6 @@ export class AppStore {
     this.update({ checkoutStrategy: plan })
   }
 
-  /** GD's issue/PR detail view: body + comments + the mentionable list. */
   async openIssueDetail(number: number): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -4211,7 +4142,6 @@ export class AppStore {
     this.update({ mergeBranchOpen: open })
   }
 
-
   async selectCommit(commit: CommitInfo): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -4363,7 +4293,6 @@ export class AppStore {
     })
   }
 
-
   stashAllChanges(): void {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -4378,8 +4307,6 @@ export class AppStore {
   setStashOpen(open: boolean): void {
     this.update({ showStash: open })
   }
-
-  // --- tags ------------------------------------------------------------------
 
   async loadTags(): Promise<void> {
     const repo = this.state.selectedRepo
@@ -4457,8 +4384,6 @@ export class AppStore {
     )
   }
 
-  // --- reset / checkout commit ------------------------------------------------
-
   openResetToCommit(): void {
     const commit = this.state.selectedCommit
     if (commit === null) {
@@ -4515,8 +4440,6 @@ export class AppStore {
       void this.loadLog(false)
     }
   }
-
-  // --- squash-merge / rebase ---------------------------------------------------
 
   setSquashMergeOpen(open: boolean): void {
     this.update({ squashMergeOpen: open })
@@ -4591,8 +4514,6 @@ export class AppStore {
     void this.loadLog(false)
   }
 
-  // --- force push / update from default -----------------------------------------
-
   forcePush(): void {
     const repo = this.state.selectedRepo
     const branch = this.state.status?.branch
@@ -4634,8 +4555,6 @@ export class AppStore {
     void this.refreshBranches()
   }
 
-  // --- remove repository (menu verb) ------------------------------------------------
-
   removeCurrentRepository(): void {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -4674,8 +4593,6 @@ export class AppStore {
     })
   }
 
-  // --- compare / issue on GitHub ------------------------------------------------------
-
   async compareOnGitHub(): Promise<void> {
     const status = this.state.status
     if (status === null) return
@@ -4695,8 +4612,6 @@ export class AppStore {
     const base = slash === -1 ? upstream : upstream.slice(slash + 1)
     await this.viewOnGitHub({ kind: 'compare', branch: status.branch, base })
   }
-
-  // --- worktrees ----------------------------------------------------------------------------
 
   setWorktreesOpen(open: boolean): void {
     this.update({ worktreesOpen: open })
@@ -4743,7 +4658,7 @@ export class AppStore {
           this.update({ repositories: await call('listRepositories') })
         }
       } catch {
-        // the worktree exists; adding it to the list is a convenience
+
       }
     }
   }
@@ -4804,8 +4719,6 @@ export class AppStore {
     }
   }
 
-  // --- compare to branch ---------------------------------------------------------
-
   openCompare(): void {
     this.update({ compareOpen: true, compareBase: null, compareResult: null })
   }
@@ -4833,8 +4746,6 @@ export class AppStore {
       this.toast('error', err instanceof Error ? err.message : String(err))
     }
   }
-
-  // --- GitHub: pull requests, issues, secret scanning, checks ----------------
 
   async refreshPullRequests(silent = false): Promise<void> {
     const repo = this.state.selectedRepo
@@ -4951,8 +4862,6 @@ export class AppStore {
     this.update({ checksOpen: open })
   }
 
-  // --- Pane widths (GD's resizable panes: Ctrl+9/8) -----------------------
-
   setQueueWidth(value: number | null): void {
     this.update({ queueWidth: value })
     writeStoredWidth(QUEUE_KEY, value)
@@ -4972,7 +4881,6 @@ export class AppStore {
     this.update({ activeResizable: pane })
   }
 
-  /** Ctrl+9/8: nudge the active pane, clamped to its range. */
   adjustActiveResizable(delta: number): void {
     const pane = this.state.activeResizable ?? 'queue'
     const range = rangeFor(pane)
@@ -4988,11 +4896,6 @@ export class AppStore {
     else this.setTerminalHeight(next)
   }
 
-  /**
-   * Per-branch CI chip (GD's ui/branches/ci-status): check runs for HEAD,
-   * refreshed with every status pass. Silent — repos without GitHub checks
-   * simply show no chip.
-   */
   async refreshHeadChecks(): Promise<void> {
     const repo = this.state.selectedRepo
     const head = this.state.status?.oid
@@ -5013,10 +4916,6 @@ export class AppStore {
     this.update({ secretScanPush: null })
   }
 
-  /**
-   * GD's line-level selection → partial commit: stage exactly the selected
-   * lines of the open file (git apply --cached --recount), then refresh.
-   */
   async stageSelectedLines(patch: string): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -5031,8 +4930,6 @@ export class AppStore {
       this.toast('error', err instanceof Error ? err.message : String(err))
     }
   }
-
-  // --- Chat panel (GD's Copilot chat, endpoint-agnostic) -------------------
 
   private chatContext(): RepoChatContext | null {
     const repo = this.state.selectedRepo
@@ -5075,8 +4972,6 @@ export class AppStore {
   clearChat(): void {
     this.update({ chatMessages: [] })
   }
-
-  // --- PR preview / view-or-create, push branch, repository rules --------------
 
   async previewPullRequest(): Promise<void> {
     const repo = this.state.selectedRepo
@@ -5180,8 +5075,6 @@ export class AppStore {
     this.update({ rulesetsOpen: open })
   }
 
-  // --- Co-authors + commit-box focus ------------------------------------------
-
   setCoAuthorsOpen(open: boolean): void {
     this.update({ coAuthorsOpen: open })
   }
@@ -5217,9 +5110,6 @@ export class AppStore {
     this.update({ summaryFocusSignal: this.state.summaryFocusSignal + 1 })
   }
 
-  // --- multi-commit selection & history rewrites --------------------------------
-
-  /** Selected commits in history order (newest first). */
   selectedShasInHistoryOrder(): ReadonlyArray<string> {
     const selected = new Set(this.state.selectedCommits)
     return this.state.commits
@@ -5227,7 +5117,6 @@ export class AppStore {
       .map(c => c.sha)
   }
 
-  /** Ctrl/Cmd-click toggles a commit in or out of the multi-selection. */
   toggleCommitSelection(commit: CommitInfo): void {
     const current = this.state.selectedCommits
     const next = current.includes(commit.sha)
@@ -5374,8 +5263,7 @@ export class AppStore {
         showStash: false,
         view: 'stash',
         selectedStashIndex: 0,
-        // The new stash lands at index 0 and every older entry shifts down;
-        // open its diff fresh instead of showing a stale cache.
+
         stashDiff: null,
         stashDiffError: null,
         stashDiffIndex: null
@@ -5501,11 +5389,6 @@ export class AppStore {
     })
   }
 
-  /**
-   * Applying or popping renumbers the stash list; the same index can name
-   * different content afterwards, so drop the cached diff and let the
-   * desk reload whatever the selection names now.
-   */
   private invalidateStashDiffCache(): void {
     this.update({
       stashDiff: null,
@@ -5514,11 +5397,6 @@ export class AppStore {
     })
   }
 
-  /**
-   * Route the outcome of a stash apply/pop: a known rejection opens the
-   * blocked-restore dialog; real merge conflicts hand the files to the
-   * conflict flow; success (and unexpected errors) leave the dialog alone.
-   */
   private raiseStashOutcome(
     repoPath: string,
     verb: 'apply' | 'pop',
@@ -5551,12 +5429,6 @@ export class AppStore {
     this.setView('stash')
   }
 
-  /**
-   * Run one of the blocked-restore dialog's actions, then retry the stash.
-   * A retry that is blocked again reopens the dialog with the fresh
-   * explanation; a clean retry closes it; an unexpected error toasts and
-   * leaves the dialog open so another way out can be picked.
-   */
   async resolveStashBlocked(
     strategy: 'without-index' | 'set-aside' | 'discard-local' | 'retry'
   ): Promise<void> {
@@ -5643,8 +5515,7 @@ export class AppStore {
           void this.runGit(async () => {
             await call('dropStash', repo.path, entry.index)
           }, 'stash-drop').then(() => {
-            // Dropping renumbers the stash list — invalidate the diff cache
-            // the same way restoreStash does.
+
             this.invalidateStashDiffCache()
             void this.refreshStashes()
           })
@@ -5652,7 +5523,6 @@ export class AppStore {
       }
     })
   }
-
 
   setSettingsOpen(open: boolean): void {
     this.update({
@@ -5672,7 +5542,6 @@ export class AppStore {
   setAboutOpen(open: boolean): void {
     this.update({ showAbout: open })
   }
-
 
   private lastUpdatePhase: UpdateState['phase'] | null = null
 
@@ -5810,7 +5679,6 @@ export class AppStore {
     this.update({ confirm: null })
   }
 
-
   raiseAttention(request: AttentionRequest): void {
     const current = this.state.attention
     if (
@@ -5848,10 +5716,7 @@ export class AppStore {
       this.lastAutoConflictBatchSig = null
       return
     }
-    // GD's _setAlwaysUseCopilotForConflictResolution: with the preference on
-    // there is no nudge — the AI resolves conflicts as soon as they appear
-    // (once per distinct conflict set; resolveAllConflictsWithAi guards the
-    // busy/unconfigured cases).
+
     if (
       this.state.settings?.alwaysUseAiForConflicts === true &&
       this.state.aiBatch === null &&
@@ -5887,7 +5752,7 @@ export class AppStore {
       this.update({ settings })
       this.restartAutoFetchTimer()
       this.applyTheme(settings.theme)
-      // GD Advanced: the GCM / system OpenSSH toggles write global git config.
+
       if (
         patch.useGitCredentialManager !== undefined &&
         prev !== null &&

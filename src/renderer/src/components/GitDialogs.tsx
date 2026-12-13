@@ -4,9 +4,6 @@ import { COPILOT_APP_MARKETING_URL } from '../../../shared/copilot-app'
 import { useStore, useStoreState } from '../store'
 import { Dialog, Field } from './Dialog'
 
-/**
- * GD's ui/install-git: shown when the git binary cannot be found.
- */
 export function GitMissingDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -61,10 +58,6 @@ export function GitMissingDialog(): JSX.Element | null {
   )
 }
 
-/**
- * GD's ui/generic-git-auth: username/password prompt after an authentication
- * failure; the credentials go to `git credential approve`.
- */
 export function GenericAuthDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -128,9 +121,6 @@ export function GenericAuthDialog(): JSX.Element | null {
   )
 }
 
-/**
- * History ▸ Show reflog… — the HEAD reflog with ISO dates.
- */
 export function ReflogDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -171,10 +161,6 @@ export function ReflogDialog(): JSX.Element | null {
   )
 }
 
-/**
- * GD's LFSAttributeMismatch / InitializeLFS failure: the repo declares LFS
- * files but git-lfs is not installed.
- */
 export function LfsMissingDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -229,10 +215,6 @@ export function LfsMissingDialog(): JSX.Element | null {
   )
 }
 
-/**
- * GD's ui/untrusted-certificate: git rejected a TLS certificate; accept it
- * for this repository (http.sslVerify=false, local only).
- */
 export function CertTrustDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -273,10 +255,6 @@ export function CertTrustDialog(): JSX.Element | null {
   )
 }
 
-/**
- * GD's local-changes-overwritten dialog (uncommitted-changes-strategy):
- * git refused the branch switch; choose stash, discard, or cancel.
- */
 export function CheckoutStrategyDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -332,14 +310,6 @@ export function CheckoutStrategyDialog(): JSX.Element | null {
   )
 }
 
-/**
- * Aspen's stash restore-blocked dialog: git refused `stash apply/pop` with a
- * recoverable rejection (the stashed staged state collides with the current
- * index, an untracked file collides with a working-tree copy, or a partial
- * apply left local changes behind). Offer the verified ways through instead
- * of a raw error toast. Merge conflicts never reach here — the store routes
- * them to the conflict flow.
- */
 export function StashApplyBlockedDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -477,7 +447,6 @@ export function StashApplyBlockedDialog(): JSX.Element | null {
     )
   }
 
-  // local-changes
   return (
     <Dialog
       title={`Can't restore ${label}`}
@@ -525,10 +494,6 @@ export function StashApplyBlockedDialog(): JSX.Element | null {
   )
 }
 
-/**
- * GD's ui/copilot-app/copilot-app-not-found-dialog: the GitHub Copilot app
- * could not be found; offer the marketing page + the settings override.
- */
 export function CopilotAppNotFoundDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()

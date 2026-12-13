@@ -1,8 +1,3 @@
-/**
- * Pane width plumbing (GD's resizable panes: _setSidebarWidth & friends).
- * Keys, ranges, persistence and the Ctrl+9/8 adjust step live here so both
- * App and the store can drive the same widths.
- */
 
 export interface WidthRange {
   readonly min: number
@@ -47,11 +42,10 @@ export function writeStoredWidth(key: string, value: number | null): void {
     if (value === null) localStorage.removeItem(key)
     else localStorage.setItem(key, String(value))
   } catch {
-    // Storage full or unavailable: the pane still resizes for this session.
+
   }
 }
 
-/** Ctrl+9/8: nudge a pane by delta, clamped; null falls back to the default. */
 export function adjustWidth(
   current: number | null,
   delta: number,

@@ -1,6 +1,5 @@
 import type { MergeExchange, MergeQuestion } from '../../shared/models'
 
-
 export const MERGE_SYSTEM_PROMPT = `
 You are a careful git merge assistant. You receive one conflicted file from a
 repository: either its working-tree content containing git conflict markers

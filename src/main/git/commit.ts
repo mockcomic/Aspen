@@ -274,7 +274,6 @@ async function revParseHead(repoPath: string): Promise<string> {
   }
 }
 
-
 export async function uncommitAllUnpushed(
   repoPath: string,
   expectedSha: string

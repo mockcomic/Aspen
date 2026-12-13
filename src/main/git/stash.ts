@@ -103,10 +103,7 @@ async function runStashApply(
       err.result.stdout
     )
     if (failure !== null) return { applied: false, failure }
-    // git exited non-zero without one of the known rejection patterns: if it
-    // left conflict state behind, that is a real merge conflict — report it
-    // so the renderer can hand the files to the conflict flow instead of
-    // dead-ending on a raw error.
+
     try {
       const status = await getStatus(repoPath)
       if (status.conflictCount > 0) {
@@ -122,7 +119,7 @@ async function runStashApply(
         }
       }
     } catch {
-      // The status probe failed — fall through and rethrow the original error.
+
     }
     throw err
   }
@@ -146,11 +143,6 @@ export async function popStash(
 
 const BACKUP_SUFFIX = '.stash-backup'
 
-/**
- * Rename each existing colliding path to `<path>.stash-backup` so a stash
- * apply can restore the stashed copies. Returns the backup names (repo
- * relative). Missing paths are skipped.
- */
 export async function stashSetAsideCollisions(
   repoPath: string,
   paths: ReadonlyArray<string>
@@ -179,10 +171,6 @@ export async function stashSetAsideCollisions(
   return moved
 }
 
-/**
- * Delete each existing colliding path so a stash apply can restore the
- * stashed copies. The local copies are lost. Missing paths are skipped.
- */
 export async function stashDiscardCollisions(
   repoPath: string,
   paths: ReadonlyArray<string>

@@ -39,10 +39,6 @@ async function initRepo(dir: string): Promise<void> {
   await execGit(['commit', '-q', '-m', 'base'], { cwd: dir })
 }
 
-// ---------------------------------------------------------------------------
-// defaultBranchName
-// ---------------------------------------------------------------------------
-
 describe('defaultBranchName', () => {
   it('reads origin/HEAD when the repo was cloned', async () => {
     const bare = tempDir('aspen-w2b-bare-')
@@ -65,7 +61,7 @@ describe('defaultBranchName', () => {
     await initRepo(seed)
     await execGit(['remote', 'add', 'origin', bare], { cwd: seed })
     await execGit(['push', '-q', 'origin', 'main'], { cwd: seed })
-    // Fetch without ever setting origin/HEAD.
+
     await execGit(['fetch', '-q', 'origin', 'main:refs/remotes/origin/main'], {
       cwd: seed
     })
@@ -78,10 +74,6 @@ describe('defaultBranchName', () => {
     expect(await defaultBranchName(work)).toBeNull()
   })
 })
-
-// ---------------------------------------------------------------------------
-// pushBranch ("Push branch commits")
-// ---------------------------------------------------------------------------
 
 describe('pushBranch', () => {
   it('publishes a branch with --set-upstream and tracks it', async () => {
@@ -125,7 +117,7 @@ describe('pushBranch', () => {
     await execGit(['add', '-A'], { cwd: work })
     await execGit(['commit', '-q', '-m', 'feature commit'], { cwd: work })
     await pushBranch(work, 'feature')
-    // A second commit, pushed through the existing upstream path.
+
     writeFileSync(join(work, 'a.txt'), 'three\n', 'utf8')
     await execGit(['add', '-A'], { cwd: work })
     await execGit(['commit', '-q', '-m', 'second'], { cwd: work })
@@ -152,10 +144,6 @@ describe('pushBranch', () => {
     await expect(pushBranch(work, '  ')).rejects.toThrow(/branch/i)
   })
 })
-
-// ---------------------------------------------------------------------------
-// mapRulesets
-// ---------------------------------------------------------------------------
 
 describe('mapRulesets', () => {
   it('maps ruleset records', () => {

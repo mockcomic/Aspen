@@ -13,10 +13,6 @@ import { execGitWithTokenRetry, getRemoteUrl } from './sync'
 import { mergeBranch } from './branches'
 import { getStatus } from './status'
 
-/**
- * Guards shared by every branch-mutating verb: no detached HEAD, no operation
- * already in flight, no uncommitted changes that git would trip over.
- */
 async function guardBranchOp(repoPath: string, verb: string): Promise<string> {
   const status = await getStatus(repoPath)
   if (status.detached || status.branch.length === 0) {
@@ -45,15 +41,6 @@ function conflictMessage(kind: string, ref: string, err: GitExecError): Error {
   )
 }
 
-// ---------------------------------------------------------------------------
-// Push / update-from / squash-merge / rebase
-// ---------------------------------------------------------------------------
-
-/**
- * Force-pushes the current branch with `--force-with-lease` so a remote that
- * moved ahead is still protected — the same lease GitHub Desktop's force push
- * uses.
- */
 export async function forcePush(repoPath: string): Promise<string> {
   const status = await getStatus(repoPath)
   if (status.detached || status.branch.length === 0) {
@@ -95,11 +82,6 @@ export async function forcePush(repoPath: string): Promise<string> {
   }
 }
 
-/**
- * Resolves the repository's contribution target (default branch): the
- * `origin/HEAD` symbolic ref when set, otherwise the first existing
- * `origin/main` / `origin/master`.
- */
 export async function defaultBranchName(repoPath: string): Promise<string | null> {
   try {
     const r = await execGit(
@@ -125,10 +107,6 @@ export async function defaultBranchName(repoPath: string): Promise<string | null
   return null
 }
 
-/**
- * "Update from <default branch>" — merges the contribution target into the
- * current branch, exactly what the branch-menu verb does in GitHub Desktop.
- */
 export async function updateFromDefaultBranch(repoPath: string): Promise<string> {
   const current = await guardBranchOp(repoPath, 'update from the default branch')
   const target = await defaultBranchName(repoPath)
@@ -143,10 +121,6 @@ export async function updateFromDefaultBranch(repoPath: string): Promise<string>
   return await mergeBranch(repoPath, target)
 }
 
-/**
- * `git merge --squash` — folds the branch's changes into the working tree
- * without committing, ready for a single squashed commit.
- */
 export async function squashMergeBranch(
   repoPath: string,
   name: string,
@@ -179,10 +153,6 @@ export async function squashMergeBranch(
   }
 }
 
-/**
- * "Rebase current branch…" — rebases the current branch onto the given one.
- * Continue/abort reuse the existing merge/rebase workflow surfaces.
- */
 export async function rebaseBranch(
   repoPath: string,
   name: string,
@@ -215,10 +185,6 @@ export async function rebaseBranch(
   }
 }
 
-// ---------------------------------------------------------------------------
-// Checkout commit / reset / cherry-pick
-// ---------------------------------------------------------------------------
-
 async function verifyCommit(repoPath: string, sha: string): Promise<string> {
   const trimmed = sha.trim()
   if (trimmed.length === 0) throw new Error('Pick a commit first.')
@@ -241,15 +207,6 @@ async function hasUncommittedChanges(repoPath: string): Promise<boolean> {
   return status.files.length > 0
 }
 
-/**
- * Checks out a commit (detached HEAD), handling uncommitted changes the way
- * GitHub Desktop's checkout strategies do:
- *
- * - `stash-on-current-branch`: stash everything first, then check out.
- * - `move-to-new-branch`: try the plain checkout; if local changes would be
- *   overwritten, stash, check out, and pop the stash back.
- * - `ignore`: plain checkout (git refuses if it would lose changes).
- */
 export async function checkoutCommit(
   repoPath: string,
   sha: string,
@@ -296,9 +253,6 @@ export async function checkoutCommit(
   return (r.stdout + r.stderr).trim()
 }
 
-/**
- * "Reset to commit…" — soft / mixed / hard reset onto a commit.
- */
 export async function resetToCommit(
   repoPath: string,
   sha: string,
@@ -314,11 +268,6 @@ export async function resetToCommit(
   await execGit(args, { cwd: repoPath, timeoutMs: 60_000 })
 }
 
-/**
- * Cherry-picks several commits in one operation. The shas arrive newest-first
- * (log order); git wants oldest-first, so they are reversed. Conflicts land
- * in the cherry-pick workflow state (Continue/Abort banners already exist).
- */
 export async function cherryPickCommits(
   repoPath: string,
   shas: ReadonlyArray<string>
@@ -360,15 +309,6 @@ export async function cherryPickCommits(
   }
 }
 
-// ---------------------------------------------------------------------------
-// Worktrees
-// ---------------------------------------------------------------------------
-
-/**
- * Parses `git worktree list --porcelain` output: blocks separated by a blank
- * (double NUL in -z mode; the porcelain text form separates blocks with a
- * blank line), fields one per line.
- */
 export function parseWorktreePorcelain(output: string): WorktreeInfo[] {
   const text = output.replace(/\r\n/g, '\n')
   const blocks = text.split(/\n\s*\n/).filter(b => b.trim().length > 0)
@@ -412,10 +352,6 @@ export async function listWorktrees(repoPath: string): Promise<WorktreeInfo[]> {
   return parseWorktreePorcelain(r.stdout)
 }
 
-/**
- * Adds a worktree. Either an existing `branch` is checked out there, or a
- * `newBranch` is created from `startPoint` (defaults to the current HEAD).
- */
 export async function createWorktree(
   repoPath: string,
   path: string,

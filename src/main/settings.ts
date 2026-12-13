@@ -29,7 +29,6 @@ import {
   type AiProviderRecord
 } from '../shared/ai-providers'
 
-
 interface StoredSettings {
   repositories: Repository[]
   ai: {
@@ -428,7 +427,6 @@ export async function removeRepositoriesByIds(
   return removed
 }
 
-/** Sets (or, with an empty string, clears) a repository's display alias. */
 export async function setRepositoryAlias(
   id: string,
   alias: string
@@ -446,10 +444,6 @@ export async function setRepositoryAlias(
   return updated
 }
 
-/**
- * Moves a repository folder to a new location and updates the record
- * (GD's _relocateRepository). Cross-drive moves fail with a friendly error.
- */
 export async function relocateRepository(
   id: string,
   newPath: string
@@ -535,7 +529,6 @@ export async function isAutoUpdateChecksEnabled(): Promise<boolean> {
 export async function getDiffHideWhitespace(): Promise<boolean> {
   return (await load()).hideWhitespaceInDiff
 }
-
 
 export async function readSecretFile(path: string): Promise<string | null> {
   try {

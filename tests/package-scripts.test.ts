@@ -5,7 +5,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { detectPackageManager, getPackageScripts, parsePackageScripts } from '../src/main/package-scripts'
 import { scriptCommandLine } from '../src/shared/scripts'
 
-
 vi.mock('../src/main/git/sync', () => ({
   verifyRepository: vi.fn(async () => {})
 }))

@@ -3,7 +3,6 @@ import { mkdir, readFile, rename, stat, unlink, writeFile } from 'fs/promises'
 import { join } from 'path'
 import type { GitExecOptions, GitExecResult } from './exec'
 
-
 export function isGitWriteBlocked(result: GitExecResult): boolean {
   const text = `${result.stderr}\n${result.stdout}`
   return (

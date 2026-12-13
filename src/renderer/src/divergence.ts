@@ -1,6 +1,5 @@
 import type { BranchInfo, RepositoryStatus } from '../../shared/models'
 
-
 export function commits(n: number): string {
   return `${n} commit${n === 1 ? '' : 's'}`
 }

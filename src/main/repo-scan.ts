@@ -14,7 +14,6 @@ import {
 import { getWatchedPath, stopWatching } from './watcher'
 import { pathKey, planScan, type ScannedEntry } from './repo-scan-plan'
 
-
 const DEBOUNCE_MS = 1000
 
 let folderWatcher: FSWatcher | null = null

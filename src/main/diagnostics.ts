@@ -3,7 +3,6 @@ import { appendFileSync, mkdirSync } from 'fs'
 import { dirname } from 'path'
 import { join } from 'path'
 
-
 export function logDiagnostics(message: string): void {
   try {
     const file = logFile()
@@ -39,7 +38,7 @@ function reportCrash(title: string, detail: string): void {
       `${detail.slice(0, 1500)}\n\nThe full report was written to:\n${logFile()}\n\nAttach that file when reporting the issue.`
     )
   } catch {
-    // The dialog can fail during shutdown; the log still has the report.
+
   }
 }
 

@@ -22,7 +22,6 @@ import {
 } from './oauth-urls'
 import { deviceStartFailureMessage } from '../../shared/oauth-setup'
 
-
 interface PendingSignIn {
   readonly requestId: string
   readonly provider: AccountProvider

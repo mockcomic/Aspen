@@ -7,7 +7,6 @@ import { execGit } from '../src/main/git/exec'
 import { getPathDiff } from '../src/main/git/diff'
 import { buildSplitRows, parseDiff } from '../src/renderer/src/diff-parse'
 
-
 let repo = ''
 
 async function git(args: ReadonlyArray<string>): Promise<string> {

@@ -4,12 +4,6 @@ import { getLogInRange } from './log'
 
 const LIST_CAP = 100
 
-/**
- * "Compare to branch…" — the read-only comparison GitHub Desktop shows before
- * merging: how far the branches diverged, which commits live on each side,
- * and whether a merge would conflict (via `git merge-tree --write-tree`,
- * which never touches the index or working tree).
- */
 export async function compareBranches(
   repoPath: string,
   base: string
@@ -19,7 +13,6 @@ export async function compareBranches(
     throw new Error('Pick a branch to compare against.')
   }
 
-  // Fail early with a friendly message when the ref does not exist.
   const verify = await execGit(
     ['rev-parse', '--verify', '--quiet', '--end-of-options', `${trimmed}^{commit}`],
     {
@@ -56,8 +49,7 @@ export async function compareBranches(
     if (err instanceof GitExecError && err.result.exitCode === 1) {
       mergeable = 'conflicts'
     }
-    // Any other failure (e.g. a git older than merge-tree --write-tree)
-    // leaves the badge at "unknown" — the counts above are still correct.
+
   }
 
   const head: ReadonlyArray<CommitInfo> = headCommits

@@ -2,10 +2,6 @@ import { useEffect, useState, type JSX } from 'react'
 import { useStore, useStoreState } from '../store'
 import { Dialog, Field } from './Dialog'
 
-/**
- * Repository ▸ Repository settings… — GD's ui/repository-settings:
- * display alias + folder relocation for the selected repository.
- */
 export function RepositorySettingsDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -86,9 +82,6 @@ export function RepositorySettingsDialog(): JSX.Element | null {
   )
 }
 
-/**
- * GD's ui/hook-failed: a git hook rejected the commit; show its output.
- */
 export function HookFailedDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()

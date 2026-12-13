@@ -117,10 +117,6 @@ export interface TagInfo {
 
 export type ResetMode = 'soft' | 'mixed' | 'hard'
 
-/**
- * What to do with uncommitted changes when a checkout would overwrite them —
- * mirrors GitHub Desktop's UncommittedChangesStrategy.
- */
 export type UncommittedChangesStrategy =
   | 'stash-on-current-branch'
   | 'move-to-new-branch'
@@ -138,9 +134,9 @@ export interface WorktreeInfo {
 }
 
 export interface CompareResult {
-  /** Commits the current branch has that the base branch does not. */
+
   readonly ahead: number
-  /** Commits the base branch has that the current branch does not. */
+
   readonly behind: number
   readonly headCommits: ReadonlyArray<CommitInfo>
   readonly baseCommits: ReadonlyArray<CommitInfo>
@@ -151,16 +147,16 @@ export interface PullRequestInfo {
   readonly number: number
   readonly title: string
   readonly author: string
-  /** The head branch name (e.g. "feature/x"). */
+
   readonly headRef: string
-  /** "owner/name" of the repository the head branch lives in. */
+
   readonly headRepoFullName: string
   readonly headCloneUrl: string | null
   readonly baseRef: string
   readonly htmlUrl: string
   readonly draft: boolean
   readonly updatedAt: string
-  /** null while GitHub is still computing mergeability. */
+
   readonly mergeable: boolean | null
 }
 
@@ -215,9 +211,9 @@ export interface CheckoutResult {
 export interface RulesetInfo {
   readonly id: number
   readonly name: string
-  /** 'branch' or 'tag'. */
+
   readonly target: string
-  /** 'active', 'evaluate' or 'disabled'. */
+
   readonly enforcement: string
 }
 
@@ -225,23 +221,20 @@ export interface Repository {
   readonly id: string
   readonly path: string
   readonly name: string
-  /** Display-name override (GD's repository alias). */
+
   readonly alias?: string
 }
 
-/** A working-tree file above GitHub's per-file push limit. */
 export interface LargeFile {
   readonly path: string
   readonly sizeMb: number
 }
 
-/** Result of the install-git availability probe (GD's ui/install-git). */
 export interface GitAvailability {
   readonly available: boolean
   readonly version: string | null
 }
 
-/** Git LFS probe for a repository (GD's lib/git/lfs.ts). */
 export interface LfsStatus {
   readonly hasAttributes: boolean
   readonly installed: boolean
@@ -290,7 +283,6 @@ export interface GeneratedCommitMessage {
   readonly title: string
   readonly description: string
 }
-
 
 export interface MergeQuestion {
   readonly id: string
@@ -430,11 +422,10 @@ export interface CoAuthor {
 }
 
 export interface DiffCheck {
-  /** 1-based line number in the new version of the file. */
+
   readonly line: number
   readonly message: string
 }
-
 
 export type AccountProvider = 'github' | 'gitlab'
 

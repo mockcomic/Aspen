@@ -47,8 +47,8 @@ describe('compareBranches', () => {
     await execGit(['checkout', '-q', 'main'], { cwd: dir })
 
     const result = await compareBranches(dir, 'feature')
-    expect(result.ahead).toBe(1) // c2 only on main
-    expect(result.behind).toBe(1) // f1 only on feature
+    expect(result.ahead).toBe(1) 
+    expect(result.behind).toBe(1) 
     expect(result.headCommits.map(c => c.summary)).toEqual(['c2'])
     expect(result.baseCommits.map(c => c.summary)).toEqual(['f1'])
     expect(result.mergeable).toBe('clean')
@@ -56,8 +56,7 @@ describe('compareBranches', () => {
 
   it('flags a merge that would conflict', async () => {
     const dir = await makeRepo()
-    // main touches a.txt again (c3), and "other" touches the same line from
-    // the merge base — a real both-sides change.
+
     writeFileSync(join(dir, 'a.txt'), 'main one\n', 'utf8')
     await execGit(['add', '-A'], { cwd: dir })
     await execGit(['commit', '-q', '-m', 'c3'], { cwd: dir })
@@ -69,8 +68,8 @@ describe('compareBranches', () => {
 
     const result = await compareBranches(dir, 'other')
     expect(result.mergeable).toBe('conflicts')
-    expect(result.behind).toBe(1) // o1
-    expect(result.ahead).toBe(2) // c2, c3
+    expect(result.behind).toBe(1) 
+    expect(result.ahead).toBe(2) 
   })
 
   it('handles a strict fast-forward relationship', async () => {
@@ -81,16 +80,13 @@ describe('compareBranches', () => {
     await execGit(['commit', '-q', '-m', 'f1'], { cwd: dir })
     await execGit(['commit', '-q', '--allow-empty', '-m', 'f2'], { cwd: dir })
     await execGit(['checkout', '-q', 'main'], { cwd: dir })
-    // main is now an ancestor of feature only if main did not move; here
-    // main has c2 which feature branched before — instead compare feature
-    // against a branch created from its tip.
+
     await execGit(['checkout', '-q', '-b', 'feature-tip', 'feature'], { cwd: dir })
     await execGit(['checkout', '-q', 'main'], { cwd: dir })
 
-    // feature-tip carries f1+f2 on top of c1; main carries c2 on top of c1.
     const result = await compareBranches(dir, 'feature-tip')
-    expect(result.behind).toBe(2) // f1, f2
-    expect(result.ahead).toBe(1) // c2
+    expect(result.behind).toBe(2) 
+    expect(result.ahead).toBe(1) 
     expect(result.mergeable).toBe('clean')
   })
 

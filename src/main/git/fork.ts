@@ -10,7 +10,6 @@ import {
 } from './github-url'
 import { getStatus } from './status'
 
-
 export interface ForkParent {
   readonly fullName: string
   readonly web: WebRepository

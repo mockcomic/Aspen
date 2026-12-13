@@ -496,7 +496,7 @@ function OverflowButton(): JSX.Element {
             }}
           >
             {terminalDocked ? 'Hide' : 'Show'} terminal
-            <span className="menu-accel">Ctrl+`</span>
+            <span className="menu-accel">Ctrl+&#96;</span>
           </button>
           {state.settings?.alwaysShowWorktrees === true && (
             <button
@@ -534,10 +534,6 @@ function OverflowButton(): JSX.Element {
   )
 }
 
-/**
- * GD's ui/branches/ci-status: the little per-branch CI indicator next to the
- * branch button. Shows the check-run summary for HEAD; click opens Checks.
- */
 function HeadChecksChip(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()

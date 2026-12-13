@@ -139,8 +139,6 @@ export function App(): JSX.Element {
     void store.recomputeScope()
   }, [store, state.selectedRepo, state.status, state.drafts])
 
-  // Drag & drop: repository folders dropped on the window are added
-  // (GD's ui/drag-elements + models/drag-drop.ts).
   useEffect(() => {
     const onDragOver = (e: DragEvent): void => {
       e.preventDefault()

@@ -1,10 +1,3 @@
-/**
- * Aspen's markdown renderer (GD's lib/markdown-filters, minimal surface):
- * renders issue/PR/comment bodies to HTML. Escapes first, then applies a
- * conservative markdown subset — headings, lists, quotes, fenced code,
- * bold/italic/code spans, links and images. URL schemes outside
- * http(s)/relative/mailto are dropped (no javascript:).
- */
 
 function escapeHtml(text: string): string {
   return text
@@ -18,7 +11,7 @@ function safeUrl(url: string): string | null {
   const trimmed = url.trim()
   if (trimmed.length === 0) return null
   if (/^(https?:\/\/|\/|#|mailto:)/i.test(trimmed)) return trimmed
-  // Any other scheme (javascript:, data:, …) is dropped.
+
   if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return null
   return trimmed
 }

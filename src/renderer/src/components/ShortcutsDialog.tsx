@@ -4,10 +4,6 @@ import { call } from '../api'
 import { useStore, useStoreState } from '../store'
 import { Dialog } from './Dialog'
 
-/**
- * Help ▸ Keyboard shortcuts… — rendered from the live menu bar spec, so it
- * never drifts from the actual accelerators.
- */
 export function ShortcutsDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()

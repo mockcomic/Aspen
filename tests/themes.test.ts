@@ -10,7 +10,6 @@ import {
 } from '../src/shared/themes'
 import type { ResolvedThemeId } from '../src/shared/themes'
 
-
 const stylesPath = join(__dirname, '../src/renderer/src/styles.css')
 const css = readFileSync(stylesPath, 'utf8')
 

@@ -3,7 +3,6 @@ import { join } from 'path'
 import type { PackageScript, PackageScripts, PackageManager } from '../shared/scripts'
 import { verifyRepository } from './git/sync'
 
-
 const LOCKFILE_PRIORITY: ReadonlyArray<readonly [string, PackageManager]> = [
   ['bun.lock', 'bun'],
   ['bun.lockb', 'bun'],

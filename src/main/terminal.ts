@@ -9,14 +9,12 @@ import { getPublicSettings } from './settings'
 import { verifyRepository } from './git/sync'
 import { getMainWindow } from './windows'
 
-
-
 export interface ShellDeps {
   readonly platform: ExternalPlatform
   readonly env: NodeJS.ProcessEnv
   readonly resolveCommand: (command: string) => Promise<string | null>
   readonly exists: (path: string) => Promise<boolean>
-  /** GD's terminal-shell preference: an explicit shell path wins when it exists. */
+
   readonly preferredShell?: string | null
 }
 
@@ -69,7 +67,6 @@ export async function selectShell(deps: ShellDeps): Promise<ChosenShell> {
   return { file: last, label: last.slice(last.lastIndexOf('/') + 1) }
 }
 
-
 export interface PtyProcess {
   readonly onData: (callback: (data: string) => void) => void
   readonly onExit: (callback: (exitCode: number) => void) => void
@@ -109,7 +106,6 @@ function nodePtyHost(): PtyHost {
     }
   }
 }
-
 
 const TERMINAL_ENV: Readonly<Record<string, string>> = {
   TERM: 'xterm-256color',
@@ -238,7 +234,6 @@ export class TerminalManager {
 function clampSize(value: number): number {
   return Math.min(1000, Math.max(1, Math.round(value)))
 }
-
 
 let host: PtyHost | null = null
 

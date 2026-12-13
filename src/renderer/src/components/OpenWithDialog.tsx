@@ -2,10 +2,6 @@ import type { JSX } from 'react'
 import { useStore, useStoreState } from '../store'
 import { Dialog } from './Dialog'
 
-/**
- * "Open With…" — the detected external apps picker (GitHub Desktop's
- * open-with-external-editor flow).
- */
 export function OpenWithDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()

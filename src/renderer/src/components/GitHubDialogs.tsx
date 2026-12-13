@@ -20,15 +20,6 @@ function relativeDate(iso: string): string {
   return date.toLocaleDateString()
 }
 
-// ---------------------------------------------------------------------------
-// Pull requests
-// ---------------------------------------------------------------------------
-
-/**
- * The PR list body (GD's pull-request list). Shared by the dialog, the
- * dedicated Pulls desk tab, and future PR surfaces. Rows open the shared
- * issue/PR detail view.
- */
 export function PullRequestList(): JSX.Element {
   const state = useStoreState()
   const store = useStore()
@@ -160,10 +151,6 @@ export function PullRequestsDialog(): JSX.Element | null {
   )
 }
 
-/**
- * The dedicated Pulls desk tab (GD's pull-request tab): refreshes on open
- * and shows the shared list full-pane.
- */
 export function PullRequestsView(): JSX.Element {
   const state = useStoreState()
   const store = useStore()
@@ -184,10 +171,6 @@ export function PullRequestsView(): JSX.Element {
   )
 }
 
-// ---------------------------------------------------------------------------
-// Issues
-// ---------------------------------------------------------------------------
-
 export function IssuesDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -199,11 +182,6 @@ export function IssuesDialog(): JSX.Element | null {
 
   if (!state.issuesOpen) return null
 
-  // ---------------------------------------------------------------------
-  // Detail view (GD's issue/PR detail: rendered body + comments + comment
-  // box with @mention completion from the repo's collaborators). It lives
-  // in IssueDetailDialog so the Pulls tab can open PR details too.
-  // ---------------------------------------------------------------------
   if (state.issueDetail !== null) return null
 
   const needle = filter.toLowerCase().trim()
@@ -293,11 +271,6 @@ export function IssuesDialog(): JSX.Element | null {
   )
 }
 
-/**
- * GD's issue/PR detail dialog (shared by the Issues list and the Pulls
- * tab): rendered body, comments, and a comment box with @mention
- * completion from the repo's collaborators.
- */
 export function IssueDetailDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -424,10 +397,6 @@ export function IssueDetailDialog(): JSX.Element | null {
   )
 }
 
-// ---------------------------------------------------------------------------
-// Secret scanning alerts
-// ---------------------------------------------------------------------------
-
 export function SecretAlertsDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -497,10 +466,6 @@ export function SecretAlertsDialog(): JSX.Element | null {
   )
 }
 
-// ---------------------------------------------------------------------------
-// Repository rules (rulesets)
-// ---------------------------------------------------------------------------
-
 export function RulesetsDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -559,10 +524,6 @@ export function RulesetsDialog(): JSX.Element | null {
   )
 }
 
-// ---------------------------------------------------------------------------
-// CI checks for a commit
-// ---------------------------------------------------------------------------
-
 function checkBadgeClass(conclusion: string | null, status: string): string {
   if (status !== 'completed') return 'check-badge pending'
   if (conclusion === 'success' || conclusion === 'neutral' || conclusion === 'skipped') {
@@ -579,11 +540,6 @@ function checkBadgeText(conclusion: string | null, status: string): string {
   return conclusion ?? 'completed'
 }
 
-/**
- * GD's ui/secret-scanning/push-protection-error-dialog: a push rejected by
- * GitHub's push protection lists the secrets with their locations and a
- * bypass/exemption link.
- */
 export function SecretScanPushDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()

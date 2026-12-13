@@ -22,7 +22,6 @@ import {
   type CheckOutcome
 } from './update-core'
 
-
 const STARTUP_CHECK_DELAY_MS = 8_000
 
 export function canSelfUpdate(): boolean {

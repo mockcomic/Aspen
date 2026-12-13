@@ -14,7 +14,6 @@ import {
 } from './http'
 import type { ProviderClient, ProviderIdentity, RepoPageRequest } from './types'
 
-
 export const GITLAB_COM = 'https://gitlab.com'
 
 export function normalizeGitLabApiBase(raw: string | undefined): string {

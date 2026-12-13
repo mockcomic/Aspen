@@ -2,10 +2,6 @@ import type { JSX } from 'react'
 import { useStore, useStoreState } from '../store'
 import { Dialog } from './Dialog'
 
-/**
- * GD's ui/terms-and-conditions: shown once before the first real use.
- * Accept (or "Not now") marks the first run as seen.
- */
 export function TermsDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -54,9 +50,6 @@ export function TermsDialog(): JSX.Element | null {
   )
 }
 
-/**
- * GD's ui/thank-you: shown once, when the first repository lands in Aspen.
- */
 export function ThankYouDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -130,7 +123,6 @@ const ACKNOWLEDGEMENTS: ReadonlyArray<{
   }
 ]
 
-/** GD's ui/acknowledgements + static/licenses.json. */
 export function AcknowledgementsDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()

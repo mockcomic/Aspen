@@ -7,10 +7,6 @@ import { Dialog, Field } from './Dialog'
 import { BranchDivergence } from './BranchBadges'
 import { branchAriaLabel, divergenceTitleSuffix } from '../divergence'
 
-// ---------------------------------------------------------------------------
-// Tags
-// ---------------------------------------------------------------------------
-
 export function CreateTagDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -125,10 +121,6 @@ export function DeleteTagDialog(): JSX.Element | null {
     </Dialog>
   )
 }
-
-// ---------------------------------------------------------------------------
-// Reset / checkout commit
-// ---------------------------------------------------------------------------
 
 const RESET_MODES: ReadonlyArray<{
   mode: ResetMode
@@ -314,10 +306,6 @@ export function CheckoutCommitDialog(): JSX.Element | null {
   )
 }
 
-// ---------------------------------------------------------------------------
-// Squash-merge / rebase branch pickers
-// ---------------------------------------------------------------------------
-
 export function SquashMergeDialog(): JSX.Element | null {
   return <BranchPickDialog mode="squash" />
 }
@@ -464,10 +452,6 @@ function BranchPickDialog({ mode }: { mode: 'squash' | 'rebase' }): JSX.Element 
   )
 }
 
-// ---------------------------------------------------------------------------
-// Squash / reorder selected commits
-// ---------------------------------------------------------------------------
-
 export function SquashCommitsDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -485,7 +469,7 @@ export function SquashCommitsDialog(): JSX.Element | null {
       setOnto(oldest.sha)
       setMessage(oldest.summary)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
   }, [state.squashCommitsOpen])
 
   if (!state.squashCommitsOpen) return null
@@ -572,7 +556,6 @@ export function ReorderCommitsDialog(): JSX.Element | null {
 
   if (!state.reorderCommitsOpen) return null
 
-  // Targets: every loaded commit except the ones being moved.
   const moving = new Set(shas)
   const targets = state.commits.filter(c => !moving.has(c.sha))
 
@@ -628,10 +611,6 @@ export function ReorderCommitsDialog(): JSX.Element | null {
   )
 }
 
-// ---------------------------------------------------------------------------
-// Compare to branch
-// ---------------------------------------------------------------------------
-
 export function CompareDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()
@@ -645,7 +624,6 @@ export function CompareDialog(): JSX.Element | null {
 
   const current = state.status?.branch ?? '(detached)'
 
-  // --- picker view ---------------------------------------------------------
   if (state.compareResult === null) {
     const needle = filter.toLowerCase().trim()
     const locals = state.branches.filter(
@@ -725,7 +703,6 @@ export function CompareDialog(): JSX.Element | null {
     )
   }
 
-  // --- result view -----------------------------------------------------------
   const result = state.compareResult
   const base = state.compareBase ?? ''
   const slash = base.indexOf('/')
@@ -838,10 +815,6 @@ export function CompareDialog(): JSX.Element | null {
     </Dialog>
   )
 }
-
-// ---------------------------------------------------------------------------
-// Worktrees
-// ---------------------------------------------------------------------------
 
 export function WorktreesDialog(): JSX.Element | null {
   const state = useStoreState()

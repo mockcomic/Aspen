@@ -12,10 +12,6 @@ let currentTheme: ThemeId = 'system'
 
 const titleBarHeight = 40
 
-// ---------------------------------------------------------------------------
-// Window state persistence (GD's lib/window-state.ts)
-// ---------------------------------------------------------------------------
-
 interface WindowState {
   x: number
   y: number
@@ -50,7 +46,7 @@ function loadWindowState(): WindowState | null {
       }
     }
   } catch {
-    // No or corrupt state file: fall back to defaults.
+
   }
   return null
 }
@@ -65,7 +61,7 @@ function saveWindowState(window: BrowserWindow): void {
       'utf8'
     )
   } catch {
-    // Best-effort.
+
   }
 }
 

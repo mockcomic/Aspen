@@ -34,9 +34,7 @@ export async function getPathDiff(
   }
 
   if (hideWhitespace) {
-    // -w swallowed the change. The whole-file synthesis below exists for
-    // untracked files; a file that IS in HEAD only had whitespace changes,
-    // so there is nothing to show.
+
     try {
       await execGit(['rev-parse', '--verify', '--quiet', `HEAD:${path}`], {
         cwd: repoPath,
@@ -44,7 +42,7 @@ export async function getPathDiff(
       })
       return ''
     } catch {
-      // Not in HEAD (untracked) — fall through to the synthesis.
+
     }
   }
 
@@ -190,10 +188,6 @@ export async function getPathsDiffText(
   return parts.join('')
 }
 
-/**
- * Parses `git diff --check` output lines of the form
- * `path:line: message` (trailing whitespace, conflict markers, etc.).
- */
 export function parseDiffCheckOutput(stdout: string): DiffCheck[] {
   const checks: DiffCheck[] = []
   for (const m of stdout.matchAll(/^(.+?):(\d+): (.+)$/gm)) {
@@ -204,10 +198,6 @@ export function parseDiffCheckOutput(stdout: string): DiffCheck[] {
   return checks
 }
 
-/**
- * "Diff check marks" (GitHub Desktop's diff-check) — whitespace errors and
- * leftover conflict markers in the working tree vs HEAD, per file.
- */
 export async function getDiffChecks(
   repoPath: string,
   path?: string
@@ -229,12 +219,6 @@ export async function getDiffChecks(
   }
 }
 
-/**
- * Stage exactly the selected lines of a file (GD's line-level diff selection
- * feeding the assisted-commit flow): the caller builds the patch with
- * buildSelectionPatch; `--recount` lets git fix hunk counts, `-` reads the
- * patch from stdin.
- */
 export async function applySelectionPatch(
   repoPath: string,
   patch: string

@@ -5,7 +5,6 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { execGit } from '../src/main/git/exec'
 import { getPreview, PREVIEW_SIZE_LIMIT } from '../src/main/git/preview'
 
-
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PzWvWQAAAABJRU5ErkJggg==',
   'base64'

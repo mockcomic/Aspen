@@ -18,7 +18,7 @@ const RAW = [
     tags: ['ship']
   },
   {
-    // GitHub custom emoji without a unicode glyph — skipped.
+
     aliases: ['shipit'],
     tags: ['deploy']
   },
@@ -61,7 +61,7 @@ describe('applyEmojiShortcode', () => {
     const text = 'add :smi feature'
     const applied = applyEmojiShortcode(text, 8, '😄')
     expect(applied.text).toBe('add 😄 feature')
-    // The caret lands after the glyph (UTF-16 units: 😄 is 2).
+
     expect(applied.caret).toBe(6)
   })
 

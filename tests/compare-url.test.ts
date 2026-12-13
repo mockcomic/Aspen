@@ -10,8 +10,7 @@ describe('webRepositoryUrl', () => {
       host: 'github.com',
       ownerRepo: 'owner/repo'
     })
-    // scp form treats everything after the colon as the path (no port);
-    // the ssh:// form carries the port.
+
     expect(webRepositoryUrl('ssh://git@ssh.example.com:2222/x/y.git')).toEqual({
       host: 'ssh.example.com',
       ownerRepo: 'x/y'

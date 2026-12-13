@@ -1168,7 +1168,7 @@ const handlers: Handlers = {
     try {
       new Notification({ title, body }).show()
     } catch {
-      // Desktop notifications are best-effort.
+
     }
   },
   async showLogs() {
@@ -1185,7 +1185,7 @@ const handlers: Handlers = {
     return getLargeFiles(repoPath)
   },
   async setGlobalGitConfig(key: string, value: string | null) {
-    // Allow-listed keys only — the channel must not write arbitrary git config.
+
     const allowed = new Set(['credential.helper', 'core.sshCommand'])
     if (!allowed.has(key)) {
       throw new Error(`Unsupported git config key: ${key}`)
@@ -1197,7 +1197,7 @@ const handlers: Handlers = {
           timeoutMs: 10_000
         })
       } catch {
-        // Already unset — fine.
+
       }
       return
     }
@@ -1254,7 +1254,7 @@ const handlers: Handlers = {
     return initLfs(repoPath)
   },
   async trustGitCertificate(repoPath: string) {
-    // GD's untrusted-cert dialog: accept the cert for this repository only.
+
     await execGit(['config', '--local', 'http.sslVerify', 'false'], {
       cwd: repoPath,
       timeoutMs: 10_000

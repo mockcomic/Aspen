@@ -100,11 +100,6 @@ export async function push(repoPath: string): Promise<string> {
   return (r.stderr + r.stdout).trim()
 }
 
-/**
- * "Push branch commits" (GitHub Desktop's PushBranchCommits popup) — pushes a
- * branch that is not necessarily the checked-out one, setting upstream on
- * first push.
- */
 export async function pushBranch(
   repoPath: string,
   branch: string
@@ -220,10 +215,6 @@ export async function addRemote(
   )
 }
 
-/**
- * GD's _setRemoteURL: repoint origin at a new URL (creating it when the
- * repository has none yet).
- */
 export async function setRemoteUrl(
   repoPath: string,
   url: string

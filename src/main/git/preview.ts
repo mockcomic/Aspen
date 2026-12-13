@@ -9,7 +9,6 @@ import {
 } from '../../shared/model-resources'
 import { readRepoFileBytes } from './file-bytes'
 
-
 export const PREVIEW_SIZE_LIMIT = 128 * 1024 * 1024
 
 export const MODEL_RESOURCE_LIMIT = 48

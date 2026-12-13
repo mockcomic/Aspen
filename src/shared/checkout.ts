@@ -1,8 +1,3 @@
-/**
- * Checkout strategy helpers (GD's models/uncommitted-changes-strategy.ts):
- * git refuses a branch switch when local changes would be overwritten —
- * this recognizes that rejection so the store can offer the strategy dialog.
- */
 
 export type CheckoutStrategy = 'ask' | 'stash'
 

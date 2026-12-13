@@ -9,10 +9,6 @@ const FLAG_LABEL: Record<string, string> = {
   conflicted: 'conflict'
 }
 
-/**
- * Repository ▸ Submodules… — `git submodule status --recursive` with an
- * explicit update action (GD's lib/git/submodule.ts).
- */
 export function SubmodulesDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()

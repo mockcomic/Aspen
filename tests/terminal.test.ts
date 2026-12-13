@@ -5,7 +5,6 @@ import { join } from 'path'
 import type { PtyHost, PtyProcess, ShellDeps } from '../src/main/terminal'
 import { selectShell, TerminalManager } from '../src/main/terminal'
 
-
 vi.mock('../src/main/windows', () => ({ getMainWindow: () => null }))
 vi.mock('../src/main/git/sync', () => ({
   verifyRepository: vi.fn(async () => {})
@@ -28,7 +27,6 @@ function shellDeps(options: {
     exists: async path => existing.has(path)
   }
 }
-
 
 interface FakePty extends PtyProcess {
   fireData: (data: string) => void
@@ -112,7 +110,6 @@ function managerWith(): {
   )
   return { manager, host, spawned, pushes }
 }
-
 
 describe('selectShell — preferred shell (GD terminal-shell preference)', () => {
   it('uses the preferred shell when it exists', async () => {
@@ -249,7 +246,6 @@ describe('selectShell — linux', () => {
     expect(shell).toEqual({ file: '/bin/bash', label: 'bash' })
   })
 })
-
 
 describe('TerminalManager', () => {
   let ctx: ReturnType<typeof managerWith>
@@ -396,7 +392,6 @@ describe('TerminalManager — attach / re-attach (per-repo slots)', () => {
     })
   })
 })
-
 
 describe('terminalStart', () => {
   beforeEach(async () => {

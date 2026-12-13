@@ -36,10 +36,6 @@ export async function getLog(
   }))
 }
 
-/**
- * Log for an arbitrary revision range (e.g. `origin/main..HEAD`), used by the
- * compare-to-branch view. Same fields and parsing as getLog.
- */
 export async function getLogInRange(
   repoPath: string,
   range: ReadonlyArray<string>,
@@ -82,10 +78,6 @@ function parseLogOutput(stdout: string): CommitInfo[] {
     })
 }
 
-/**
- * Pulls the tag names out of a `git log --format=%D` decoration list, e.g.
- * "HEAD -> main, origin/main, tag: v1.0, tag: v1.1" → ["v1.0", "v1.1"].
- */
 export function parseDecoratedTags(decorations: string): string[] {
   const tags: string[] = []
   for (const entry of decorations.split(',')) {

@@ -1,10 +1,6 @@
 import { useState, type JSX } from 'react'
 import { useStore, useStoreState } from '../store'
 
-/**
- * Aspen's chat panel (GD's Copilot chat, endpoint-agnostic): talks to the
- * configured OpenAI-compatible endpoint with repository context.
- */
 export function ChatView(): JSX.Element {
   const state = useStoreState()
   const store = useStore()

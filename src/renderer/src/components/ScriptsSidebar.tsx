@@ -2,7 +2,6 @@ import type { JSX } from 'react'
 import { scriptCommandLine, type PackageScript, type PackageManager } from '../../../shared/scripts'
 import { useStore, useStoreState } from '../store'
 
-
 function ScriptRow({ script, manager }: { script: PackageScript; manager: PackageManager }): JSX.Element {
   const store = useStore()
   const command = scriptCommandLine({ manager }, script.name)

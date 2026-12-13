@@ -16,7 +16,6 @@ import { call } from '../api'
 import { useStore, useStoreState } from '../store'
 import { relativeTime } from '../time'
 
-
 const TOKEN_PAGES: Record<AccountProvider, string> = {
   github: 'https://github.com/settings/tokens',
   gitlab: 'https://gitlab.com/-/user_settings/personal_access_tokens'

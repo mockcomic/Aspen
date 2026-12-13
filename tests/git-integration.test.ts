@@ -39,7 +39,6 @@ import { getPathsDiffText } from '../src/main/git/diff'
 import { abortOperation, continueOperation } from '../src/main/git/workflow'
 import { appendGitignoreRules, gitignoreRuleFor } from '../src/main/git/ignore'
 
-
 let repo = ''
 let origin = ''
 
@@ -538,7 +537,7 @@ describe('git integration', () => {
     write('build.bat', 'stashed\n')
     await stagePaths(repo, ['build.bat'])
     await stashAll(repo, 'staged build.bat')
-    // Land the same path in the index so the stash's staged state collides.
+
     write('build.bat', 'local\n')
     await commitAll('add build.bat')
 
@@ -548,10 +547,9 @@ describe('git integration', () => {
       expect(blocked.failure.kind).toBe('index-conflict')
       expect(blocked.failure.paths).toContain('build.bat')
     }
-    // The stash survives a rejected restore.
+
     expect(await listStashes(repo)).toHaveLength(1)
 
-    // git's own suggestion: apply without --index → add/add conflict.
     const retry = await applyStash(repo, 0, { withIndex: false })
     expect(retry.applied).toBe(false)
     if (!retry.applied) {
@@ -559,7 +557,7 @@ describe('git integration', () => {
       expect(retry.failure.paths).toContain('build.bat')
     }
     expect((await getStatus(repo)).conflictCount).toBe(1)
-    // A conflicted apply keeps the entry so nothing is lost.
+
     expect(await listStashes(repo)).toHaveLength(1)
 
     await resolveConflict(repo, 'build.bat', 'theirs')
@@ -583,7 +581,7 @@ describe('git integration', () => {
       expect(popped.failure.paths).toContain('pop.bat')
     }
     expect((await getStatus(repo)).conflictCount).toBe(1)
-    // git keeps the entry when the apply conflicts.
+
     expect(await listStashes(repo)).toHaveLength(1)
 
     await resolveConflict(repo, 'pop.bat', 'ours')
@@ -1129,12 +1127,9 @@ describe('git integration', () => {
     write('.gitignore', 'cache/\n')
     await commitAll('ignore cache dir')
 
-    // Untrack the cache files while leaving them on disk, like `git rm --cached`.
     await execGit(['rm', '-r', '--cached', '-q', '--', 'cache'], { cwd: repo })
     write('sibling.txt', 'sibling\n')
 
-    // git refuses the cache paths by listing the collapsed directory "cache",
-    // not the individual files — stage-all must drop them and keep going.
     await expect(
       stagePaths(repo, ['cache/data_0', 'cache/nested/blob.bin', 'sibling.txt'])
     ).resolves.toBeUndefined()
@@ -1438,4 +1433,3 @@ describe('cloneRepository', () => {
     expect(existsSync(join(target, '.git'))).toBe(true)
   })
 })
-

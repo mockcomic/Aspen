@@ -7,7 +7,6 @@ import {
   type TabStrip
 } from '../src/renderer/src/terminal-tabs'
 
-
 function stripWith(count: number): TabStrip {
   let strip = emptyStrip
   for (let i = 0; i < count; i++) strip = openTab(strip).strip

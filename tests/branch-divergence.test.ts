@@ -11,7 +11,6 @@ import {
 } from '../src/renderer/src/divergence'
 import type { BranchInfo } from '../src/shared/models'
 
-
 describe('parseDivergence', () => {
   it('reads "<left> <right>" as ahead/behind of the left rev', () => {
     expect(parseDivergence('2 0\n')).toEqual({ ahead: 2, behind: 0 })

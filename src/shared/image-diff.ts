@@ -1,7 +1,3 @@
-/**
- * Image diff modes (GD's models/diff/image-diff.ts ImageDiffType enum).
- * Pure constants so tests and the view share one source.
- */
 
 export type ImageDiffMode = 'twoUp' | 'swipe' | 'onion' | 'difference'
 

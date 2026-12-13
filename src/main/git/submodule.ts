@@ -2,7 +2,6 @@ import type { SubmoduleEntry } from '../../shared/submodule'
 import { parseSubmoduleStatus } from '../../shared/submodule'
 import { execGit } from './exec'
 
-/** `git submodule status --recursive` parsed into entries. */
 export async function getSubmoduleStatus(
   repoPath: string
 ): Promise<SubmoduleEntry[]> {
@@ -14,10 +13,6 @@ export async function getSubmoduleStatus(
   return parseSubmoduleStatus(r.stdout + r.stderr)
 }
 
-/**
- * GD's updateSubmodulesAfterOperation: `git submodule update --init
- * --recursive`. Best-effort — callers catch and report.
- */
 export async function updateSubmodules(repoPath: string): Promise<string> {
   const r = await execGit(['submodule', 'update', '--init', '--recursive'], {
     cwd: repoPath,

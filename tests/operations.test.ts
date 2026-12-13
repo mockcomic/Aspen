@@ -215,7 +215,7 @@ describe('resetToCommit', () => {
 
     await resetToCommit(repo, head, 'soft')
     expect((await execGit(['rev-parse', 'HEAD'], { cwd: repo })).stdout.trim()).toBe(head)
-    // soft reset staged the dropped commit's changes
+
     const status = await getStatus(repo)
     expect(status.files.some(f => f.staged)).toBe(true)
     await execGit(['reset', '--hard', '-q', head], { cwd: repo })
@@ -224,15 +224,14 @@ describe('resetToCommit', () => {
 
 describe('cherryPickCommits', () => {
   it('cherry-picks several commits oldest-first', async () => {
-    // s1/s2 live on main; cp-target branches off before them so the picks
-    // actually apply somewhere new.
+
     writeFileSync(join(repo, 'a1.txt'), 'a1\n', 'utf8')
     const s1 = await commitAll('cp one')
     writeFileSync(join(repo, 'a2.txt'), 'a2\n', 'utf8')
     const s2 = await commitAll('cp two')
 
     await git(['checkout', '-q', '-b', 'cp-target', 'main~2'])
-    // log order is newest-first; the verb must reorder for git
+
     await cherryPickCommits(repo, [s2, s1])
     const log = await git(['log', '--format=%s', '-3'])
     expect(log).toContain('cp one')

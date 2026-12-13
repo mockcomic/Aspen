@@ -40,10 +40,6 @@ async function initRepo(): Promise<string> {
   return dir
 }
 
-// ---------------------------------------------------------------------------
-// parseDiffCheckOutput (pure)
-// ---------------------------------------------------------------------------
-
 describe('parseDiffCheckOutput', () => {
   it('parses path:line:message lines', () => {
     expect(
@@ -62,10 +58,6 @@ describe('parseDiffCheckOutput', () => {
     expect(parseDiffCheckOutput('a.txt:0: trailing whitespace.\n')).toEqual([])
   })
 })
-
-// ---------------------------------------------------------------------------
-// getDiffChecks (real git)
-// ---------------------------------------------------------------------------
 
 describe('getDiffChecks', () => {
   it('flags trailing whitespace introduced in the working tree', async () => {
@@ -97,10 +89,6 @@ describe('getDiffChecks', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// getPathDiff hideWhitespace (-w)
-// ---------------------------------------------------------------------------
-
 describe('getPathDiff hideWhitespace', () => {
   it('shows whitespace-only changes normally and hides them with -w', async () => {
     const dir = await initRepo()
@@ -108,7 +96,6 @@ describe('getPathDiff hideWhitespace', () => {
     await execGit(['add', '-A'], { cwd: dir })
     await execGit(['commit', '-q', '-m', 'base'], { cwd: dir })
 
-    // Whitespace-only change in the working tree.
     writeFileSync(join(dir, 'a.txt'), 'one\n two \n', 'utf8')
 
     const normal = await getPathDiff(dir, 'a.txt')
@@ -129,8 +116,7 @@ describe('getPathDiff hideWhitespace', () => {
 
     const hidden = await getPathDiff(dir, 'a.txt', undefined, true)
     expect(hidden).toContain('+three')
-    // The whitespace-only change to " two" must not appear as a +/- line
-    // (it stays context under -w).
+
     expect(
       hidden.split('\n').filter(l => /^[-+]/.test(l) && l.includes('two'))
     ).toEqual([])

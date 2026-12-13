@@ -23,10 +23,7 @@ function refusedPaths(stderr: string, remaining: ReadonlyArray<string>): string[
       listed.push(line)
     }
     for (const p of remaining) {
-      // git lists refused paths verbatim, but collapses files under an
-      // ignored directory into the directory name itself (e.g. every
-      // "cache/x" file refused as just "cache"), so accept a listed entry
-      // in either direction of the path hierarchy.
+
       if (listed.includes(p) || listed.some(l => l.startsWith(`${p}/`) || p.startsWith(`${l}/`))) {
         refused.add(p)
       }

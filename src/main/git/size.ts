@@ -3,10 +3,6 @@ import { join } from 'path'
 import type { LargeFile } from '../../shared/models'
 import { getStatus } from './status'
 
-/**
- * Lists working-tree files above `limitMb` (GitHub's push limit by default),
- * capped at 20 entries. Used by the commit flow's files-too-large guard.
- */
 export async function getLargeFiles(
   repoPath: string,
   limitMb = 100
@@ -25,7 +21,7 @@ export async function getLargeFiles(
         })
       }
     } catch {
-      // Deleted-since-status or unreadable: skip.
+
     }
   }
   return out

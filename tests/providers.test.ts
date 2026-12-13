@@ -496,7 +496,6 @@ describe('buildGitLabCreateRepoBody', () => {
   })
 })
 
-
 function apiRes(status: number, json: Record<string, unknown> = {}): ApiResponse {
   return {
     status,

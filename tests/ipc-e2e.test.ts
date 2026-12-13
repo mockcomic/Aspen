@@ -7,7 +7,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import type { IpcResult } from '../src/shared/models'
 import type { StashApplyResult } from '../src/shared/stash'
 
-
 const userData = mkdtempSync(join(tmpdir(), 'aspen-e2e-userdata-'))
 const openedUrls: string[] = []
 
@@ -68,7 +67,6 @@ function errorOf(r: IpcResult<unknown>): string {
   expect(r, `IPC verb unexpectedly succeeded: ${JSON.stringify(r)}`).toMatchObject({ ok: false })
   return (r as { error: string }).error
 }
-
 
 interface GithubState {
   userStatus: number
@@ -296,7 +294,6 @@ beforeEach(() => {
   gh.calls = []
   openedUrls.length = 0
 })
-
 
 const TOKEN = '***'
 let accountId = ''
@@ -596,7 +593,6 @@ describe('stash apply blocking', () => {
       expect(blocked.failure.paths).toContain('build.bat')
     }
 
-    // Set-aside on a missing path is a no-op, not an error.
     expect(
       dataOf<string[]>(
         await invoke('stashSetAsideCollisions', repo, ['nope.txt'])

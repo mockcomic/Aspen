@@ -3,10 +3,6 @@ import { useEffect, useState } from 'react'
 import { useStore, useStoreState } from '../store'
 import { Dialog, Field } from './Dialog'
 
-/**
- * GitHub Desktop's co-author input: name/email pairs that become
- * `Co-authored-by: Name <email>` trailers on the next commit.
- */
 export function CoAuthorDialog(): JSX.Element | null {
   const state = useStoreState()
   const store = useStore()

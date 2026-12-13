@@ -14,7 +14,6 @@ import { Dialog } from './Dialog'
 import { DivergenceChips, UpstreamGoneChip } from './BranchBadges'
 import { divergenceSentence } from '../divergence'
 
-
 type SortKey = 'name' | 'branch' | 'changes' | 'sync' | 'last'
 interface SortState {
   readonly key: SortKey

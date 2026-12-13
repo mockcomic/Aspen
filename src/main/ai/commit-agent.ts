@@ -1,6 +1,5 @@
 import type { GeneratedCommitMessage } from '../../shared/models'
 
-
 export const COMMIT_MESSAGE_SYSTEM_PROMPT = `
 You're an AI assistant whose job is to concisely summarize code changes into
 short, useful commit messages, with a title and a description.
@@ -197,8 +196,7 @@ export async function testConnection(
   fetchFn?: typeof fetch
 ): Promise<{ ok: boolean; message: string }> {
   const doFetch = fetchFn ?? fetch
-  // The endpoint probe below can pass on connectivity alone; a missing model
-  // would then report success while every real request fails downstream.
+
   if (model.trim().length === 0) {
     return {
       ok: false,

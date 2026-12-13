@@ -1,12 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { store } from '../src/renderer/src/store'
 
-/**
- * Toast lifecycle: toast() appends and schedules dismissToast() after the
- * per-kind lifetime; dismissToast() marks the toast `leaving` (the exit fade
- * plays) and removes it 160ms later. Every removal path — lifetime timer, ×
- * button, action button — goes through the same two-phase dismissToast.
- */
 describe('toast lifecycle', () => {
   const drain = (): void => {
     for (const t of store.getSnapshot().toasts) store.dismissToast(t.id)
@@ -54,9 +48,7 @@ describe('toast lifecycle', () => {
       { label: 'Restart now', onClick: () => {} }
     ])
     const [ok, err, acted] = store.getSnapshot().toasts.slice(-3)
-    // dismissToast replaces each toast with a new object — the store is
-    // immutable — so re-read by id instead of asserting on the captured
-    // references, the same lookup tests 1, 2 and 4 use.
+
     const leavingOf = (id: number): boolean | undefined =>
       store.getSnapshot().toasts.find(t => t.id === id)?.leaving
 

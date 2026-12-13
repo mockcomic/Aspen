@@ -3,7 +3,6 @@ import { copyFile, mkdir, readdir } from 'fs/promises'
 import { dirname, join } from 'path'
 import { app } from 'electron'
 
-
 export async function migrateFromGitDesk(): Promise<number> {
   const to = app.getPath('userData')
   const legacy = join(dirname(to), 'GitDesk')

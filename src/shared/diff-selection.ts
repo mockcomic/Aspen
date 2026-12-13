@@ -1,8 +1,3 @@
-/**
- * Line-level diff selection (GD's models/diff/diff-selection.ts + the
- * assisted-commit selection flow): which changed lines a partial commit
- * should contain, and the patch that stages exactly them.
- */
 
 export interface DiffLineLike {
   readonly kind: string
@@ -11,11 +6,6 @@ export interface DiffLineLike {
   readonly newNo: number | null
 }
 
-/**
- * Effective new-file line number per line (parallel array; null for
- * meta/hunk/warning lines). Added and context lines carry their own newNo;
- * deleted lines sit at the new-file position they would occupy.
- */
 export function effectiveNewNumbers(
   lines: ReadonlyArray<DiffLineLike>
 ): Array<number | null> {
@@ -53,11 +43,6 @@ interface KeptHunk {
   readonly kept: KeptLine[]
 }
 
-/**
- * Rebuild a unified patch containing only the selected lines (context lines
- * ride along so `git apply` has anchors). Returns null when the selection
- * stages nothing. `git apply --recount` fixes any count drift.
- */
 export function buildSelectionPatch(
   lines: ReadonlyArray<DiffLineLike>,
   selected: ReadonlySet<number>
@@ -97,7 +82,7 @@ export function buildSelectionPatch(
       }
       continue
     }
-    // warning lines (binary markers, "\ No newline") never stage.
+
   }
 
   const out: string[] = [...header]

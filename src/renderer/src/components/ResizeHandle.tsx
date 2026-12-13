@@ -19,7 +19,7 @@ interface ResizeHandleProps {
   readonly width: number | null
   readonly onCommit: (width: number | null) => void
   readonly direction?: 'horizontal' | 'vertical'
-  /** GD's "active resizable": the pane Ctrl+9/8 adjusts. */
+
   readonly onActivate?: () => void
 }
 

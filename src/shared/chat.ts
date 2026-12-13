@@ -1,8 +1,3 @@
-/**
- * Aspen's chat panel (GD's Copilot chat, endpoint-agnostic): message shape,
- * the system prompt with repository context, and history trimming. Pure —
- * the transport lives in the chatCompletion channel.
- */
 
 export interface ChatMessage {
   readonly role: 'user' | 'assistant'
@@ -40,7 +35,6 @@ export function buildChatSystemPrompt(
   )
 }
 
-/** Keep the conversation bounded: the last `max` messages, user/assistant alike. */
 export function trimChatHistory(
   history: ReadonlyArray<ChatMessage>,
   max: number

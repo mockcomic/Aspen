@@ -5,7 +5,6 @@ import type { Repository } from '../../shared/models'
 import { addRepository, getPublicSettings } from '../settings'
 import { execGit } from './exec'
 
-
 const INVALID_NAME_CHARS = /[\\/:*?"<>|\x00-\x1f]/
 
 export function assertValidFolderName(name: string): string {
@@ -43,10 +42,6 @@ export async function prepareRepositoryFolder(
   return { destination: target, name: trimmed }
 }
 
-/**
- * Sanitizes the configured default branch for `git init -b`: empty or
- * syntactically invalid values fall back to "main".
- */
 export function sanitizeInitBranch(value: string | undefined): string {
   const trimmed = (value ?? '').trim()
   if (trimmed.length === 0) return 'main'

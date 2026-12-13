@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStoreState } from '../store'
 import type { CelebrationKind } from '../store'
 
-
 const PARTICLE_COLORS = [
   'var(--success)',
   'var(--success)',

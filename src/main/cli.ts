@@ -19,7 +19,7 @@ function notify(title: string, body: string): void {
   try {
     new Notification({ title, body }).show()
   } catch {
-    // Notifications are best-effort.
+
   }
 }
 

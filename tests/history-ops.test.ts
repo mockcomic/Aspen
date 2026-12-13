@@ -47,10 +47,6 @@ async function sha(dir: string, rev: string): Promise<string> {
   return r.stdout.trim()
 }
 
-// ---------------------------------------------------------------------------
-// Pure todo builders (GitHub Desktop's reorder.ts / squash.ts algorithms)
-// ---------------------------------------------------------------------------
-
 const COMMITS = [
   { sha: 'd4', summary: 'fourth' },
   { sha: 'c3', summary: 'third' },
@@ -142,10 +138,6 @@ describe('buildSquashTodo', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// Integration: real rebase -i runs
-// ---------------------------------------------------------------------------
-
 describe('reorderCommits', () => {
   it('moves the oldest commit before the newest', async () => {
     const dir = await makeRepo()
@@ -169,7 +161,7 @@ describe('reorderCommits', () => {
     const second = await sha(dir, 'HEAD~2')
     await reorderCommits(dir, [first, second], null)
     const log = await getLog(dir, { maxCount: 10 })
-    // The moved commits replay last, so they end up newest-first.
+
     expect(log.map(c => c.summary)).toEqual([
       'second',
       'first',
@@ -213,10 +205,9 @@ describe('squashCommits', () => {
     const fourth = await sha(dir, 'HEAD')
     await squashCommits(dir, [first, second], fourth, 'squashed all')
     const log = await getLog(dir, { maxCount: 10 })
-    // The fold replays after the uncommitted-older picks: third, then the
-    // squashed commit (newest).
+
     expect(log.map(c => c.summary)).toEqual(['squashed all', 'third'])
-    // every file survived the fold
+
     for (const name of ['first', 'second', 'third', 'fourth']) {
       expect(existsSync(join(dir, `${name}.txt`))).toBe(true)
     }

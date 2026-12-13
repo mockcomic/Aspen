@@ -36,10 +36,6 @@ afterAll(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true })
 })
 
-// ---------------------------------------------------------------------------
-// Pure mappers
-// ---------------------------------------------------------------------------
-
 describe('mapPullRequest', () => {
   it('maps a full pull request record', () => {
     const pr = mapPullRequest({
@@ -205,10 +201,6 @@ describe('mapSecretAlerts', () => {
   })
 })
 
-// ---------------------------------------------------------------------------
-// checkoutPullRequest against a local "remote"
-// ---------------------------------------------------------------------------
-
 function pullRequestFixture(
   number: number,
   headRef: string,
@@ -245,7 +237,7 @@ async function setupRemoteWithPrRef(): Promise<{
   await execGit(['commit', '-q', '-m', 'base'], { cwd: work })
   await execGit(['remote', 'add', 'origin', bare], { cwd: work })
   await execGit(['push', '-q', 'origin', 'main'], { cwd: work })
-  // The PR head commit lives on a branch in the "remote".
+
   writeFileSync(join(work, 'a.txt'), 'pr head\n', 'utf8')
   await execGit(['add', '-A'], { cwd: work })
   await execGit(['commit', '-q', '-m', 'pr head'], { cwd: work })
@@ -255,9 +247,9 @@ async function setupRemoteWithPrRef(): Promise<{
   await execGit(['push', '-q', 'origin', 'HEAD:refs/heads/feature/pr'], {
     cwd: work
   })
-  // Publish the pull ref the way GitHub does.
+
   await execGit(['update-ref', 'refs/pull/7/head', prSha], { cwd: bare })
-  // Reset the working repo back to base so the checkout is meaningful.
+
   await execGit(['checkout', '-q', '-B', 'main', 'HEAD~1'], { cwd: work })
   return { bare, work, prSha }
 }
@@ -280,7 +272,7 @@ describe('checkoutPullRequest', () => {
 
   it('checks out an existing local branch without resetting it', async () => {
     const { bare, work } = await setupRemoteWithPrRef()
-    // A local branch with the PR's name already exists at the base commit.
+
     await execGit(['checkout', '-q', '-b', 'feature/pr'], { cwd: work })
     const baseSha = (
       await execGit(['rev-parse', 'HEAD'], { cwd: work })

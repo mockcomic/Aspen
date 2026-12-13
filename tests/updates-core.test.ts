@@ -126,7 +126,6 @@ describe('verifyManifest', () => {
   })
 })
 
-
 const exeBytes = Buffer.from('installer-bytes')
 const exeSha = createHash('sha256').update(exeBytes).digest('hex')
 
@@ -217,7 +216,6 @@ describe('check', () => {
     expect(snap.release?.authenticated).toBeUndefined()
   })
 })
-
 
 describe('download', () => {
   const body = Buffer.from('MZ installer payload')

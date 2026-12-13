@@ -1,8 +1,4 @@
-/**
- * Pure reflog parsing (GD's lib/git/reflog.ts) for the Show reflog… dialog.
- * Expects `git reflog --date=iso HEAD -n N` output lines:
- *   a1b2c3d HEAD@{2024-01-01 12:00:00 -0800}: commit: message
- */
+
 export interface ReflogEntry {
   readonly sha: string
   readonly ref: string

@@ -17,7 +17,6 @@ import { githubRefreshToken, gitlabRefreshToken } from './providers/refresh'
 import { AVATAR_MAX_BYTES } from './providers/config'
 import type { ProviderIdentity } from './providers/types'
 
-
 export interface AccountCredential {
   readonly token: string
   readonly refreshToken: string | null
@@ -115,7 +114,6 @@ export async function removeAccount(id: string): Promise<void> {
   avatarCache.delete(id)
 }
 
-
 async function readSecret(id: string): Promise<AccountCredential | null> {
   try {
     const raw = await readSecretFile(secretPath(id))
@@ -181,7 +179,6 @@ export async function getAccountToken(
   }
   return secret.token
 }
-
 
 export async function syncAccountIdentities(): Promise<AccountSyncReport> {
   const accounts = await load()

@@ -1,9 +1,3 @@
-/**
- * @mention candidates (GD's refreshMentionables + the comment-box mention
- * completion): extract the @word being typed and filter the repo's
- * mentionables against it. Pure — the candidate list comes from the
- * listMentionables channel.
- */
 
 export function mentionCandidate(text: string, caret: number): string | null {
   const before = text.slice(0, Math.max(0, caret))

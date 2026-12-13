@@ -20,8 +20,7 @@ import {
 
 describe('classifyStashApplyError', () => {
   it('recognizes the index collision git reports for --index restores', () => {
-    // Verbatim git 2.56 output: a file staged at stash time that now exists
-    // in the current index (staged or committed).
+
     const stderr = [
       'error: build.bat: already exists in index',
       'error: conflicts in index. Try without --index.',
@@ -72,8 +71,7 @@ describe('classifyStashApplyError', () => {
   })
 
   it('prefers the untracked collision over overwritten-merge text', () => {
-    // A mixed stash can report both in one run; the collision has the
-    // actionable paths, so it wins.
+
     const output = [
       'error: Your local changes to the following files would be overwritten by merge:',
       '\tREADME.md',
@@ -106,7 +104,7 @@ describe('classifyStashApplyError', () => {
     )}`
     const failure = classifyStashApplyError(stderr, '')
     expect(failure?.message.length).toBeLessThanOrEqual(
-      STASH_MESSAGE_LIMIT + 1 // the ellipsis
+      STASH_MESSAGE_LIMIT + 1 
     )
     expect(failure?.message.endsWith('…')).toBe(true)
   })
@@ -142,7 +140,7 @@ describe('stash collision file helpers', () => {
       'older\n'
     )
     expect(existsSync(join(dir, 'build.bat'))).toBe(false)
-    // Missing paths are skipped without error.
+
     expect(existsSync(join(dir, 'missing.txt'))).toBe(false)
   })
 

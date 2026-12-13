@@ -1,10 +1,6 @@
 import type { TagInfo } from '../../shared/models'
 import { execGit, GitExecError } from './exec'
 
-/**
- * Lists every local tag with the commit-ish it points at and the date it was
- * created (annotated tags report their own tag date).
- */
 export async function listTags(repoPath: string): Promise<TagInfo[]> {
   const result = await execGit(
     [
@@ -43,10 +39,6 @@ function validateTagName(name: string): string {
   return trimmed
 }
 
-/**
- * Creates an annotated tag on the given commit — the same shape GitHub
- * Desktop uses (`git tag -a -m '' <name> <sha>`).
- */
 export async function createTag(
   repoPath: string,
   name: string,

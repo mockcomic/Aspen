@@ -15,7 +15,6 @@ import {
 } from './http'
 import type { ProviderClient, ProviderIdentity, RepoPageRequest } from './types'
 
-
 export const GITHUB_COM_API = 'https://api.github.com'
 
 const seenOwners = new Map<string, Set<string>>()

@@ -40,7 +40,6 @@ const TRUSTED_KEY_PEM: string | null =
     ? TRUSTED_KEY_RAW
     : null
 
-
 export interface FetchInit {
   readonly headers?: Record<string, string>
   readonly signal?: AbortSignal
@@ -62,7 +61,6 @@ function makeFetch(timeoutMs: number): FetchLike {
 
 const defaultFetch: FetchLike = makeFetch(FETCH_TIMEOUT_MS)
 const downloadFetch: FetchLike = makeFetch(DOWNLOAD_TIMEOUT_MS)
-
 
 async function readCapped(
   res: Response,
@@ -90,7 +88,6 @@ async function readCapped(
   }
   return { buf: Buffer.concat(chunks), overflow: false, failed: false }
 }
-
 
 let infoCachePath: string | null = null
 let latest: SanitizedRelease | null = null
@@ -134,7 +131,6 @@ function saveCache(): void {
   } catch {
   }
 }
-
 
 export function verifyManifest(
   bytes: Buffer,
@@ -223,7 +219,6 @@ async function fetchAssetBytes(
     return null
   }
 }
-
 
 export interface CheckOutcome {
   readonly ok: boolean
@@ -324,7 +319,6 @@ export function snapshot(appVersion: string, appPublishMs?: number): {
     : ({ status: 'none' } as const)
   return { release: latest, verdict, lastCheckMs, error: latest === null ? lastError : null }
 }
-
 
 export interface DownloadOptions {
   asset: SanitizedAsset

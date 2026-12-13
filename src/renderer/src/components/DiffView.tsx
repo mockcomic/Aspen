@@ -157,7 +157,7 @@ export function DiffView({
   tabSize?: number
   onRetry?: () => void
   onOpenFile?: () => void
-  /** GD's line-level selection: stage exactly the selected lines. */
+
   onStageSelected?: (patch: string) => void
 }): JSX.Element {
   const language = useMemo(() => languageFor(title), [title])
@@ -167,8 +167,7 @@ export function DiffView({
     for (const check of checks ?? []) map.set(check.line, check)
     return map
   }, [checks])
-  // GD's line-level diff selection: checkboxes on changed lines feed a
-  // partial-commit patch (unified view; split view stays read-only).
+
   const [selectedLines, setSelectedLines] = useState<ReadonlySet<number>>(
     new Set()
   )
@@ -264,9 +263,7 @@ export function DiffView({
   }
 
   const isModel = preview?.kind === 'model'
-  // A mixed patch (a binary file alongside textual changes — e.g. a stash
-  // holding both) renders its text with the binary warning inline; only a
-  // purely binary diff takes the binary screen.
+
   const hasTextChanges = lines.some(
     l => l.kind === 'add' || l.kind === 'del' || l.kind === 'ctx'
   )
@@ -297,7 +294,7 @@ export function DiffView({
       oldPreview.kind === 'image' &&
       oldPreview.data !== undefined
     ) {
-      // Deleted image (GD's deleted-image-diff): show the old version.
+
       return <MediaPreview preview={oldPreview} title={title} onOpenFile={onOpenFile} />
     }
     return (

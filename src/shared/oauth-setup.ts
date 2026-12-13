@@ -1,6 +1,5 @@
 import type { AccountProvider } from './models'
 
-
 export const OAUTH_CALLBACK_URL = 'http://127.0.0.1:8765/callback'
 
 const CLOUD_ROOT: Record<AccountProvider, string> = {
@@ -55,13 +54,12 @@ export function appRegistrationUrl(
 
 export function deviceStartFailureMessage(root: string, status: number): string {
   if (status >= 500) {
-    // A 5xx from the device/code endpoint is the server failing, not a bad
-    // client id — blaming the OAuth App here sends users on a wild goose chase.
+
     let host = root
     try {
       host = new URL(root).host
     } catch {
-      /* keep the raw root as the label */
+
     }
     return (
       `${host} errored (HTTP ${status}) while starting the one-time-code sign-in — ` +
