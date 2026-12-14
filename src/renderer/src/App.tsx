@@ -77,12 +77,15 @@ function visibleDeskTabs(state: AppState): ReadonlyArray<DeskTab> {
     tabs.push({ id: 'stash', label: 'Stash' })
   }
   // A plain npm/pnpm/yarn/bun project earns its desk tab the same way a
-  // stash does by existing: when there is something to run — or something
-  // to explain (a malformed/unreadable package.json must not make the
-  // desk silently vanish; ScriptsQueue renders the reason + retry).
+  // stash does by existing: when there is something to run, something to
+  // install, or something to explain (a malformed/unreadable package.json
+  // must not make the desk silently vanish; ScriptsQueue renders the reason +
+  // retry). A dependency project with no scripts still earns the tab for its
+  // Install row.
   if (
     (state.packageScripts?.scripts.length ?? 0) > 0 ||
-    (state.packageScripts?.error ?? null) !== null
+    (state.packageScripts?.error ?? null) !== null ||
+    (state.packageScripts?.install ?? 'none') !== 'none'
   ) {
     tabs.push({ id: 'scripts', label: 'Scripts' })
   }

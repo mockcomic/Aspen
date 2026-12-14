@@ -27,13 +27,25 @@ describe('parsePackageScripts', () => {
         { name: 'dev', command: 'vite' },
         { name: 'build', command: 'vite build' }
       ],
-      error: null
+      error: null,
+      declaredManager: null,
+      needsInstall: false
     })
   })
 
   it('answers an empty list for a file with no scripts', () => {
-    expect(parsePackageScripts('{"name":"x"}')).toEqual({ scripts: [], error: null })
-    expect(parsePackageScripts('{"scripts":{}}')).toEqual({ scripts: [], error: null })
+    expect(parsePackageScripts('{"name":"x"}')).toEqual({
+      scripts: [],
+      error: null,
+      declaredManager: null,
+      needsInstall: false
+    })
+    expect(parsePackageScripts('{"scripts":{}}')).toEqual({
+      scripts: [],
+      error: null,
+      declaredManager: null,
+      needsInstall: false
+    })
   })
 
   it('reports malformed JSON as data, not a throw', () => {
@@ -117,7 +129,9 @@ describe('getPackageScripts', () => {
         { name: 'dev', command: 'vite' },
         { name: 'dist', command: 'vite build' }
       ],
-      error: null
+      error: null,
+      // No dependency sections, so there is nothing an install would fetch.
+      install: 'none'
     })
   })
 
@@ -126,7 +140,8 @@ describe('getPackageScripts', () => {
     expect(await getPackageScripts(dir)).toEqual({
       manager: 'npm',
       scripts: [],
-      error: null
+      error: null,
+      install: 'none'
     })
   })
 

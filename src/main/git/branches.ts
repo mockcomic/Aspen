@@ -1,5 +1,6 @@
 import type { BranchInfo, BranchList } from '../../shared/models'
 import { execGit, GitExecError } from './exec'
+import { execGitWithAccountToken, getRemoteUrlNamed } from './sync'
 import { getStatus } from './status'
 
 /**
@@ -396,8 +397,11 @@ export async function deleteRemoteBranch(
   remote: string,
   name: string
 ): Promise<void> {
-  await execGit(
+  // The named remote's own URL decides which account token fits — deleting a
+  // branch on `upstream` must not authenticate as the origin's account.
+  await execGitWithAccountToken(
     ['push', remote, '--delete', name],
-    { cwd: repoPath, timeoutMs: 120_000 }
+    { cwd: repoPath, timeoutMs: 120_000 },
+    await getRemoteUrlNamed(repoPath, remote)
   )
 }

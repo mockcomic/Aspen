@@ -652,8 +652,8 @@ const handlers: Handlers = {
       })
     )
     // Pin the first push to the publishing account itself (git/sync.ts);
-    // an unreadable sidecar pushes unauthenticated and lets the standard
-    // helper/retry path speak for itself.
+    // an unreadable sidecar falls through to the other signed-in accounts and
+    // then the credential helper, like every other verb.
     const credential = await accountGitCredential(account)
     await publishToRemote(repoPath, created.cloneUrl, credential)
     return created
@@ -702,8 +702,9 @@ const handlers: Handlers = {
       )
     )
     await retargetToFork(repoPath, fork)
-    // Same push discipline as publish (git/fork.ts): token pinned first,
-    // helper/retry fallback second, remotes kept on any failure.
+    // Same push discipline as publish (git/fork.ts): pinned token first, then
+    // the other accounts for the host, then the helper; remotes kept on any
+    // failure.
     const credential = await accountGitCredential(account)
     await pushCurrentBranchToFork(repoPath, fork.cloneUrl, credential)
     return fork

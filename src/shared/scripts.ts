@@ -10,8 +10,21 @@
  * the surviving prompt after the script exits all come for free.
  */
 
-/** Which package manager verb a Run press types, chosen from lockfiles. */
+/**
+ * Which package manager verb a Run press types. Detected from the
+ * `packageManager` field first, then the lockfiles present (see
+ * src/main/package-scripts.ts).
+ */
 export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun'
+
+/**
+ * Why the Scripts desk wants `manager install` run before any script:
+ * `missing` — neither `node_modules` nor any install-state marker exists;
+ * `stale` — package.json or the detected lockfile is newer than the last
+ * install. Both are advisory: the desk tints its Install row and says why,
+ * and ▶ keeps typing the script the user asked for either way.
+ */
+export type InstallNeed = 'none' | 'missing' | 'stale'
 
 /** One entry of package.json's `scripts` map. */
 export interface PackageScript {
@@ -24,12 +37,14 @@ export interface PackageScript {
  * What `getPackageScripts` answers for one repository. `error` explains a
  * non-empty reason the list is empty (malformed JSON, unreadable file) —
  * carried as data rather than thrown so a watcher-driven refresh never turns
- * one broken `package.json` into a toast storm.
+ * one broken `package.json` into a toast storm. `install` says whether the
+ * dependencies the manifest declares look installed and current.
  */
 export interface PackageScripts {
   readonly manager: PackageManager
   readonly scripts: ReadonlyArray<PackageScript>
   readonly error: string | null
+  readonly install: InstallNeed
 }
 
 /**
@@ -74,4 +89,14 @@ export function scriptCommandLine(
 ): string | null {
   const quoted = quoteScriptName(name)
   return quoted === null ? null : `${info.manager} run ${quoted}`
+}
+
+/**
+ * The exact line the desk's Install row types, e.g. `npm install`,
+ * `pnpm install`. The manager is one of the four closed names rather than
+ * data from the repository, so this line is inert by construction and never
+ * passes through {@link quoteScriptName}.
+ */
+export function installCommandLine(manager: PackageManager): string {
+  return `${manager} install`
 }

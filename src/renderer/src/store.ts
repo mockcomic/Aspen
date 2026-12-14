@@ -37,7 +37,7 @@ import type {
   WorkflowKind
 } from '../../shared/models'
 import type { MenuAction } from '../../shared/ipc'
-import { scriptCommandLine, type PackageScripts } from '../../shared/scripts'
+import { installCommandLine, scriptCommandLine, type PackageScripts } from '../../shared/scripts'
 import type { ThemeId } from '../../shared/themes'
 import { themeBase } from '../../shared/themes'
 import { DONATE_URL } from '../../shared/links'
@@ -1730,9 +1730,21 @@ export class AppStore {
   }
 
   /**
-   * Press ▶ on a Scripts row: dock the terminal panel if it is closed and
-   * hand the panel a one-line run request (typed into the new tab's shell).
-   * The nonce bumps per press, so the same script twice opens two tabs.
+   * The terminal handoff both the script rows and the Install row share:
+   * dock the panel if it is closed and hand it a one-line run request to type
+   * into a fresh tab. The nonce bumps per press, so the same script twice
+   * opens two tabs.
+   */
+  private handToTerminal(line: string): void {
+    if (!this.state.terminalOpen) this.toggleTerminal()
+    this.runNonce += 1
+    this.update({ terminalRun: { command: line, label: line, nonce: this.runNonce } })
+  }
+
+  /**
+   * Press ▶ on a Scripts row. The needs-install check is advisory — it tints
+   * the Install row above the list and never stands between a user and the
+   * command they asked for.
    */
   runScript(name: string): void {
     const info = this.state.packageScripts
@@ -1741,9 +1753,14 @@ export class AppStore {
     // Unquotable names carry no ▶ (ScriptRow), so this is belt-and-braces:
     // never type a command line we cannot vouch for.
     if (command === null) return
-    if (!this.state.terminalOpen) this.toggleTerminal()
-    this.runNonce += 1
-    this.update({ terminalRun: { command, label: command, nonce: this.runNonce } })
+    this.handToTerminal(command)
+  }
+
+  /** Press ▶ on the Install row: type `<manager> install` into a new tab. */
+  installDependencies(): void {
+    const info = this.state.packageScripts
+    if (info === null) return
+    this.handToTerminal(installCommandLine(info.manager))
   }
 
   /** The terminal panel took the pending run request; forget it. */

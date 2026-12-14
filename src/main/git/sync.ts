@@ -1,7 +1,7 @@
 import { basename } from 'path'
-import { gitRetryCredential, githubAccountCoversHost } from '../accounts'
+import { gitTokenCredentials, githubAccountCoversHost } from '../accounts'
 import { prepareRepositoryFolder } from './init'
-import { buildTokenAuthEnv, httpsHostOf, isGitAuthFailure } from './auth'
+import { buildTokenAuthEnv, isTokenRejected } from './auth'
 import type { GitTokenCredential } from './auth'
 import {
   execGit,
@@ -19,35 +19,83 @@ import { getStatus } from './status'
 import { toWebRepository } from './github-url'
 
 /**
- * Run a hosted-remote git command, and when it fails specifically because
- * git could not authenticate, rerun it once with the signed-in account's
- * token scoped to that URL's origin (see git/auth.ts). Any other failure —
- * and the retry's own failure — surface unchanged. Exported for the fork
- * flow (git/fork.ts), whose pinned push needs the identical fallback.
+ * Run a hosted-remote git command as the signed-in account: the account's
+ * token rides on the very first request, so git authenticates without
+ * consulting the system credential helper and the user is never asked to sign
+ * a repository in again (see git/auth.ts).
+ *
+ * `pinned` is the account a caller committed to — publish and the fork flow,
+ * where the user chose the destination. It goes first even when another
+ * account serves the same host. After it come the remaining accounts for that
+ * host, the repository's own owner before the rest. When every token is turned
+ * away, or there is no token to offer (ssh remote, signed out, a self-hosted
+ * host nobody signed into), the verb reruns once with nothing injected — the
+ * old behaviour, where the user's own helper, netrc, or ssh key gets its turn.
+ *
+ * When both halves fail, the token failure is what surfaces: git's "terminal
+ * prompts disabled" names nothing a user can act on, while "Permission to
+ * octo/repo denied to work-bot" names the account and the refusal — and the
+ * renderer's Pull & Push and Create Fork buttons key off those messages (see
+ * shared/push-rejection.ts). Any other failure — a dead network, a missing
+ * path, a rejected non-fast-forward — surfaces immediately, without a second
+ * attempt. Exported for the fork flow (git/fork.ts), whose pinned push needs
+ * the identical fallback.
+ */
+export async function execGitWithAccountToken(
+  args: ReadonlyArray<string>,
+  options: GitExecOptions,
+  remoteUrl: string | null,
+  pinned: GitTokenCredential | null = null
+): Promise<GitExecResult> {
+  const ordered: GitTokenCredential[] = pinned === null ? [] : [pinned]
+  if (remoteUrl !== null) {
+    for (const credential of await gitTokenCredentials(remoteUrl)) {
+      if (!ordered.some(used => used.token === credential.token)) {
+        ordered.push(credential)
+      }
+    }
+  }
+  let tokenError: unknown = null
+  for (const credential of ordered) {
+    const env =
+      remoteUrl === null ? null : buildTokenAuthEnv(remoteUrl, credential)
+    if (env === null) break
+    try {
+      return await execGit(args, {
+        ...options,
+        env: { ...(options.env ?? {}), ...env }
+      })
+    } catch (err) {
+      if (
+        !(err instanceof GitExecError) ||
+        !isTokenRejected(`${err.result.stderr}\n${err.result.stdout}`)
+      ) {
+        throw err
+      }
+      if (tokenError === null) tokenError = err
+    }
+  }
+  try {
+    return await execGit(args, options)
+  } catch (err) {
+    // A credential the host refused is the more useful verdict than the
+    // helper's refusal to prompt, so prefer it once the fallback also failed.
+    if (tokenError !== null) throw tokenError
+    throw err
+  }
+}
+
+/**
+ * execGitWithAccountToken with no pinned account: any signed-in account for
+ * the host, the repository's owner first. The name stays for the sync verbs,
+ * whose call sites read as "run this, and authenticate".
  */
 export async function execGitWithTokenRetry(
   args: ReadonlyArray<string>,
   options: GitExecOptions,
   remoteUrl: string | null
 ): Promise<GitExecResult> {
-  try {
-    return await execGit(args, options)
-  } catch (err) {
-    if (
-      !(err instanceof GitExecError) ||
-      remoteUrl === null ||
-      !isGitAuthFailure(`${err.result.stderr}\n${err.result.stdout}`)
-    ) {
-      throw err
-    }
-    const host = httpsHostOf(remoteUrl)
-    if (host === null) throw err
-    const credential = await gitRetryCredential(host)
-    if (credential === null) throw err
-    const env = buildTokenAuthEnv(remoteUrl, credential)
-    if (env === null) throw err
-    return execGit(args, { ...options, env: { ...(options.env ?? {}), ...env } })
-  }
+  return execGitWithAccountToken(args, options, remoteUrl)
 }
 
 export async function fetch(repoPath: string): Promise<string> {
@@ -157,6 +205,24 @@ export async function getRemoteUrl(
   }
 }
 
+/** The URL registered for one named remote, or null when it does not exist. */
+export async function getRemoteUrlNamed(
+  repoPath: string,
+  remote: string
+): Promise<string | null> {
+  try {
+    const r = await execGit(['remote', 'get-url', remote], {
+      cwd: repoPath,
+      timeoutMs: 10_000
+    })
+    const url = r.stdout.trim()
+    return url.length > 0 ? url : null
+  } catch (err) {
+    if (err instanceof GitExecError) return null
+    throw err
+  }
+}
+
 /**
  * Points `origin` at `url`, adding the remote when the repository has none.
  * Refuses to silently move an existing, different origin.
@@ -218,13 +284,13 @@ export async function precheckPublish(repoPath: string): Promise<void> {
 
 /**
  * The git half of publishing: point `origin` at the freshly created hosted
- * repository and push the current branch with upstream tracking, pinning
- * the push to the publishing account's own token first so several accounts
- * on one host can never push as the wrong one. When that token cannot
- * authenticate (an ssh URL, a revoked PAT, …) the push reruns once through
- * the standard credential-helper + account-retry path, exactly like every
- * other sync verb. If the push itself fails the origin stays — retrying is
- * a plain Push.
+ * repository and push the current branch with upstream tracking, pinned to
+ * the publishing account's own token so several accounts on one host can
+ * never push as the wrong one. If that token cannot authenticate (an ssh
+ * URL, a revoked PAT, …) the remaining signed-in accounts try, then the
+ * system credential helper — the same order every other sync verb uses, so
+ * a host that dislikes the new token does not fail the publish outright. If
+ * the push itself fails the origin stays — retrying is a plain Push.
  */
 export async function publishRepository(
   repoPath: string,
@@ -234,36 +300,24 @@ export async function publishRepository(
   await precheckPublish(repoPath)
   const { branch } = await getStatus(repoPath)
   await addRemote(repoPath, cloneUrl)
-  const args = ['push', '--set-upstream', 'origin', branch]
-  const options = { cwd: repoPath, timeoutMs: 120_000 }
-  const env =
-    credential === null ? null : buildTokenAuthEnv(cloneUrl, credential)
-  let r: GitExecResult
   try {
-    r = await execGit(args, env === null ? options : { ...options, env })
+    const r = await execGitWithAccountToken(
+      ['push', '--set-upstream', 'origin', branch],
+      { cwd: repoPath, timeoutMs: 120_000 },
+      cloneUrl,
+      credential
+    )
+    return (r.stderr + r.stdout).trim()
   } catch (err) {
-    const authFailure =
-      err instanceof GitExecError &&
-      isGitAuthFailure(`${err.result.stderr}\n${err.result.stdout}`)
-    if (!authFailure) {
-      throw err
+    // The origin was added before the push, so say so on any git failure:
+    // the fix is a Push, not a second publish that would collide.
+    if (err instanceof GitExecError) {
+      throw new Error(
+        `${err.message}\nThe origin was kept — Push retries the publish.`
+      )
     }
-    // The pinned token did not satisfy the host — fall back to the helper
-    // (+ any-account retry) before blaming the user's credentials.
-    try {
-      r = await execGitWithTokenRetry(args, options, cloneUrl)
-    } catch (fallbackErr) {
-      // Keep the new origin whatever the fallback says; if even that died
-      // for non-auth reasons, report it with the origin context attached.
-      if (fallbackErr instanceof GitExecError) {
-        throw new Error(
-          `${fallbackErr.message}\nThe origin was kept — Push retries the publish.`
-        )
-      }
-      throw fallbackErr
-    }
+    throw err
   }
-  return (r.stderr + r.stdout).trim()
 }
 
 export async function getConfigInfo(

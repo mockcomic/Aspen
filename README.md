@@ -101,6 +101,21 @@ parsing → cancellable request).
   its bar, right-click or Ctrl+V to paste. Anything the shell changes in
   the working tree lands in the changes list through the same watcher the
   rest of the app uses; closing the panel ends the shell.
+- **Package scripts** — a Scripts desk for any repository with a root
+  `package.json`: one row per script, each with a ▶ that types
+  `npm run dev` (or `pnpm`/`yarn`/`bun`, whichever the project uses) into a
+  fresh terminal tab. The manager comes from the manifest's `packageManager`
+  field when it has one, otherwise from the lockfiles present (`bun.lock` >
+  `pnpm-lock.yaml` > `yarn.lock` > `package-lock.json`, defaulting to npm).
+  The row above the list types `<manager> install` and turns **caution** when
+  the install looks like it has not happened or has gone stale — `node_modules`
+  and each manager's own state file (`node_modules/.package-lock.json`,
+  `.modules.yaml`, `.installstate`, `.yarn/install-state.gz`) compared against
+  the mtime of `package.json` and the lockfile in charge. A workspace root
+  counts as needing an install even with no dependencies of its own
+  (`workspaces`, or a `pnpm-workspace.yaml` beside it). That check is
+  advisory: it explains why a script is about to fail, and never stands
+  between you and the ▶ you pressed.
 - **History** — searchable commit log (message + author filters) with paging,
   per-commit changed files and diffs, and commit actions: copy SHA, create
   branch from commit, cherry-pick, revert, open on GitHub. An **Unpushed** chip
@@ -114,11 +129,13 @@ parsing → cancellable request).
 - **Sync** — fetch / pull / push with ahead-behind badges and in-button
   spinners; first push sets upstream on `origin`. A push rejected because the
   remote moved ahead answers with a **Pull first / Pull and push again** toast
-  instead of raw git output. Remotes authenticate through
-  your system git credential helper (Git Credential Manager) — and when it
-  declines, Aspen silently reruns the command once with the signed-in
-  account's token for that host (never in the command line or `.git/config`).
-  Add an `origin` from the header when a repo has none.
+  instead of raw git output. Remotes authenticate as your
+  **signed-in account**: the token Aspen already holds rides on the first
+  request to that host, so Git Credential Manager is never asked and no
+  repository stops you mid-fetch to sign in (the token never enters the
+  command line or `.git/config`). With no account for the host — or a token
+  the host won't take — the command reruns through your system credential
+  helper, exactly as before. Add an `origin` from the header when a repo has none.
 - **Git identity** — warns and blocks the commit until `user.name` /
   `user.email` are set, with inline fields that write the repo-local config.
 - **GitHub web links** — repo, branch, commit and compare URLs derived from
@@ -295,13 +312,18 @@ tabs plus an **owner** dropdown — your user, plus the organizations
 (GitLab: groups) the token can create repositories in. Every launch
 re-checks stored tokens against the provider: names and avatars refresh,
 and a revoked token signs that account out with a toast. Clones, fetches,
-pulls and pushes still prefer your system credential helper; your account
-token is the automatic one-shot fallback that host rejects without — so a
-token-only private-repo setup works end to end, and an existing Git
-Credential Manager setup is untouched. (Publishing is stricter on purpose:
-its first push authenticates with the publishing account's own token
-before any helper, so with two accounts on one host the repository is
-always created *and* pushed by the same one you picked.)
+pulls, pushes and remote branch deletes answer with that stored token by
+default — being signed in is the credential, in every repository, with
+nothing to click — and only fall back to your system credential helper when
+no account serves the host or the host turns the token away, so an existing
+Git Credential Manager setup keeps working and a repository you have a
+separate credential for still authenticates as you configured it. (A
+host that hides a repository from the token — GitHub and GitLab answer 404
+for a private repo it cannot see — counts as turned away, not as missing.)
+Publishing is stricter on purpose: its first push pins to the publishing
+account's own token before any other account or helper, so with two
+accounts on one host the repository is always created *and* pushed by the
+same one you picked.
 
 ## Keeping Aspen up to date
 
@@ -356,6 +378,10 @@ src/main/        Electron main process
                  holds the pure ignore logic)
   terminal.ts    integrated terminal: node-pty sessions, shell-choice
                  table, the two push channels (xterm.js renders them)
+  package-scripts.ts  Scripts desk: package.json parse (BOM-tolerant,
+                 file order), packageManager/lockfile detection, and the
+                 needs-install check (mtime comparison over root-level
+                 stats only)
   ai/            commit-agent (system prompt, tags, parser, fetch call)
   providers/     GitHub & GitLab REST clients (pure mappers), device flow /
                  PKCE sign-in, token refresh, client-id config
