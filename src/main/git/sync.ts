@@ -10,6 +10,7 @@ import {
   type GitExecResult
 } from './exec'
 import {
+  NO_ORIGIN_MESSAGE,
   PUSH_NEEDS_FORK_MESSAGE,
   PUSH_NEEDS_PULL_MESSAGE,
   isPushPermissionDenied,
@@ -98,8 +99,14 @@ export async function execGitWithTokenRetry(
   return execGitWithAccountToken(args, options, remoteUrl)
 }
 
-export async function fetch(repoPath: string): Promise<string> {
+async function requireOrigin(repoPath: string): Promise<string> {
   const remoteUrl = await getRemoteUrl(repoPath)
+  if (remoteUrl === null) throw new Error(NO_ORIGIN_MESSAGE)
+  return remoteUrl
+}
+
+export async function fetch(repoPath: string): Promise<string> {
+  const remoteUrl = await requireOrigin(repoPath)
   const r = await execGitWithTokenRetry(
     ['fetch', '--prune', 'origin'],
     { cwd: repoPath, timeoutMs: 120_000 },
@@ -119,7 +126,7 @@ export async function push(repoPath: string): Promise<string> {
     ? ['push']
     : ['push', '--set-upstream', 'origin', status.branch]
 
-  const remoteUrl = await getRemoteUrl(repoPath)
+  const remoteUrl = await requireOrigin(repoPath)
   let r: GitExecResult
   try {
     r = await execGitWithTokenRetry(
@@ -128,19 +135,9 @@ export async function push(repoPath: string): Promise<string> {
       remoteUrl
     )
   } catch (err) {
-    // A push rejected because the remote moved ahead has a one-click
-    // recovery (pull, then push again), so replace git's raw output — whose
-    // first line is just "To <remote>" — with the message the renderer keys
-    // its Pull & Push button state on. Other rejections (protected
-    // branches, hooks) stay raw errors.
     if (err instanceof GitExecError && isRemoteMovedAhead(err.result.stderr)) {
       throw new Error(PUSH_NEEDS_PULL_MESSAGE)
     }
-    // A push refused for lack of write access has the other one-click
-    // recovery — fork the repository and push to the fork (git/fork.ts).
-    // Only promise the button when a signed-in GitHub account serves this
-    // remote's host; everyone else keeps a plain permission error. The host
-    // comes from toWebRepository so ssh remotes are covered too.
     if (
       err instanceof GitExecError &&
       isPushPermissionDenied(`${err.result.stderr}\n${err.result.stdout}`)
@@ -158,6 +155,52 @@ export async function push(repoPath: string): Promise<string> {
   return (r.stderr + r.stdout).trim()
 }
 
+export async function pushBranch(
+  repoPath: string,
+  branch: string
+): Promise<string> {
+  const trimmed = branch.trim()
+  if (trimmed.length === 0 || trimmed === '(detached)') {
+    throw new Error('Pick a branch to push.')
+  }
+  const remoteUrl = await requireOrigin(repoPath)
+  const upstream = await execGit(
+    [
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      '--end-of-options',
+      `refs/heads/${trimmed}@{u}`
+    ],
+    { cwd: repoPath, successExitCodes: new Set([0, 1]), timeoutMs: 10_000 }
+  )
+  const args =
+    upstream.exitCode === 0
+      ? ['push', 'origin', trimmed]
+      : ['push', '--set-upstream', 'origin', trimmed]
+  try {
+    const r = await execGitWithTokenRetry(
+      args,
+      { cwd: repoPath, timeoutMs: 120_000 },
+      remoteUrl
+    )
+    return (r.stderr + r.stdout).trim()
+  } catch (err) {
+    if (err instanceof GitExecError && isRemoteMovedAhead(err.result.stderr)) {
+      throw new Error(PUSH_NEEDS_PULL_MESSAGE)
+    }
+    if (
+      err instanceof GitExecError &&
+      isPushPermissionDenied(`${err.result.stderr}\n${err.result.stdout}`)
+    ) {
+      throw new Error(
+        'Push rejected — you do not have write access to this repository.'
+      )
+    }
+    throw err
+  }
+}
+
 export async function pull(repoPath: string): Promise<string> {
   const status = await getStatus(repoPath)
   if (status.detached) {
@@ -167,7 +210,7 @@ export async function pull(repoPath: string): Promise<string> {
   const args =
     upstream || status.detached ? ['pull'] : ['pull', 'origin', status.branch]
 
-  const remoteUrl = await getRemoteUrl(repoPath)
+  const remoteUrl = await requireOrigin(repoPath)
   const r = await execGitWithTokenRetry(
     args,
     { cwd: repoPath, timeoutMs: 300_000 },
@@ -249,13 +292,29 @@ export async function addRemote(
   )
 }
 
-/**
- * The local-repository publish checks, runnable before the hosted repository
- * is created so a repo that cannot be published (already has an origin, no
- * commits yet, detached HEAD) never leaves an orphan repository sitting on
- * the provider. publishRepository reruns the same checks — a cheap guard
- * against anything that changed between the two calls.
- */
+export async function setRemoteUrl(
+  repoPath: string,
+  url: string
+): Promise<void> {
+  const trimmed = url.trim()
+  if (trimmed.length === 0) {
+    throw new Error('Enter a repository URL.')
+  }
+  const existing = await getRemoteUrl(repoPath)
+  if (existing === null) {
+    await execGit(['remote', 'add', 'origin', trimmed], {
+      cwd: repoPath,
+      timeoutMs: 20_000
+    })
+    return
+  }
+  if (existing === trimmed) return
+  await execGit(['remote', 'set-url', 'origin', trimmed], {
+    cwd: repoPath,
+    timeoutMs: 20_000
+  })
+}
+
 export async function precheckPublish(repoPath: string): Promise<void> {
   const existing = await getRemoteUrl(repoPath)
   if (existing !== null) {
@@ -342,10 +401,6 @@ export async function getConfigInfo(
   return { name, email }
 }
 
-/**
- * Writes the repository-local author identity — the fix for the missing
- * `user.name`/`user.email` that otherwise fails only at commit time.
- */
 export async function setConfigInfo(
   repoPath: string,
   name: string,
@@ -375,17 +430,6 @@ export function suggestedCloneDirectory(url: string): string {
   return basename(last) || 'repository'
 }
 
-/**
- * Clone `url` into a folder the app lays out — `<parentDir>/<folderName>` — and
- * report the destination. Taking parent and name separately (the same shape
- * createLocalRepository uses) keeps the path joining and the not-empty guard in
- * one place: `git clone` builds the repository *inside* its destination
- * argument, and the child process needs a working directory that already
- * exists — so the destination is validated here and the clone runs from the
- * parent, which git creates the folder in. That also means a failed clone
- * tidies itself up: `git clone` removes a destination it made itself, so the
- * next attempt is not blocked by a folder the last one introduced.
- */
 export async function cloneRepository(
   url: string,
   parentDir: string,
@@ -403,7 +447,6 @@ export async function cloneRepository(
   return destination
 }
 
-/** Validates that a directory is a usable git repository. */
 export async function verifyRepository(path: string): Promise<void> {
   await execGit(['rev-parse', '--is-inside-work-tree'], {
     cwd: path,

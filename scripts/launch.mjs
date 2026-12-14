@@ -1,10 +1,3 @@
-/**
- * Launches electron-vite with ELECTRON_RUN_AS_NODE removed from the
- * environment. When this variable is inherited (e.g. from a shell inside an
- * Electron-based app), electron.exe runs as plain Node and the app crashes
- * immediately with "Cannot read properties of undefined (reading
- * 'requestSingleInstanceLock')".
- */
 import { spawn } from 'child_process'
 import { existsSync } from 'fs'
 import { join } from 'path'
@@ -24,12 +17,8 @@ delete env.ELECTRON_RUN_AS_NODE
 delete env.electron_run_as_node
 delete env.ELECTRON_EXEC_PATH
 delete env.electron_exec_path
-// Cursor/VS Code shells can launch Electron with a restricted sandbox.
-// electron-vite turns this into --no-sandbox for the development child.
 if (args.includes('dev')) {
   env.NO_SANDBOX = '1'
-  // Extra Electron flags (e.g. --remote-debugging-port) may be provided by
-  // the caller; merge them with the dev profile flag instead of clobbering.
   const userArgs = (() => {
     try {
       const raw = process.env.ELECTRON_CLI_ARGS

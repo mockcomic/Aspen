@@ -148,7 +148,6 @@ describe('buildMergeMessages', () => {
     expect(JSON.parse(messages[2].content).action).toBe('ask')
     expect(messages[3].content).toContain('Keep the retry?')
     expect(messages[3].content).toContain('Answer: Yes, keep it')
-    // The first ask round is not yet forced — the agent may still ask back.
     expect(messages[3].content).not.toContain('answer with action "resolve" now')
   })
 
@@ -206,7 +205,6 @@ describe('write-back safety', () => {
 
   it('accepts content whose separators are ordinary prose', () => {
     expect(hasConflictMarkers('a\n=== not a marker ===\nb\n')).toBe(false)
-    // Only one or two of the three never marks a real conflict.
     expect(hasConflictMarkers('<<<<<<< alone\n=======\n')).toBe(false)
   })
 

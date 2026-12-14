@@ -11,18 +11,17 @@ import {
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text)
 
-/** A minimal .glb carrying one JSON chunk. */
 function glb(json: unknown): Uint8Array {
   const chunk = encode(JSON.stringify(json))
   const padded = new Uint8Array(Math.ceil(chunk.length / 4) * 4)
   padded.set(chunk)
   const bytes = new Uint8Array(20 + padded.length)
   const view = new DataView(bytes.buffer)
-  view.setUint32(0, 0x46546c67, true) // "glTF"
+  view.setUint32(0, 0x46546c67, true)
   view.setUint32(4, 2, true)
   view.setUint32(8, bytes.length, true)
   view.setUint32(12, padded.length + 8, true)
-  view.setUint32(16, 0x4e4f534a, true) // "JSON"
+  view.setUint32(16, 0x4e4f534a, true)
   bytes.set(padded, 20)
   return bytes
 }
@@ -51,14 +50,12 @@ describe('resolveModelUri', () => {
     expect(resolveModelUri('art', '"my robot.png"')).toBe('art/my robot.png')
     expect(resolveModelUri('art', 'stone%20.png')).toBe('art/stone .png')
     expect(resolveModelUri('art', 'stone.png?v=2')).toBe('art/stone.png')
-    // Collada marks a locally-authored path with a leading "#".
     expect(resolveModelUri('art', '##textures/stone.png')).toBe('art/textures/stone.png')
   })
 
   it('refuses anything that is not a file in this repository', () => {
     expect(resolveModelUri('art', 'data:image/png;base64,AAA')).toBeNull()
     expect(resolveModelUri('art', 'https://cdn.example/a.png')).toBeNull()
-    // An author's absolute path says nothing about where it lives in the repo.
     expect(resolveModelUri('art', 'C:/Users/dev/a.png')).toBeNull()
     expect(resolveModelUri('art', '../../outside.png')).toBeNull()
     expect(resolveModelUri('', '')).toBeNull()
@@ -121,16 +118,12 @@ describe('modelSidecarRefs', () => {
     const ascii =
       'Property: "RelativeFilename", "K", "", "textures\\\\body.png", ""\n' +
       'Property: "RelativeFilename", "K", "", "C:\\\\dev\\\\textures\\\\tire.jpg", ""'
-    // Each FBX reference is tried both as written and as a plain file name
-    // beside the model, so an author's absolute path still has a chance.
     expect(modelSidecarRefs('art/robot.fbx', encode(ascii))).toEqual([
       'art/body.png',
       'art/textures/body.png',
       'art/tire.jpg'
     ])
 
-    // Binary FBX: the path is a length-prefixed string in a field of otherwise
-    // non-printable bytes.
     const path = encode('textures/body.png')
     const bytes = new Uint8Array(9 + path.length)
     bytes.set([0x00, 0xff, 0x12, 0x01], 0)
@@ -187,8 +180,6 @@ describe('modelResourceKey / findModelResource', () => {
   })
 
   it('matches exactly, then by path suffix, then by a unique base name', () => {
-    // GLTFLoader asks with the model's folder, MTLLoader with the library's,
-    // FBXLoader often with nothing but the file name.
     expect(findModelResource(resources, 'file://art/robot.bin')).toBe('bin')
     expect(findModelResource(resources, 'art/textures/body.png')).toBe('body')
     expect(findModelResource(resources, 'textures/body.png')).toBe('body')

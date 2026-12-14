@@ -7,23 +7,16 @@ function sendAction(action: MenuAction): void {
   getMainWindow()?.webContents.send(MENU_ACTION_CHANNEL, action)
 }
 
-/** Forward one action to the renderer's menu dispatcher (the title band's
- *  dropdowns reuse the exact route the native menu's clicks used). */
 export function dispatchMenuAction(action: MenuAction): void {
   sendAction(action)
 }
 
 interface MenuEntry {
   readonly label?: string
-  /** Electron accelerator for the native menu ('CmdOrCtrl+…'). The band's
-   *  display hint is derived from it (win32 spelling — the band only shows
-   *  there). */
   readonly accelerator?: string
   readonly action?: MenuAction
   readonly role?: MenuRole
   readonly separator?: boolean
-  /** Hide from the win32 title band (e.g. the quit item mac shows inside
-   *  the app menu instead). */
   readonly noBand?: boolean
 }
 
@@ -32,12 +25,6 @@ interface TopMenu {
   readonly items: ReadonlyArray<MenuEntry>
 }
 
-/**
- * The one menu definition: categories mirror GitHub Desktop (File/Edit/View/
- * Repository/History/Help). It feeds the native application menu (accelerators
- * on win32, the real bar on macOS/Linux) *and* the themed win32 title-band
- * dropdowns, so the two can never drift apart.
- */
 const MENUS: ReadonlyArray<TopMenu> = [
   {
     label: 'File',
@@ -68,7 +55,13 @@ const MENUS: ReadonlyArray<TopMenu> = [
       { label: 'Cut', role: 'cut', accelerator: 'Ctrl+X' },
       { label: 'Copy', role: 'copy', accelerator: 'Ctrl+C' },
       { label: 'Paste', role: 'paste', accelerator: 'Ctrl+V' },
-      { label: 'Select All', role: 'selectAll', accelerator: 'Ctrl+A' }
+      { label: 'Select All', role: 'selectAll', accelerator: 'Ctrl+A' },
+      { separator: true },
+      {
+        label: 'Find in diff',
+        accelerator: 'CmdOrCtrl+F',
+        action: 'find-in-diff'
+      }
     ]
   },
   {
@@ -78,6 +71,27 @@ const MENUS: ReadonlyArray<TopMenu> = [
         label: 'Toggle Terminal',
         accelerator: 'CmdOrCtrl+`',
         action: 'toggle-terminal'
+      },
+      {
+        label: 'Worktrees list',
+        accelerator: 'CmdOrCtrl+Alt+W',
+        action: 'show-worktrees'
+      },
+      { label: 'Go to commit message box', action: 'go-to-commit-message' },
+      {
+        label: 'Toggle changes filter',
+        accelerator: 'CmdOrCtrl+L',
+        action: 'toggle-changes-filter'
+      },
+      {
+        label: 'Expand active resizable',
+        accelerator: 'CmdOrCtrl+9',
+        action: 'increase-active-resizable-width'
+      },
+      {
+        label: 'Contract active resizable',
+        accelerator: 'CmdOrCtrl+8',
+        action: 'decrease-active-resizable-width'
       },
       { separator: true },
       { label: 'Reload', role: 'reload', accelerator: 'Ctrl+R' },
@@ -111,6 +125,11 @@ const MENUS: ReadonlyArray<TopMenu> = [
         action: 'stash-all'
       },
       {
+        label: 'Show/Hide stashed changes',
+        accelerator: 'Ctrl+H',
+        action: 'toggle-stashed-changes'
+      },
+      {
         label: 'Edit latest commit…',
         accelerator: 'CmdOrCtrl+Shift+M',
         action: 'edit-last-commit'
@@ -122,15 +141,63 @@ const MENUS: ReadonlyArray<TopMenu> = [
         label: 'Merge branch into current branch…',
         action: 'merge-branch'
       },
+      {
+        label: 'Squash & merge branch into current branch…',
+        accelerator: 'CmdOrCtrl+Shift+H',
+        action: 'squash-merge-branch'
+      },
+      {
+        label: 'Rebase current branch…',
+        accelerator: 'CmdOrCtrl+Shift+E',
+        action: 'rebase-branch'
+      },
+      {
+        label: 'Update from default branch',
+        action: 'update-from-default'
+      },
+      {
+        label: 'Compare to branch…',
+        accelerator: 'CmdOrCtrl+Shift+B',
+        action: 'compare-to-branch'
+      },
       { label: 'Rename branch…', action: 'rename-branch' },
       { label: 'Delete branch…', action: 'delete-branch' },
       { separator: true },
+      {
+        label: 'New worktree…',
+        accelerator: 'CmdOrCtrl+Shift+W',
+        action: 'new-worktree'
+      },
       { label: 'Publish repository…', action: 'publish-repository' },
       { label: 'Fork this repository…', action: 'create-fork' },
       {
         label: 'Create Pull Request',
         accelerator: 'CmdOrCtrl+Shift+R',
         action: 'create-pull-request'
+      },
+      {
+        label: 'Preview pull request',
+        accelerator: 'CmdOrCtrl+Alt+P',
+        action: 'preview-pull-request'
+      },
+      { label: 'View or create pull request', action: 'open-pull-request' },
+      { label: 'Repository rules…', action: 'repo-rules' },
+      { label: 'Repository settings…', action: 'repo-settings' },
+      { label: 'Submodules…', action: 'show-submodules' },
+      {
+        label: 'Open in Copilot app',
+        accelerator: 'CmdOrCtrl+Shift+J',
+        action: 'open-copilot-app'
+      },
+      {
+        label: 'Open in external editor',
+        accelerator: 'CmdOrCtrl+Shift+A',
+        action: 'open-external-editor'
+      },
+      {
+        label: 'Open with…',
+        accelerator: 'CmdOrCtrl+Shift+Alt+A',
+        action: 'open-with-external-editor'
       },
       { separator: true },
       {
@@ -148,13 +215,33 @@ const MENUS: ReadonlyArray<TopMenu> = [
         accelerator: 'CmdOrCtrl+Shift+U',
         action: 'push'
       },
-      // Beside the verb whose queue it lists: this is what Push would send.
+      { label: 'Force push…', action: 'force-push' },
       { label: 'View unpushed commits', action: 'show-unpushed-commits' },
       { separator: true },
       {
         label: 'View on GitHub',
         accelerator: 'CmdOrCtrl+Shift+G',
         action: 'view-on-github'
+      },
+      { label: 'View branch on GitHub', action: 'view-branch-on-github' },
+      { label: 'Compare on GitHub', action: 'compare-on-github' },
+      {
+        label: 'Preview pull request',
+        accelerator: 'CmdOrCtrl+Alt+P',
+        action: 'preview-pull-request'
+      },
+      {
+        label: 'Create issue on GitHub',
+        accelerator: 'CmdOrCtrl+I',
+        action: 'create-issue'
+      },
+      { label: 'Pull requests…', action: 'pull-requests' },
+      { label: 'Issues…', action: 'issues' },
+      { label: 'Secret scanning alerts…', action: 'secret-alerts' },
+      {
+        label: 'Remove repository…',
+        accelerator: 'CmdOrCtrl+Backspace',
+        action: 'remove-repository'
       },
       {
         label: 'Refresh',
@@ -174,8 +261,20 @@ const MENUS: ReadonlyArray<TopMenu> = [
         label: 'Create branch from selected commit…',
         action: 'create-branch-from-commit'
       },
+      { label: 'Create tag on selected commit…', action: 'create-tag' },
+      { label: 'Delete tag…', action: 'delete-tag' },
       { label: 'Revert selected commit…', action: 'revert-commit' },
       { label: 'Cherry-pick selected commit…', action: 'cherry-pick-commit' },
+      {
+        label: 'Cherry-pick selected commits…',
+        action: 'cherry-pick-selected'
+      },
+      { label: 'Reorder selected commits…', action: 'reorder-commits' },
+      { label: 'Squash selected commits…', action: 'squash-commits' },
+      { label: 'Checkout selected commit', action: 'checkout-commit' },
+      { label: 'CI checks for selected commit…', action: 'checks-selected' },
+      { label: 'Show reflog…', action: 'show-reflog' },
+      { label: 'Reset selected commit to…', action: 'reset-to-commit' },
       { separator: true },
       {
         label: 'View selected commit on GitHub',
@@ -186,17 +285,24 @@ const MENUS: ReadonlyArray<TopMenu> = [
   {
     label: 'Help',
     items: [
-      // Contextual in the renderer: 'ready' phase asks to restart-and-apply,
-      // anything else runs the check (src/renderer/src/store.ts dispatcher).
       { label: 'Check for updates…', action: 'check-updates' },
       { label: 'About Aspen', action: 'show-about' },
+      { separator: true },
+      { label: 'Report an issue', action: 'report-issue' },
+      { label: 'Contact support', action: 'contact-support' },
+      { label: 'Keyboard shortcuts…', action: 'keyboard-shortcuts' },
+      { label: 'Show logs in folder', action: 'show-logs' },
+      { label: 'Explore on GitHub', action: 'explore-github' },
+      { label: 'Acknowledgements…', action: 'show-acknowledgements' },
+      { separator: true },
+      { label: "Install 'github' command…", action: 'install-cli' },
+      { label: "Uninstall 'github' command…", action: 'uninstall-cli' },
       { separator: true },
       { label: 'Donate via PayPal', action: 'donate' }
     ]
   }
 ]
 
-/** 'CmdOrCtrl+X' -> 'Ctrl+X' — the band only ever shows on win32. */
 function bandAccelerator(entry: MenuEntry): string | undefined {
   if (entry.accelerator === undefined) return undefined
   return entry.accelerator
@@ -215,15 +321,10 @@ function toBandSpec(menu: TopMenu): MenuBarSpec {
   return { label: menu.label, items }
 }
 
-/** The menu-bar contract for the win32 title band (components/TitleBar). */
 export function getMenuBarSpec(): MenuBarSpec[] {
   return MENUS.map(toBandSpec)
 }
 
-/**
- * Execute a role item from the band dropdown — same WebContents/window
- * primitives Electron's hidden native bar runs for its own role items.
- */
 export function runMenuRole(role: MenuRole): void {
   const window = getMainWindow()
   if (window === null) return
@@ -275,13 +376,6 @@ export function runMenuRole(role: MenuRole): void {
   }
 }
 
-/**
- * App menu mirroring the categories GitHub Desktop exposes. The declarative
- * MENUS above feeds it, so the native bar (macOS/Linux) and the themed win32
- * title-band dropdowns stay one source of truth; repository operations are
- * forwarded to the renderer as menu actions, the same pattern the original
- * uses with menu item indices.
- */
 export function buildAppMenu(): void {
   const isMac = process.platform === 'darwin'
 

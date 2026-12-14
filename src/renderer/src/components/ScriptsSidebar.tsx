@@ -25,10 +25,6 @@ import { useStore, useStoreState } from '../store'
 
 function ScriptRow({ script, manager }: { script: PackageScript; manager: PackageManager }): JSX.Element {
   const store = useStore()
-  // A name that cannot be quoted inertly (see quoteScriptName) gets no Run
-  // button: typing `manager run "<name>"` at a live shell would let $(),
-  // backticks, %VARS%, ! or quotes inside the name execute, and the name is
-  // data from a repository the user merely added.
   const command = scriptCommandLine({ manager }, script.name)
   return (
     <div className="script-row">

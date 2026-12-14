@@ -9,11 +9,6 @@ import {
 import { useStore, useStoreState } from '../store'
 import { unpushedMarkTitle } from '../divergence'
 
-/**
- * Main pane for the History tab: selected commit details + its changed
- * files + the per-file diff (GHD shows commit files in the sidebar; we show
- * them in the middle since the sidebar keeps the commit list).
- */
 export function HistoryView(): JSX.Element {
   const state = useStoreState()
   const store = useStore()
@@ -35,6 +30,11 @@ export function HistoryView(): JSX.Element {
         <div className="commit-detail-head">
           <strong>{commit.summary}</strong>
           {commit.isMerge && <span className="badge">merge</span>}
+          {commit.tags.map(tag => (
+            <span className="badge tag" key={tag} title={`Tag ${tag}`}>
+              {tag}
+            </span>
+          ))}
           <div className="commit-actions-inline">
             <button
               className="mini"
@@ -43,6 +43,19 @@ export function HistoryView(): JSX.Element {
             >
               Copy SHA
             </button>
+            {commit.tags.length > 0 && (
+              <button
+                className="mini"
+                title={
+                  commit.tags.length === 1
+                    ? 'Copy the tag on this commit'
+                    : 'Copy all the tags on this commit'
+                }
+                onClick={() => store.copyTags(commit)}
+              >
+                {commit.tags.length === 1 ? 'Copy tag' : 'Copy tags'}
+              </button>
+            )}
             {state.commits[0]?.sha === commit.sha && (
               <button
                 className="mini"
@@ -81,6 +94,14 @@ export function HistoryView(): JSX.Element {
               onClick={() => store.cherryPickSelectedCommit()}
             >
               Cherry-pick
+            </button>
+            <button
+              className="mini"
+              title="CI check runs and statuses for this commit"
+              disabled={state.busy !== null}
+              onClick={() => void store.loadChecks(commit.sha)}
+            >
+              Checks
             </button>
             <button
               className="mini danger"
@@ -195,6 +216,8 @@ export function HistoryView(): JSX.Element {
             title={state.selectedCommitFilePath}
             error={state.selectedCommitFileError}
             preview={state.selectedCommitFilePreview}
+            findSignal={state.findSignal}
+            tabSize={state.settings?.diffTabSize ?? 4}
             onRetry={
               state.selectedCommitFilePath !== null
                 ? () => void store.selectCommitFile(state.selectedCommitFilePath!)

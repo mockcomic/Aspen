@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   appRegistrationUrl,
   appSetupSteps,
+  deviceStartFailureMessage,
   oauthInstanceLabel,
   oauthInstanceRoot,
   OAUTH_CALLBACK_URL
@@ -10,17 +11,12 @@ import { OAUTH_REDIRECT_URI, DEFAULT_GITHUB_CLIENT_ID } from '../src/main/provid
 
 describe('DEFAULT_GITHUB_CLIENT_ID', () => {
   it('ships a device-flow id so the GitHub button shows a code with no setup', () => {
-    // The device-code flow cannot start without an OAuth App id, so an empty
-    // constant here means the button opens the registration step instead of
-    // generating a code — the whole point of GitHub sign-in in this app.
     expect(DEFAULT_GITHUB_CLIENT_ID.trim().length).toBeGreaterThan(0)
   })
 })
 
 describe('OAUTH_CALLBACK_URL', () => {
   it('is the exact redirect the loopback server listens for', () => {
-    // The sign-in panel tells people to type this into a registration form,
-    // so it must be the same string main binds, not a copy that can drift.
     expect(OAUTH_CALLBACK_URL).toBe(OAUTH_REDIRECT_URI)
   })
 })
@@ -97,12 +93,35 @@ describe('appRegistrationUrl', () => {
   })
 })
 
+describe('deviceStartFailureMessage', () => {
+  it('blames the server, not the client id, on a 5xx', () => {
+    const msg = deviceStartFailureMessage('https://github.com', 500)
+    expect(msg).toContain('github.com errored (HTTP 500)')
+    expect(msg).toContain('server error')
+    expect(msg).toContain('personal access token')
+    expect(msg).not.toContain('Enable Device Flow')
+  })
+
+  it('still blames the client id on a 404 from the cloud host', () => {
+    const msg = deviceStartFailureMessage('https://github.com', 404)
+    expect(msg).toContain('refused the device sign-in start (HTTP 404)')
+    expect(msg).toContain('Enable Device Flow')
+  })
+
+  it('names the instance in both flavors', () => {
+    expect(deviceStartFailureMessage('https://ghe.corp.example', 404)).toContain(
+      'ghe.corp.example has no OAuth App'
+    )
+    const msg = deviceStartFailureMessage('https://ghe.corp.example', 502)
+    expect(msg).toContain('ghe.corp.example errored (HTTP 502)')
+    expect(msg).not.toContain('Enable Device Flow')
+  })
+})
+
 describe('appSetupSteps', () => {
   it('gives GitHub the Device Flow tick box, no callback, and the secret note', () => {
     const steps = appSetupSteps('github')
     expect(steps).toHaveLength(4)
-    // GitHub signs in with the device one-time code only — nothing may
-    // instruct the user to register a loopback callback.
     expect(steps.join('\n')).not.toContain('127.0.0.1:8765')
     expect(steps.some(s => s.includes('Enable Device Flow'))).toBe(true)
     expect(steps.some(s => s.includes('Client ID'))).toBe(true)

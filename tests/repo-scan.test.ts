@@ -6,8 +6,6 @@ import {
   type ScannedEntry
 } from '../src/main/repo-scan-plan'
 
-// Case-folding follows the platform default (Windows/macOS insensitive,
-// Linux sensitive); tests avoid relying on that except where asserted.
 const FOLDER = '/repos'
 const entry = (p: string): ScannedEntry => ({ key: pathKey(p), path: p })
 
@@ -66,8 +64,6 @@ describe('planScan', () => {
   })
 
   it('leaves entries from outside the watch folder alone', () => {
-    // Moved-outside or on another drive: the scan does not manage them —
-    // they keep the manual rules (shown as missing, never auto-dropped).
     const plan = planScan({
       folderKey: pathKey(FOLDER),
       candidates: [],
@@ -89,7 +85,6 @@ describe('planScan', () => {
   })
 
   it('forgets a dismissal once its folder is gone', () => {
-    // A folder recreated under the same name is a new repo: re-add it.
     const plan = planScan({
       folderKey: pathKey(FOLDER),
       candidates: [],
@@ -118,16 +113,12 @@ describe('planScan', () => {
       stored: [{ key: pathKey('/repos/aspen'), path: '/repos/aspen' }],
       dismissed: []
     })
-    // Same folder on Windows/macOS → nothing to do; on Linux the differing
-    // case really is a second folder, so it gets added.
     expect(plan.toAdd).toEqual(
       process.platform === 'linux' ? ['/repos/Aspen'] : []
     )
   })
 
   it('drops an entry that is no longer a git repo', () => {
-    // .git deleted (de-gitified folder) → leaves the list like any other
-    // folder that vanished from the watch folder.
     const plan = planScan({
       folderKey: pathKey(FOLDER),
       candidates: [],

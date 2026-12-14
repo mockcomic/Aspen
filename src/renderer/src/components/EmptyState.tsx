@@ -1,12 +1,6 @@
 import type { JSX } from 'react'
 import { useStore, useStoreState } from '../store'
 
-/**
- * The first-run desk. A newcomer should leave this screen knowing two things:
- * where their code comes from (a folder they have, or a URL), and what the
- * app will then ask of them — the same three steps the queue's coaching
- * banner repeats once there is something to commit.
- */
 export function EmptyState(): JSX.Element {
   const state = useStoreState()
   const store = useStore()
@@ -64,7 +58,7 @@ export function EmptyState(): JSX.Element {
                   className="recent-repo"
                   onClick={() => void store.selectRepo(r)}
                 >
-                  <strong>{r.name}</strong>
+                  <strong>{r.alias ?? r.name}</strong>
                   <small title={r.path}>{r.path}</small>
                 </button>
               ))}

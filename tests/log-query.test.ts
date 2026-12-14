@@ -60,8 +60,6 @@ describe('buildLogArgs', () => {
   })
 
   it('carries the no-upstream form raw, so --not is still an option', () => {
-    // `--end-of-options` would break this form: git insists `--not` comes
-    // before any non-option argument, and the range's own revs are positional.
     const args = buildLogArgs({}, ['HEAD', '--not', '--remotes'])
     expect(args.slice(-3)).toEqual(['HEAD', '--not', '--remotes'])
     expect(args).not.toContain('--end-of-options')
@@ -69,7 +67,6 @@ describe('buildLogArgs', () => {
 
   it('leaves the argv untouched when nothing was asked about outgoing work', () => {
     expect(buildLogArgs()).toEqual(buildLogArgs({}, []))
-    // No filters, no range: the format argument is still the last one.
     expect(buildLogArgs().at(-1)?.startsWith('--format=')).toBe(true)
   })
 })

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   aiLooksUnconfigured,
+  firstRunStep,
   outboxEarned,
   showStagedBadges,
   syncVerb,
@@ -55,6 +56,8 @@ function settings(
       model: 'gpt-4o-mini',
       customInstructions: '',
       hasApiKey,
+      providers: [],
+      selectedProviderId: null,
       ...patch
     },
     accounts: { hasGitHubClientId: false, hasGitLabClientId: false },
@@ -64,7 +67,29 @@ function settings(
     scanFolder: '',
     theme: 'system',
     hintsEnabled: true,
-    autoUpdateChecks: true
+    autoUpdateChecks: true,
+    alwaysShowWorktrees: false,
+    pushAfterCommit: false,
+    showCommitLengthWarning: true,
+    commitSpellcheck: true,
+    hideWhitespaceInDiff: false,
+    diffTabSize: 4,
+    absoluteDates: false,
+    notificationsEnabled: true,
+    repositoryIndicators: true,
+    useGitCredentialManager: true,
+    useSystemOpenSsh: true,
+    firstRunSeen: true,
+    confirmForcePush: true,
+    confirmDiscard: true,
+    confirmRemoveFromDisk: true,
+    defaultBranch: 'main',
+    terminalShell: '',
+    alwaysUseAiForConflicts: false,
+    copilotAppPath: '',
+    customEditorPath: '',
+    thankYouSeen: false,
+    checkoutStrategy: 'ask'
   }
 }
 
@@ -76,10 +101,7 @@ describe('syncVerb', () => {
   it('the rejected-push flag converts the verb even before status knows', () => {
     expect(syncVerb(status(), true)).toBe('sync')
     expect(syncVerb(status({ behind: 3 }), true)).toBe('sync')
-    // Still no status loaded — nothing to reason about yet.
     expect(syncVerb(null, true)).toBe('fetch')
-    // The flag alone (default false) changes the in-sync answer, not the
-    // plain ahead/behind answers that already match git truth.
     expect(syncVerb(status({ behind: 3 }))).toBe('pull')
   })
 
@@ -104,11 +126,7 @@ describe('syncVerb', () => {
   })
 
   it('pushes a branch whose upstream was deleted on the remote', () => {
-    // git's own counts read 0/0 against a missing ref, which would otherwise
-    // land in the in-sync branch above and silently strand the work.
     expect(syncVerb(status({ upstreamGone: true }))).toBe('push')
-    // Push is the only recovery, so even the rejected-push flag cannot turn it
-    // into the compound verb — there is nothing to pull from.
     expect(syncVerb(status({ upstreamGone: true }), true)).toBe('push')
     expect(
       syncVerb(status({ upstreamGone: true, behind: 2, ahead: 1 }))
@@ -148,6 +166,63 @@ describe('aiLooksUnconfigured', () => {
   it('is not opinionated before settings have loaded', () => {
     expect(aiLooksUnconfigured(null)).toBe(false)
   })
+
+  it('treats a complete BYOK provider as configured despite untouched legacy fields', () => {
+    const s = settings(
+      {
+        providers: [
+          {
+            id: 'p1',
+            label: 'Local gateway',
+            baseUrl: 'http://100.78.46.114:8443/v1',
+            model: 'pennyroyal',
+            hasKey: true
+          }
+        ],
+        selectedProviderId: 'p1'
+      },
+      false
+    )
+    expect(aiLooksUnconfigured(s)).toBe(false)
+  })
+
+  it('treats a selected provider without a key as unconfigured', () => {
+    const s = settings(
+      {
+        providers: [
+          { id: 'p1', label: 'Local', baseUrl: 'http://x/v1', model: 'm', hasKey: false }
+        ],
+        selectedProviderId: 'p1'
+      },
+      true
+    )
+    expect(aiLooksUnconfigured(s)).toBe(true)
+  })
+
+  it('treats a selected provider with a blank model or base URL as unconfigured', () => {
+    const blankModel = settings({
+      providers: [
+        { id: 'p1', label: 'Local', baseUrl: 'http://x/v1', model: '  ', hasKey: true }
+      ],
+      selectedProviderId: 'p1'
+    })
+    const blankBase = settings({
+      providers: [
+        { id: 'p1', label: 'Local', baseUrl: ' ', model: 'm', hasKey: true }
+      ],
+      selectedProviderId: 'p1'
+    })
+    expect(aiLooksUnconfigured(blankModel)).toBe(true)
+    expect(aiLooksUnconfigured(blankBase)).toBe(true)
+  })
+
+  it('falls back to the legacy rules when the selected provider id is stale', () => {
+    const s = settings(
+      { providers: [], selectedProviderId: 'gone', baseUrl: 'http://localhost:11434/v1' },
+      false
+    )
+    expect(aiLooksUnconfigured(s)).toBe(false)
+  })
 })
 
 describe('outboxEarned', () => {
@@ -185,7 +260,6 @@ describe('unpushedStory', () => {
   it('quotes git’s ahead count when a live upstream can be counted against', () => {
     const story = unpushedStory(status({ ahead: 3 }), 0)
     expect(story.count).toBe(3)
-    // The same number the ↑ chip wears, and the ref it will land on.
     expect(story.title).toContain('3 commits')
     expect(story.title).toContain('origin/main')
   })
@@ -194,13 +268,10 @@ describe('unpushedStory', () => {
     const story = unpushedStory(status(), 5)
     expect(story.count).toBe(0)
     expect(story.title).toContain('up to date with origin/main')
-    // Row marks are irrelevant here: ahead 0 is git's word on the matter.
     expect(story.emptyHint).toContain('main is up to date with origin/main')
   })
 
   it('does not claim a sync when the remote holds work to pull', () => {
-    // The state the probe caught: ahead 0 beside behind 6. Quoting only the
-    // ahead count would read as an all-clear on a branch that is behind.
     const story = unpushedStory(status({ ahead: 0, behind: 6 }), 0)
     expect(story.count).toBe(0)
     expect(story.title).toContain('6 commits to pull first')
@@ -213,16 +284,12 @@ describe('unpushedStory', () => {
     expect(story.count).toBe(2)
     expect(story.title).toContain('not on the remote yet')
     expect(story.title).toContain('Publish')
-    // The empty case is a real state: a fresh branch cut from origin/main has
-    // nothing the remote has not already seen.
     expect(unpushedStory(status({ upstream: undefined }), 0).emptyHint).toContain(
       'Publish only creates main'
     )
   })
 
   it('never reads as nothing-to-push on a deleted upstream', () => {
-    // Porcelain reports +0 -0 against a ref that is not there, so the ahead
-    // count is not a fact worth quoting in this state.
     const story = unpushedStory(status({ upstreamGone: true, ahead: 0 }), 4)
     expect(story.count).toBe(4)
     expect(story.title).toContain('deleted')
@@ -237,5 +304,17 @@ describe('unpushedStory', () => {
 
   it('admits it is still loading', () => {
     expect(unpushedStory(null, 0).title).toContain('Loading')
+  })
+})
+
+describe('firstRunStep', () => {
+  it('shows the terms dialog before firstRunSeen', () => {
+    expect(firstRunStep({ firstRunSeen: false })).toBe('terms')
+  })
+
+  it('stays quiet once first run is done or settings have not loaded', () => {
+    expect(firstRunStep({ firstRunSeen: true })).toBeNull()
+    expect(firstRunStep(null)).toBeNull()
+    expect(firstRunStep(undefined)).toBeNull()
   })
 })

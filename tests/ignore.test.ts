@@ -53,7 +53,6 @@ describe('buildIgnoreRules', () => {
 
   it('builds the root-folder rule for mode rootFolder', () => {
     expect(buildIgnoreRules(file, false, { mode: 'rootFolder' })).toEqual(['logs/'])
-    // A top-level folder stays a top-level folder.
     expect(buildIgnoreRules('logs/app.log', false, { mode: 'rootFolder' })).toEqual([
       'logs/'
     ])
@@ -135,8 +134,6 @@ describe('ruleMatchesPath', () => {
 
   it('matches single-level wildcards, incl. matched directories', () => {
     expect(ruleMatchesPath('logs/*', 'logs/x.txt')).toBe(true)
-    // `logs/*` matches the directory `logs/deep`, and git never descends
-    // into an ignored directory, so its contents are covered too.
     expect(ruleMatchesPath('logs/*', 'logs/deep/x.txt')).toBe(true)
     expect(ruleMatchesPath('logs/*.log', 'logs/x.log')).toBe(true)
     expect(ruleMatchesPath('logs/*.log', 'logs/deep/x.log')).toBe(false)

@@ -1,18 +1,4 @@
 #!/usr/bin/env node
-/* Sign a release: build + verify the signed update manifest (see
-   docs/update-signing.md) that Aspen's self-updater refuses to run without.
-
-   usage:
-     node scripts/sign-release.mjs <tag> <file...> [--signing-key PATH]
-
-   Builds update-manifest.json from the tag and the given asset files
-   (sha256 + size computed from the bytes on disk), signs those exact bytes
-   with the ed25519 private key (default ~/.aspen/update-signing.key, or
-   ASPEN_SIGNING_KEY), self-verifies against the committed public key, and
-   writes update-manifest.json + update-manifest.json.sig next to the
-   assets — hand them to publish-release.py alongside the exes. A missing
-   private key is a HARD failure: an unsigned release is browse-only in-app
-   by design — never sign by hand at release time. */
 import { createHash, createPrivateKey, sign, createPublicKey, verify, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -44,7 +30,7 @@ const assets = files.map((f) => {
     size: buf.length
   };
 });
-const manifest = { schema: 1, repo: 'mockcomic/BetterGitHub', tag, generatedAt: new Date().toISOString(), nonce: randomUUID(), assets };
+const manifest = { schema: 1, repo: 'mockcomic/Aspen', tag, generatedAt: new Date().toISOString(), nonce: randomUUID(), assets };
 const bytes = Buffer.from(JSON.stringify(manifest, null, 1) + '\n', 'utf8');
 const sig = sign(null, bytes, createPrivateKey(readFileSync(keyPath, 'utf8')));
 

@@ -5,6 +5,7 @@ import {
   generateCommitMessage,
   generateCommitMessagePromptTags,
   parseCommitMessageResponse,
+  testConnection,
   truncateDiff,
   MAX_DIFF_CHARS
 } from '../src/main/ai/commit-agent'
@@ -121,6 +122,36 @@ describe('generateCommitMessage request', () => {
         fetchFn: fetchFn as unknown as typeof fetch
       })
     ).rejects.toThrow(/401 Unauthorized/)
+  })
+})
+
+describe('testConnection', () => {
+  it('fails on an empty model without touching the network', async () => {
+    const fetchFn = vi.fn()
+    const result = await testConnection(
+      'https://api.example.test/v1',
+      'sk-test',
+      '   ',
+      fetchFn as unknown as typeof fetch
+    )
+    expect(result.ok).toBe(false)
+    expect(result.message).toMatch(/No model configured/)
+    expect(fetchFn).not.toHaveBeenCalled()
+  })
+
+  it('reports success when the endpoint lists models', async () => {
+    const fetchFn = vi.fn(async () => jsonResponse({ data: [{ id: 'm' }] }))
+    const result = await testConnection(
+      'https://api.example.test/v1',
+      'sk-test',
+      'm',
+      fetchFn as unknown as typeof fetch
+    )
+    expect(result.ok).toBe(true)
+    expect(fetchFn).toHaveBeenCalledWith(
+      'https://api.example.test/v1/models',
+      expect.anything()
+    )
   })
 })
 

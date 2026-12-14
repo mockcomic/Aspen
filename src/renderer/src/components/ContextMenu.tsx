@@ -1,4 +1,4 @@
-import type { JSX } from 'react'
+import type { CSSProperties, JSX, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -10,19 +10,14 @@ import {
 
 export interface ContextMenuItem {
   readonly label: string
-  /** Omitted for submenu parents (`children` present instead). */
   readonly onSelect?: () => void
   readonly danger?: boolean
   readonly separatorBefore?: boolean
   readonly disabled?: boolean
   readonly title?: string
-  /** Right-aligned shortcut hint (title-band menus; see styles.css). */
   readonly accelerator?: string
-  /** Renders as a separator line only (label unused). */
   readonly separator?: boolean
-  /** Group heading: rendered as a muted, non-clickable label. */
   readonly heading?: boolean
-  /** One level of nesting: opened on hover/click as a side panel. */
   readonly children?: ReadonlyArray<ContextMenuItem>
 }
 
@@ -32,10 +27,6 @@ export interface ContextMenuState {
   readonly items: ReadonlyArray<ContextMenuItem>
 }
 
-/**
- * Escape belongs to the menu while one is on screen: dialogs consult this
- * instead of closing underneath it.
- */
 let openMenus = 0
 
 export function contextMenuIsOpen(): boolean {
@@ -67,7 +58,12 @@ function estimateHeight(items: ReadonlyArray<ContextMenuItem>): number {
   return height
 }
 
-/** One entry: separator line, muted heading, or an actionable item button. */
+function menuStops(root: HTMLElement): HTMLElement[] {
+  return Array.from(
+    root.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])')
+  ).filter(el => el.getClientRects().length > 0)
+}
+
 function MenuEntry({
   item,
   showSeparator,
@@ -79,9 +75,7 @@ function MenuEntry({
   item: ContextMenuItem
   showSeparator: boolean
   submenuActive: boolean
-  /** Called for every row hover; the owner opens/closes submenus. */
   onHover?: (item: ContextMenuItem, el: HTMLElement) => void
-  /** Click on a submenu parent; the owner decides open vs. toggle-close. */
   onParentClick?: (item: ContextMenuItem, el: HTMLElement) => void
   onRun: () => void
 }): JSX.Element {
@@ -104,6 +98,7 @@ function MenuEntry({
       {showSeparator && <div className="popover-sep" />}
       <button
         role="menuitem"
+        data-menu-label={item.label}
         aria-haspopup={isParent ? 'menu' : undefined}
         aria-expanded={isParent ? submenuActive : undefined}
         disabled={item.disabled ?? false}
@@ -157,6 +152,10 @@ function MenuEntry({
  * The submenu rides as a sibling of the menu rather than a child, so neither
  * fixed surface sits inside the other's scrollable box — a fixed element
  * nested in a scroll container picks up stale hit regions.
+ *
+ * The menu also owns the keyboard: focus lands on it when it opens, arrows
+ * walk the rows, Right/Left move between a parent row and its flyout, and
+ * Escape closes the flyout before it closes the menu.
  */
 export function ContextMenu({
   menu,
@@ -167,6 +166,7 @@ export function ContextMenu({
 }): JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const submenuRef = useRef<HTMLDivElement>(null)
+  const pendingFlyoutFocus = useRef(false)
   const [openSubmenu, setOpenSubmenu] = useState<string | null>(null)
   /** The parent row's rect while a submenu is open; the panel is placed from it. */
   const [submenuAnchor, setSubmenuAnchor] = useState<SubmenuAnchor | null>(null)
@@ -180,6 +180,28 @@ export function ContextMenu({
     }
   }, [])
 
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (el === null) return
+    const opener =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    el.focus({ preventScroll: true })
+    return () => {
+      if (opener === null || !opener.isConnected) return
+      const active = document.activeElement
+      if (active === el || active === document.body || (active instanceof HTMLElement && el.contains(active))) {
+        opener.focus({ preventScroll: true })
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (pendingFlyoutFocus.current !== true) return
+    pendingFlyoutFocus.current = false
+    if (submenuRef.current === null) return
+    menuStops(submenuRef.current)[0]?.focus({ preventScroll: true })
+  }, [openSubmenu])
+
   const cancelSubmenuClose = (): void => {
     if (closeTimer.current !== null) {
       window.clearTimeout(closeTimer.current)
@@ -187,14 +209,8 @@ export function ContextMenu({
     }
   }
 
-  // Unmount (menu closed, item clicked) must not leave a close pending.
   useEffect(() => cancelSubmenuClose, [])
 
-  /**
-   * Hover-intent: the panel closes only after the pointer has lingered on a
-   * sibling row. Without the grace period, moving diagonally from the parent
-   * crosses an adjacent row and the flyout dies before the cursor reaches it.
-   */
   const scheduleSubmenuClose = (): void => {
     cancelSubmenuClose()
     closeTimer.current = window.setTimeout(() => {
@@ -212,8 +228,13 @@ export function ContextMenu({
   const place = (): void => {
     const el = ref.current
     if (el !== null) {
-      el.style.left = `${clampToViewport(menu.x, el.offsetWidth, window.innerWidth)}px`
-      el.style.top = `${clampToViewport(menu.y, el.offsetHeight, window.innerHeight)}px`
+      const left = clampToViewport(menu.x, el.offsetWidth, window.innerWidth)
+      const top = clampToViewport(menu.y, el.offsetHeight, window.innerHeight)
+      el.style.left = `${left}px`
+      el.style.top = `${top}px`
+      // The entrance animation grows from the point the menu was opened at.
+      el.style.setProperty('--menu-origin-x', `${menu.x - left}px`)
+      el.style.setProperty('--menu-origin-y', `${menu.y - top}px`)
     }
     const sub = submenuRef.current
     if (sub !== null && submenuAnchor !== null) {
@@ -258,6 +279,74 @@ export function ContextMenu({
     }
   }, [onClose])
 
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>): void => {
+    const el = ref.current
+    if (el === null) return
+    const active = document.activeElement
+    const inFlyout =
+      submenuRef.current !== null &&
+      active instanceof HTMLElement &&
+      submenuRef.current.contains(active)
+
+    if (e.key === 'Escape') {
+      if (openSubmenu !== null) {
+        e.preventDefault()
+        e.stopPropagation()
+        cancelSubmenuClose()
+        const parentLabel = openSubmenu
+        setOpenSubmenu(null)
+        for (const stop of menuStops(el)) {
+          if (stop.dataset.menuLabel === parentLabel) {
+            stop.focus()
+            break
+          }
+        }
+      }
+      return
+    }
+
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+      const list =
+        active instanceof HTMLElement
+          ? (active.closest('[role="menu"]') as HTMLElement | null) ?? el
+          : el
+      const stops = menuStops(list)
+      if (stops.length === 0) return
+      e.preventDefault()
+      const at = active instanceof HTMLElement ? stops.indexOf(active) : -1
+      let next: number
+      if (e.key === 'Home') next = 0
+      else if (e.key === 'End') next = stops.length - 1
+      else if (at < 0) next = e.key === 'ArrowDown' ? 0 : stops.length - 1
+      else next = (at + (e.key === 'ArrowDown' ? 1 : -1) + stops.length) % stops.length
+      stops[next].focus()
+      return
+    }
+
+    if (e.key === 'ArrowRight' && !inFlyout && active instanceof HTMLElement) {
+      if (active.dataset.menuLabel === undefined) return
+      const item = menu.items.find(i => i.label === active.dataset.menuLabel)
+      if (item?.children === undefined) return
+      e.preventDefault()
+      openSubmenuFor(item, active)
+      if (openSubmenu !== item.label) pendingFlyoutFocus.current = true
+      return
+    }
+
+    if (e.key === 'ArrowLeft' && inFlyout && openSubmenu !== null) {
+      e.preventDefault()
+      cancelSubmenuClose()
+      const parentLabel = openSubmenu
+      setOpenSubmenu(null)
+      for (const stop of menuStops(el)) {
+        if (stop.dataset.menuLabel === parentLabel) {
+          stop.focus()
+          break
+        }
+      }
+    }
+  }
+
   const openSubmenuFor = (item: ContextMenuItem, el: HTMLElement): void => {
     const parent = el.getBoundingClientRect()
     cancelSubmenuClose()
@@ -265,11 +354,6 @@ export function ContextMenu({
     setOpenSubmenu(item.label)
   }
 
-  /**
-   * Parent rows open (or re-open) their panel; sibling rows start the grace
-   * period instead of closing it outright, so the diagonal path to an open
-   * flyout stays alive.
-   */
   const handleHover = (item: ContextMenuItem, el: HTMLElement): void => {
     if (item.children !== undefined) {
       openSubmenuFor(item, el)
@@ -278,7 +362,6 @@ export function ContextMenu({
     }
   }
 
-  /** Clicking an open parent toggles its panel closed. */
   const handleParentClick = (item: ContextMenuItem, el: HTMLElement): void => {
     if (openSubmenu === item.label) {
       cancelSubmenuClose()
@@ -296,16 +379,25 @@ export function ContextMenu({
   const separatorFor = (item: ContextMenuItem, i: number): boolean =>
     item.separator === true || (item.separatorBefore === true && i > 0)
 
+  const menuLeft = clampToViewport(menu.x, MENU_MIN_WIDTH, window.innerWidth)
+  const menuTop = clampToViewport(menu.y, estimateHeight(menu.items), window.innerHeight)
+
   return createPortal(
     <>
       <div
         className="context-menu"
         ref={ref}
-        style={{
-          left: clampToViewport(menu.x, MENU_MIN_WIDTH, window.innerWidth),
-          top: clampToViewport(menu.y, estimateHeight(menu.items), window.innerHeight),
-          minWidth: MENU_MIN_WIDTH
-        }}
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+        style={
+          {
+            left: menuLeft,
+            top: menuTop,
+            minWidth: MENU_MIN_WIDTH,
+            '--menu-origin-x': `${menu.x - menuLeft}px`,
+            '--menu-origin-y': `${menu.y - menuTop}px`
+          } as CSSProperties
+        }
         role="menu"
       >
         {menu.items.map((item, i) => (

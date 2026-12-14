@@ -45,7 +45,6 @@ describe('toWebRepository', () => {
     expect(toWebRepository('   ')).toBeNull()
     expect(toWebRepository('not a url at all')).toBeNull()
     expect(toWebRepository('/tmp/local/repo')).toBeNull()
-    // No owner/repo shape.
     expect(toWebRepository('git@host:project')).toBeNull()
   })
 })

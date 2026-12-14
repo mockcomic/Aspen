@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-/* One-time signing-key setup for the update manifest (see
-   docs/update-signing.md). Generates an ed25519 keypair:
-     public  -> src/main/update-key.pub.pem   (COMMITTED: the app embeds it)
-     private -> ~/.aspen/update-signing.key   (NEVER committed or packaged)
-   Refuses to overwrite either file without --force.
-
-   usage: node scripts/update-keygen.mjs [--force] */
 import { generateKeyPairSync } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';

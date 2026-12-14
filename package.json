@@ -58,7 +58,7 @@
       {
         "provider": "github",
         "owner": "mockcomic",
-        "repo": "BetterGitHub"
+        "repo": "Aspen"
       }
     ],
     "directories": {
@@ -84,7 +84,14 @@
         "endpoint": "https://eus.codesigning.azure.net/",
         "codeSigningAccountName": "kurtis-app-signing",
         "certificateProfileName": "electron-public"
-      }
+      },
+      "signtoolOptions": {
+        "sign": "scripts/azure-sign.cjs",
+        "signingHashAlgorithms": [
+          "sha256"
+        ]
+      },
+      "forceCodeSigning": true
     },
     "mac": {
       "icon": "resources/icons/aspen.png",

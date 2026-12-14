@@ -8,25 +8,15 @@ import {
   type ModelViewerInfo
 } from '../model-view/viewer'
 
-/**
- * The 3D stage for a model change: orbit with the mouse, wheel to zoom, and the
- * three checks a reviewer actually wants — is it the right shape, is the
- * topology sound, is there a floor. The viewer itself lives in
- * src/renderer/src/model-view/viewer.ts; this component owns its lifecycle and
- * the states around it.
- */
 export function ModelPreview({
   preview,
   path
 }: {
   preview: FilePreview
-  /** Repository path — it decides which loader reads the bytes. */
   path: string | null
 }): JSX.Element {
   const host = useRef<HTMLDivElement | null>(null)
   const viewer = useRef<ModelViewer | null>(null)
-  // Kept in a ref as well as state: the toggles must survive (and be applied
-  // to) the next model without re-running the load.
   const flags = useRef({ wireframe: false, grid: true })
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading')
   const [message, setMessage] = useState<string | null>(null)
@@ -68,7 +58,6 @@ export function ModelPreview({
       viewer.current?.dispose()
       viewer.current = null
     }
-    // `attempt` restarts the load from the error state's Try again button.
   }, [preview, path, attempt])
 
   const toggle = (key: 'wireframe' | 'grid'): void => {
@@ -144,7 +133,6 @@ export function ModelPreview({
 
 const SUPPORTED = '.glb, .gltf, .fbx, .obj, .stl, .ply and .dae'
 
-/** "1 mesh" / "12 meshes" — the caption should read like English. */
 function count(n: number, singular: string): string {
   const value = n.toLocaleString()
   return n === 1 ? `${value} ${singular}` : `${value} ${singular}s`
