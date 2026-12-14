@@ -154,7 +154,10 @@ async function writeSecret(id: string, credential: AccountCredential): Promise<v
     JSON.stringify({
       token: credential.token,
       ...(credential.refreshToken !== null ? { refreshToken: credential.refreshToken } : {}),
-      ...(credential.expiresAt !== null ? { expiresAt: credential.expiresAt } : {})
+      ...(credential.expiresAt !== null ? { expiresAt: credential.expiresAt } : {}),
+      ...(credential.clientId != null && credential.clientId.length > 0
+        ? { clientId: credential.clientId }
+        : {})
     })
   )
 }

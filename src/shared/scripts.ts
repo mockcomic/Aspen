@@ -24,7 +24,7 @@ export interface PackageScripts {
 
 const SAFE_NAME = /^[A-Za-z0-9_@:.\-\/]+$/
 
-const QUOTABLE_NAME = /^[^"'`$\\%!]+$/
+const QUOTABLE_NAME = /^[^"'`$\\%!\x00-\x1f\x7f]+$/
 
 export function quoteScriptName(name: string): string | null {
   if (SAFE_NAME.test(name)) return name

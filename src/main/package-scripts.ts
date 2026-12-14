@@ -116,6 +116,89 @@ export interface ParsedPackageJson {
 }
 
 /**
+ * Walk the raw JSON text to find the byte offset where the `"scripts"` object
+ * starts (the `{` after `"scripts":`). Returns -1 if not found. This is used
+ * by the key-position recovery below so we only search inside the scripts
+ * object, not the whole file.
+ */
+function findScriptsObjectStart(text: string): number {
+  const needle = '"scripts"'
+  let i = 0
+  while (i < text.length) {
+    const at = text.indexOf(needle, i)
+    if (at === -1) return -1
+    // Skip over the string literal (handle escapes).
+    let j = at + needle.length
+    // Must be followed by optional whitespace then `:`.
+    while (j < text.length && /\s/.test(text[j]!)) j++
+    if (text[j] !== ':') { i = at + 1; continue }
+    j++ // skip ':'
+    while (j < text.length && /\s/.test(text[j]!)) j++
+    if (text[j] === '{') return j
+    // Not an object — keep searching.
+    i = at + 1
+  }
+  return -1
+}
+
+/**
+ * Find the byte offset of a key inside the scripts object starting at
+ * `start`. Walks the text tracking string boundaries and brace depth so that
+ * a key like `"name"` is matched at a key position (followed by `:`), not
+ * somewhere in a value string. Returns -1 if not found.
+ */
+function findKeyPosition(text: string, start: number, key: string): number {
+  // The needle must match the key AS WRITTEN IN THE FILE: JSON.stringify
+  // escapes the name exactly like the source text does (quotes, backslashes,
+  // control chars), so a key named `"a"` produces the needle "\"a\"" and
+  // matches the raw \"a\" sequence instead of never matching.
+  const needle = JSON.stringify(key)
+  let depth = 0
+  let i = start
+  let inString = false
+  let escape = false
+  let lastKeyAt = -1
+  while (i < text.length) {
+    const ch = text[i]!
+    if (escape) { escape = false; i++; continue }
+    if (ch === '\\' && inString) { escape = true; i++; continue }
+    if (ch === '"') {
+      if (!inString) {
+        // Start of a string — check if it's our key followed by `:`.
+        if (text.startsWith(needle, i)) {
+          let j = i + needle.length
+          while (j < text.length && /\s/.test(text[j]!)) j++
+          if (text[j] === ':') {
+            lastKeyAt = i
+            // Skip past this string.
+            i = j
+            inString = false
+            continue
+          }
+        }
+        inString = true
+        i++
+        continue
+      } else {
+        // End of a string.
+        inString = false
+        i++
+        continue
+      }
+    }
+    if (!inString) {
+      if (ch === '{') depth++
+      else if (ch === '}') {
+        if (depth === 0) break // closed the scripts object
+        depth--
+      }
+    }
+    i++
+  }
+  return lastKeyAt
+}
+
+/**
  * The `scripts` entries of one package.json's text, in file order, plus the
  * two facts the install check needs from the same parse. A malformed file
  * answers the reason instead of throwing (a watcher-driven refresh must not
@@ -165,11 +248,13 @@ export function parsePackageScripts(json: string): ParsedPackageJson {
   const entries: PackageScript[] = []
   // Object.keys hoists integer-like keys to the front, which would silently
   // reorder the desk against the "in file order" contract (a script named
-  // "2" is legal npm). Recover file order from the raw text positions.
+  // "2" is legal npm). Recover file order from the raw text positions: walk
+  // the text tracking string offsets and brace depth, recording each key's
+  // offset at its `"key":` site, then sort on those offsets.
+  const scriptStart = findScriptsObjectStart(text)
   const withPos = Object.keys(scripts as Record<string, unknown>).map(name => {
-    const needle = `"${name}"`
-    const at = text.indexOf(needle)
-    return { name, pos: at === -1 ? Number.MAX_SAFE_INTEGER : at }
+    const pos = scriptStart === -1 ? Number.MAX_SAFE_INTEGER : findKeyPosition(text, scriptStart, name)
+    return { name, pos: pos === -1 ? Number.MAX_SAFE_INTEGER : pos }
   })
   withPos.sort((a, b) => a.pos - b.pos)
   for (const { name } of withPos) {
@@ -246,7 +331,8 @@ async function lockfileStates(repoPath: string): Promise<LockfileState[]> {
   const states: LockfileState[] = []
   for (const [file, manager] of LOCKFILE_PRIORITY) {
     const found = await probe(join(repoPath, file))
-    if (found.ms !== null) states.push({ file, manager, mtimeMs: found.ms })
+    // A directory named like a lockfile is not one; only real files count.
+    if (found.ms !== null && !found.isDirectory) states.push({ file, manager, mtimeMs: found.ms })
   }
   return states
 }
@@ -329,10 +415,11 @@ export async function getPackageScripts(repoPath: string): Promise<PackageScript
   // pnpm-workspace.yaml, which only this file's IO layer can see. Checked
   // last, so a project with dependencies never pays the extra stat — and
   // never at all for a malformed manifest, whose own banner is the message.
+  const pnpmWorkspace = await probe(join(repoPath, 'pnpm-workspace.yaml'))
   const needsInstall =
     parsed.error === null &&
     (parsed.needsInstall ||
-      (await probe(join(repoPath, 'pnpm-workspace.yaml'))).ms !== null)
+      (pnpmWorkspace.ms !== null && !pnpmWorkspace.isDirectory))
   const install = needsInstall
     ? detectInstallNeed(
         await installSignals(repoPath, needsInstall, manifest.ms, lockfiles, manager)

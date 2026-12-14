@@ -160,6 +160,14 @@ export async function stashSetAsideCollisions(
     try {
       await rename(target, backup)
     } catch (err) {
+      // Roll back the renames already performed in this call so a retry
+      // does not produce .stash-backup.2 copies of files whose originals
+      // were already moved.
+      for (const prev of moved) {
+        const prevTarget = safeJoin(repoPath, prev.replace(/\.stash-backup(\.\d+)?$/, ''))
+        const prevBackup = safeJoin(repoPath, prev)
+        try { await rename(prevBackup, prevTarget) } catch { /* best-effort */ }
+      }
       throw new Error(
         `Could not move ${rel} aside: ${
           err instanceof Error ? err.message : String(err)
@@ -211,12 +219,35 @@ export async function getStashDiff(
       ['stash', 'show', '-p', '--include-untracked', stashRef(index)],
       { cwd: repoPath, timeoutMs: 60_000, successExitCodes: OK }
     )
+    // Exit 1 with empty stdout means git rejected the ref or the stash is
+    // genuinely empty — not a success. Surface the error instead of falling
+    // through to the tracked-only fallback with a misleading message.
+    if (
+      withUntracked.exitCode === 1 &&
+      withUntracked.stdout.trim().length === 0 &&
+      withUntracked.stderr.trim().length > 0
+    ) {
+      throw new GitExecError(
+        ['stash', 'show', '-p', '--include-untracked', stashRef(index)].join(' '),
+        withUntracked
+      )
+    }
     diff = withUntracked.stdout
   } catch {
     const tracked = await execGit(
       ['stash', 'show', '-p', stashRef(index)],
       { cwd: repoPath, timeoutMs: 60_000, successExitCodes: OK }
     )
+    if (
+      tracked.exitCode === 1 &&
+      tracked.stdout.trim().length === 0 &&
+      tracked.stderr.trim().length > 0
+    ) {
+      throw new GitExecError(
+        ['stash', 'show', '-p', stashRef(index)].join(' '),
+        tracked
+      )
+    }
     diff = tracked.stdout
   }
   if (diff.trim().length === 0) {

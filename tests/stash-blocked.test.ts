@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -163,5 +164,28 @@ describe('stash collision file helpers', () => {
     await expect(
       stashDiscardCollisions(dir, ['../evil.txt'])
     ).rejects.toThrow(/outside the repository/)
+  })
+
+  it('rolls back already-moved files when a later rename fails', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aspen-stash-rollback-'))
+    writeFileSync(join(dir, 'a.txt'), 'a\n')
+    // Make the second file un-renamable by putting it under a read-only
+    // directory: rename fails with EACCES regardless of the suffix loop.
+    const sub = join(dir, 'ro')
+    mkdirSync(sub, { recursive: true })
+    writeFileSync(join(sub, 'b.txt'), 'b\n')
+    chmodSync(sub, 0o555)
+
+    try {
+      await expect(
+        stashSetAsideCollisions(dir, ['a.txt', 'ro/b.txt'])
+      ).rejects.toThrow(/Could not move ro\/b\.txt aside/)
+
+      // The first file must be back where it started, not left as a backup.
+      expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('a\n')
+      expect(existsSync(join(dir, 'a.txt.stash-backup'))).toBe(false)
+    } finally {
+      chmodSync(sub, 0o755)
+    }
   })
 })

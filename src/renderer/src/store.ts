@@ -1227,6 +1227,7 @@ export class AppStore {
       stashDiff: null,
       stashDiffError: null,
       stashDiffIndex: null,
+      stashApplyBlocked: null,
   scopeAdds: 0,
   scopeDels: 0,
   scopeLoading: false,
@@ -1400,7 +1401,8 @@ export class AppStore {
           statusError: null,
           commits: [],
           branches: [],
-          remoteBranches: []
+          remoteBranches: [],
+          stashApplyBlocked: null
         })
         localStorage.removeItem('aspen.lastRepo')
       }
@@ -1460,7 +1462,8 @@ export class AppStore {
             attention: null,
             commits: [],
             branches: [],
-            remoteBranches: []
+            remoteBranches: [],
+            stashApplyBlocked: null
           })
           localStorage.removeItem('aspen.lastRepo')
         }
@@ -4588,7 +4591,8 @@ export class AppStore {
                 status: null,
                 statusError: null,
                 commits: [],
-                selectedCommit: null
+                selectedCommit: null,
+                stashApplyBlocked: null
               })
             }
             this.toast(
@@ -5386,7 +5390,8 @@ export class AppStore {
         entry.index
       )
       if (!result.applied) outcome.failure = result.failure
-    }, pop ? 'stash-pop' : 'stash-apply').then(() => {
+    }, pop ? 'stash-pop' : 'stash-apply').then(ok => {
+      if (!ok) return
       this.invalidateStashDiffCache()
       void this.refreshStashes()
       this.raiseStashOutcome(
@@ -5419,6 +5424,12 @@ export class AppStore {
       const status = this.state.status
       if (status !== null && status.conflictCount > 0) {
         this.maybeRaiseConflicts(status, true)
+      } else {
+        // Status refresh may have failed (transient index.lock, repo moved),
+        // leaving status null or conflictCount 0 even though git left the
+        // tree conflicted. Fall through to a toast so the user gets
+        // feedback instead of a silent return.
+        this.toast('error', failure.message)
       }
       return
     }
