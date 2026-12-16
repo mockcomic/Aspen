@@ -1025,6 +1025,11 @@ interface PaneEntry {
   readonly state: RepoPaneState
   readonly search: string
   readonly sort: RemoteRepoSort
+  /** The query the loaded items actually came from. While it differs from
+      `search` the pane sits between the last keystroke and its results — the
+      debounce alone would leave the field silent for the length of a typing
+      pause, so this is what the search field's own spinner reads. */
+  readonly loadedSearch: string
 }
 
 const DEFAULT_SORT: RemoteRepoSort = 'pushed'
@@ -1083,6 +1088,11 @@ export function CloneDialog(): JSX.Element | null {
 
   const pane = activeAccount === null ? null : panes[activeAccount.id] ?? null
 
+  // Newest-wins guard: two searches a keystroke apart (or a clear during an
+  // in-flight request) answer in whatever order the network likes, and the pane
+  // must not end up labelled with a query the user has already replaced.
+  const paneSeq = useRef<Record<string, number>>({})
+
   const loadPane = async (
     account: AccountInfo,
     search: string,
@@ -1090,11 +1100,15 @@ export function CloneDialog(): JSX.Element | null {
     more: boolean
   ): Promise<void> => {
     const cursor = more ? panes[account.id]?.state.nextCursor ?? null : null
+    const seq = (paneSeq.current[account.id] ?? 0) + 1
+    paneSeq.current[account.id] = seq
+    const stale = (): boolean => paneSeq.current[account.id] !== seq
     setPanes(prev => ({
       ...prev,
       [account.id]: {
         search,
         sort,
+        loadedSearch: prev[account.id]?.loadedSearch ?? search,
         state: {
           ...(prev[account.id]?.state ?? EMPTY_PANE),
           loading: true,
@@ -1104,11 +1118,13 @@ export function CloneDialog(): JSX.Element | null {
     }))
     try {
       const page = await store.listRemoteRepos(account.id, search, cursor, sort)
+      if (stale()) return
       setPanes(prev => ({
         ...prev,
         [account.id]: {
           search,
           sort,
+          loadedSearch: search,
           state: {
             items: more ? [...(prev[account.id]?.state.items ?? []), ...page.items] : page.items,
             nextCursor: page.nextCursor,
@@ -1118,11 +1134,15 @@ export function CloneDialog(): JSX.Element | null {
         }
       }))
     } catch (err) {
+      if (stale()) return
       setPanes(prev => ({
         ...prev,
         [account.id]: {
           search,
           sort,
+          // A failed query is answered too: the field stops spinning and the
+          // error line says what happened, rather than spinning forever.
+          loadedSearch: search,
           state: {
             ...(prev[account.id]?.state ?? EMPTY_PANE),
             loading: false,
@@ -1149,6 +1169,9 @@ export function CloneDialog(): JSX.Element | null {
       [account.id]: {
         search: value,
         sort,
+        // The items still on screen came from the previous query, so the pane
+        // is by definition between an answer and the next one.
+        loadedSearch: prev[account.id]?.loadedSearch ?? '',
         state: prev[account.id]?.state ?? EMPTY_PANE
       }
     }))
@@ -1240,7 +1263,7 @@ export function CloneDialog(): JSX.Element | null {
       {tab === 'url' && (
         <Field
           label="Repository URL"
-          hint="https://github.com/owner/repo.git or git@github.com:owner/repo.git \u2014 authentication uses your git credential helper, falling back to your signed-in account's token."
+          hint="https://github.com/owner/repo.git or git@github.com:owner/repo.git \u2014 a signed-in account authenticates it; your git credential helper is the fallback."
         >
           <input
             autoFocus
@@ -1255,6 +1278,7 @@ export function CloneDialog(): JSX.Element | null {
           account={activeAccount}
           pane={pane?.state ?? EMPTY_PANE}
           search={pane?.search ?? ''}
+          pendingSearch={pane !== null && pane.loadedSearch !== pane.search}
           onSearch={onSearch}
           sort={pane?.sort ?? DEFAULT_SORT}
           onSort={onSort}

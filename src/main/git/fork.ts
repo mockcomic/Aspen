@@ -1,7 +1,7 @@
 import type { RemoteRepository } from '../../shared/models'
-import { buildTokenAuthEnv, isGitAuthFailure, type GitTokenCredential } from './auth'
+import type { GitTokenCredential } from './auth'
 import { execGit, GitExecError } from './exec'
-import { execGitWithTokenRetry, getRemoteUrl } from './sync'
+import { execGitWithAccountToken, getRemoteUrl, getRemoteUrlNamed } from './sync'
 import {
   pullRequestUrl,
   toWebRepository,
@@ -9,6 +9,10 @@ import {
   type WebRepository
 } from './github-url'
 import { getStatus } from './status'
+
+// getRemoteUrlNamed lives with the other remote-URL readers (git/sync.ts) and
+// stays exported here, where the fork flow has always reached it from.
+export { getRemoteUrlNamed }
 
 export interface ForkParent {
   readonly fullName: string
@@ -23,23 +27,6 @@ function sameRepository(a: string | null, b: string | null): boolean {
     wb !== null &&
     wa.webUrl.toLowerCase() === wb.webUrl.toLowerCase()
   )
-}
-
-export async function getRemoteUrlNamed(
-  repoPath: string,
-  remote: string
-): Promise<string | null> {
-  try {
-    const r = await execGit(['remote', 'get-url', remote], {
-      cwd: repoPath,
-      timeoutMs: 10_000
-    })
-    const url = r.stdout.trim()
-    return url.length > 0 ? url : null
-  } catch (err) {
-    if (err instanceof GitExecError) return null
-    throw err
-  }
 }
 
 export async function precheckFork(repoPath: string): Promise<ForkParent> {
@@ -108,28 +95,24 @@ export async function pushCurrentBranchToFork(
       'Cannot push to the fork while on a detached HEAD — check out a branch first.'
     )
   }
-  const args = ['push', '--set-upstream', 'origin', branch]
-  const options = { cwd: repoPath, timeoutMs: 120_000 }
-  const env =
-    credential === null ? null : buildTokenAuthEnv(forkCloneUrl, credential)
-  let r
   try {
-    r = await execGit(args, env === null ? options : { ...options, env })
+    const r = await execGitWithAccountToken(
+      ['push', '--set-upstream', 'origin', branch],
+      { cwd: repoPath, timeoutMs: 120_000 },
+      forkCloneUrl,
+      credential
+    )
+    return (r.stderr + r.stdout).trim()
   } catch (err) {
-    if (
-      err instanceof GitExecError &&
-      isGitAuthFailure(`${err.result.stderr}\n${err.result.stdout}`)
-    ) {
-      r = await execGitWithTokenRetry(args, options, forkCloneUrl)
-    } else if (err instanceof GitExecError) {
+    // Whatever git said, the remotes are already rewired — say what to do
+    // next instead of leaving the user with a push error and two remotes.
+    if (err instanceof GitExecError) {
       throw new Error(
         `${err.message}\nOrigin now points at your fork — Push retries.`
       )
-    } else {
-      throw err
     }
+    throw err
   }
-  return (r.stderr + r.stdout).trim()
 }
 
 async function refExists(repoPath: string, ref: string): Promise<boolean> {
@@ -164,9 +147,12 @@ async function defaultBranchOf(
     if (!(err instanceof GitExecError)) throw err
   }
   try {
-    const r = await execGit(
+    // Through the shared account-token path: asking a helper for credentials
+    // just to learn a branch name is the worst possible place to prompt.
+    const r = await execGitWithAccountToken(
       ['ls-remote', '--symref', '--end-of-options', remoteUrl, 'HEAD'],
-      { cwd: repoPath, timeoutMs: 30_000 }
+      { cwd: repoPath, timeoutMs: 30_000 },
+      remoteUrl
     )
     const m = /^ref:\s+refs\/heads\/(\S+)\s+HEAD$/m.exec(r.stdout)
     if (m !== null) return m[1]

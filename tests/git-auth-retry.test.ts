@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   buildTokenAuthEnv,
   httpsHostOf,
-  isGitAuthFailure
+  isGitAuthFailure,
+  isHiddenRepositoryFailure,
+  isTokenRejected,
+  orderTokenCandidates
 } from '../src/main/git/auth'
 
 describe('isGitAuthFailure', () => {
@@ -75,3 +78,85 @@ describe('buildTokenAuthEnv', () => {
     expect(buildTokenAuthEnv('not a url', { user: 'u', token: 't' })).toBeNull()
   })
 })
+describe('isHiddenRepositoryFailure', () => {
+  it('reads the 404 a host answers instead of admitting the repository exists', () => {
+    expect(
+      isHiddenRepositoryFailure(
+        "remote: Repository not found.\nfatal: repository 'https://github.com/octo/private.git/' not found"
+      )
+    ).toBe(true)
+    expect(
+      isHiddenRepositoryFailure(
+        'The project you were looking for could not be found or you do not have permission to view it.'
+      )
+    ).toBe(true)
+    expect(
+      isHiddenRepositoryFailure('fatal: unable to access: The requested URL returned error: 404')
+    ).toBe(true)
+    expect(
+      isHiddenRepositoryFailure('remote: access restricted for this token'
+      )
+    ).toBe(true)
+  })
+
+  it('does not call a plain failure a hidden repository', () => {
+    expect(isHiddenRepositoryFailure('Already up to date.')).toBe(false)
+    expect(isHiddenRepositoryFailure('! [rejected] main -> main (fetch first)')).toBe(false)
+    expect(isHiddenRepositoryFailure('Connection timed out after 15000ms')).toBe(false)
+  })
+})
+
+describe('isTokenRejected', () => {
+  it('covers both ways a host turns a stored token away', () => {
+    expect(
+      isTokenRejected("fatal: could not read Username for 'https://github.com': terminal prompts disabled")
+    ).toBe(true)
+    expect(isTokenRejected('remote: HTTP Basic: Access denied')).toBe(true)
+    expect(isTokenRejected('remote: Repository not found.')).toBe(true)
+  })
+
+  it('leaves non-auth failures to fail once, without a second credential', () => {
+    expect(isTokenRejected('! [rejected] main -> main (fetch first)')).toBe(false)
+    expect(isTokenRejected('fatal: Permission denied (publickey)')).toBe(false)
+  })
+})
+
+describe('orderTokenCandidates', () => {
+  const cred = (token: string): { user: string; token: string } => ({
+    user: 'u',
+    token
+  })
+
+  it('offers the account that owns the remote first', () => {
+    const ordered = orderTokenCandidates('https://github.com/octo/repo.git', [
+      { login: 'work-bot', credential: cred('bot') },
+      { login: 'octo', credential: cred('mine') }
+    ])
+    expect(ordered.map(c => c.token)).toEqual(['mine', 'bot'])
+  })
+
+  it('matches the owner regardless of login case or url shape', () => {
+    const ordered = orderTokenCandidates('https://github.com/Octo/sub/repo.git', [
+      { login: 'other', credential: cred('second') },
+      { login: 'octo', credential: cred('owner') }
+    ])
+    expect(ordered[0].token).toBe('owner')
+  })
+
+  it('keeps sign-in order when nothing owns the remote', () => {
+    const ordered = orderTokenCandidates('https://github.com/some-org/repo.git', [
+      { login: 'first', credential: cred('a') },
+      { login: 'second', credential: cred('b') }
+    ])
+    expect(ordered.map(c => c.token)).toEqual(['a', 'b'])
+  })
+
+  it('leaves the order alone for a URL with no owner segment', () => {
+    const ordered = orderTokenCandidates('https://gitlab.example/repo.git', [
+      { login: 'first', credential: cred('a') },
+      { login: 'second', credential: cred('b') }
+    ])
+    expect(ordered.map(c => c.token)).toEqual(['a', 'b'])
+  })
+})
+

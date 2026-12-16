@@ -51,7 +51,7 @@ import type {
   WorktreeInfo
 } from '../../shared/models'
 import type { MenuAction } from '../../shared/ipc'
-import { scriptCommandLine, type PackageScripts } from '../../shared/scripts'
+import { installCommandLine, scriptCommandLine, type PackageScripts } from '../../shared/scripts'
 import { appendTrailers, buildCoAuthorTrailers } from '../../shared/trailers'
 import type { ThemeId } from '../../shared/themes'
 import { themeBase } from '../../shared/themes'
@@ -2035,16 +2035,26 @@ export class AppStore {
     }
   }
 
+  private handToTerminal(line: string): void {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    if (!this.terminalOf(repo.id).open) this.toggleTerminal()
+    this.runNonce += 1
+    this.update({ terminalRun: { command: line, label: line, nonce: this.runNonce } })
+  }
+
   runScript(name: string): void {
     const info = this.state.packageScripts
     if (info === null) return
     const command = scriptCommandLine(info, name)
     if (command === null) return
-    const repo = this.state.selectedRepo
-    if (repo === null) return
-    if (!this.terminalOf(repo.id).open) this.toggleTerminal()
-    this.runNonce += 1
-    this.update({ terminalRun: { command, label: command, nonce: this.runNonce } })
+    this.handToTerminal(command)
+  }
+
+  installDependencies(): void {
+    const info = this.state.packageScripts
+    if (info === null) return
+    this.handToTerminal(installCommandLine(info.manager))
   }
 
   clearTerminalRun(): void {

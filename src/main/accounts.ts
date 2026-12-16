@@ -16,6 +16,12 @@ import { ProviderHttpError } from './providers/http'
 import { githubRefreshToken, gitlabRefreshToken } from './providers/refresh'
 import { AVATAR_MAX_BYTES } from './providers/config'
 import type { ProviderIdentity } from './providers/types'
+import {
+  httpsHostOf,
+  orderTokenCandidates,
+  type GitTokenCredential,
+  type TokenCandidate
+} from './git/auth'
 
 export interface AccountCredential {
   readonly token: string
@@ -269,14 +275,18 @@ export async function accountGitCredential(
   }
 }
 
-export async function gitRetryCredential(
-  remoteHost: string
-): Promise<{ user: string; token: string } | null> {
-  const wanted = remoteHost.toLowerCase()
+export async function gitTokenCredentials(
+  remoteUrl: string | null
+): Promise<GitTokenCredential[]> {
+  if (remoteUrl === null) return []
+  const host = httpsHostOf(remoteUrl)
+  if (host === null) return []
+  const candidates: TokenCandidate[] = []
   for (const account of await load()) {
-    if (accountRepoHost(account) !== wanted) continue
+    if (accountRepoHost(account) !== host) continue
     const credential = await accountGitCredential(account)
-    if (credential !== null) return credential
+    if (credential === null) continue
+    candidates.push({ login: account.login, credential })
   }
-  return null
+  return orderTokenCandidates(remoteUrl, candidates)
 }

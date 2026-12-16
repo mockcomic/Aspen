@@ -1903,6 +1903,42 @@ body.desk-resizing .main-pane {
   padding: 0 6px;
 }
 
+/* The Install row above the script list: the same two-line row idiom as a
+   script, plus the desk's one caution state. The check is advisory, so the
+   tint colours the row rather than disabling the ▶ beside it or the Run
+   buttons below it. */
+.script-install {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 10px 6px;
+  border-bottom: 1px solid transparent;
+}
+
+.script-install-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.script-install .run {
+  flex: 0 0 auto;
+  min-width: 26px;
+}
+
+/* 26px of button plus the 8px gap: the note lines up under the script name. */
+.script-install-note {
+  margin: 0 0 0 34px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--caution);
+}
+
+.script-install.needed {
+  background: color-mix(in srgb, var(--caution) 12%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--caution) 45%, var(--border));
+}
+
 .script-hint {
   padding: 8px 10px;
   font-size: 11px;
@@ -3179,16 +3215,124 @@ body.desk-resizing.desk-resizing-row {
   margin-bottom: 12px;
 }
 
-.remote-toolbar {
+/* The pane is two bands: finding a repository, then arranging the answer.
+   The field used to share one line with the chips, the ordering and the
+   reload — and a `width: 100%` select on that line (every input in the app
+   takes it from the base rule) left the query a sliver at the corner. Now
+   the query owns the whole first row. */
+.remote-search-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.remote-search {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 30px;
+  padding: 6px 34px 6px 28px;
+}
+
+/* The field carries its own clear button; the engine’s decoration would put
+   a second one in the same place. */
+.remote-search::-webkit-search-cancel-button,
+.remote-search::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+.remote-search::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.remote-search-icon {
+  position: absolute;
+  left: 9px;
+  display: block;
+  color: var(--text-muted);
+  pointer-events: none;
+  transition: color var(--motion-instant) ease-out;
+}
+
+/* The magnifier takes the accent with the caret: the field says it is the one
+   thing listening, and nothing else has to move to say so. */
+.remote-search-row:focus-within .remote-search-icon {
+  color: var(--accent);
+}
+
+/* One fixed slot at the trailing edge — the spinner while a query is in the
+   air, the clear button once the field has text — that never changes size
+   going from one to the other. */
+.remote-search-status {
+  position: absolute;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: var(--text-muted);
+}
+
+.remote-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-instant) ease-out,
+    color var(--motion-instant) ease-out;
+}
+
+.remote-search-clear:hover {
+  background: var(--bg-inset);
+  color: var(--text);
+}
+
+/* Press answers in color, never position: the row’s geometry holds. */
+.remote-search-clear:active {
+  background: var(--bg-hover);
+}
+
+.remote-search-clear:focus-visible {
+  outline: none;
+  color: var(--text);
+  box-shadow: var(--focus-ring);
+}
+
+.remote-filter-row {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
+/* Ordering and reload arrange the answer rather than widen it, so they keep
+   the far edge of the secondary band. */
+.remote-filter-actions {
+  flex: 0 0 auto;
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* The query owns the whole first row: it takes the band's full width and
+   shrinks with the dialog instead of holding a minimum of its own. */
 .remote-search {
   width: 100%;
   min-width: 0;
-  padding: 6px 10px;
 }
 
 .remote-controls {
@@ -3205,6 +3349,16 @@ body.desk-resizing.desk-resizing-row {
   gap: 8px;
 }
 
+/* What the query found. Tabular digits so the label does not resize itself
+   as the count moves, and it is aria-live so the answer is not only paint. */
+.remote-count {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* All / Public / Private visibility chips in the pane’s secondary band. */
 .repo-filter-chips {
   flex: 0 0 auto;
   display: flex;
@@ -3214,17 +3368,39 @@ body.desk-resizing.desk-resizing-row {
 .chip-toggle {
   font: inherit;
   font-size: 11.5px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: var(--bg);
   color: var(--text-muted);
   cursor: pointer;
   padding: 4px 12px;
+  transition:
+    background-color var(--motion-instant) ease-out,
+    border-color var(--motion-instant) ease-out,
+    color var(--motion-instant) ease-out;
 }
 
 .chip-toggle:hover {
   background: var(--bg-hover);
   color: var(--text);
+}
+
+/* A selected chip wears the app’s one selection surface and its ink, exactly
+   like a picked row: dark ink on the accent blue fails contrast at 11px. */
+.chip-toggle.active {
+  background: var(--bg-selected);
+  border-color: var(--bg-selected);
+  color: var(--row-on-accent);
+  font-weight: 600;
+}
+
+.chip-toggle.active:hover {
+  background: var(--bg-selected-hover);
+  border-color: var(--bg-selected-hover);
+  color: var(--row-on-accent);
 }
 
 .chip-toggle:focus-visible {
@@ -3233,25 +3409,40 @@ body.desk-resizing.desk-resizing-row {
   box-shadow: var(--focus-ring);
 }
 
-.chip-toggle.active {
-  background: var(--bg-selected);
-  border-color: var(--accent);
-  color: var(--row-on-accent);
-  font-weight: 600;
-}
-
 .remote-sort {
   flex: 0 0 auto;
   width: auto;
+  min-width: 150px;
 }
 
 .remote-list {
+  /* A couple more rows of browsing than the old single-line toolbar allowed;
+     the dialog body scrolls if the window is short. */
   max-height: 340px;
   overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 4px;
   background: var(--bg);
+}
+
+/* The first page of a pane has nowhere to put its rows yet, and an empty box
+   reads as "no repositories" where the truth is "not yet" — three quiet bars
+   hold the shape of the list while the field spins. Static, like the rest of
+   this dialog: the pending state belongs to the field, not to a shimmer. */
+.remote-skeleton {
+  height: 14px;
+  margin: 6px 8px;
+  border-radius: 4px;
+  background: var(--bg-inset);
+}
+
+.remote-skeleton:nth-child(2) {
+  width: 62%;
+}
+
+.remote-skeleton:nth-child(3) {
+  width: 38%;
 }
 
 .remote-repo {
@@ -4020,7 +4211,11 @@ img.account-avatar {
 .context-menu {
   position: fixed;
   -webkit-app-region: no-drag;
-  z-index: 300;
+  /* The app's top layer: above the popovers (50), dialog scrims (100), the
+     toast stack (200) and everything else — the menu rides a portal on
+     <body> (see ContextMenu.tsx), so this z-index competes in the root
+     stacking context and always wins. */
+  z-index: 1000;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -4041,11 +4236,22 @@ img.account-avatar {
 }
 
 .context-submenu {
-  z-index: 301;
+  z-index: 1001;
   max-height: 80vh;
   overflow-y: auto;
 }
 
+/* Menu labels carry repository paths (the Ignore submenu's folder and
+   extension rules); a long unbroken token must wrap inside the menu's
+   max-width instead of spilling past it and getting clipped. `anywhere`
+   also lets such a token break where plain word-wrap would not. The
+   shortcut-hint span keeps its nowrap: it never carries a path. */
+.context-menu .popover-item > span:not(.menu-accel),
+.context-menu .menu-heading {
+  overflow-wrap: anywhere;
+}
+
+/* Group heading inside a context menu — a label, not an action. */
 .menu-heading {
   color: var(--text-muted);
   font-size: 11px;

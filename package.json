@@ -1,6 +1,6 @@
 {
   "name": "aspen",
-  "version": "0.3.5",
+  "version": "0.3.7",
   "description": "A visual desktop client for Git.",
   "main": "./out/main/index.js",
   "author": {
@@ -79,6 +79,12 @@
         "nsis",
         "portable"
       ],
+      "azureSignOptions": {
+        "publisherName": "Kurtis Hight",
+        "endpoint": "https://eus.codesigning.azure.net/",
+        "codeSigningAccountName": "kurtis-app-signing",
+        "certificateProfileName": "electron-public"
+      },
       "signtoolOptions": {
         "sign": "scripts/azure-sign.cjs",
         "signingHashAlgorithms": [

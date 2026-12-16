@@ -1,3 +1,4 @@
+import { toWebRepository } from './github-url'
 
 export interface GitTokenCredential {
   readonly user: string
@@ -19,6 +20,44 @@ const AUTH_FAILURE_PATTERNS: ReadonlyArray<RegExp> = [
 
 export function isGitAuthFailure(gitOutput: string): boolean {
   return AUTH_FAILURE_PATTERNS.some(p => p.test(gitOutput))
+}
+
+const HIDDEN_REPOSITORY_PATTERNS: ReadonlyArray<RegExp> = [
+  /returned error: 404/i,
+  /repository\b.*\bnot found/i,
+  /the project you were looking for could not be found/i,
+  /access restricted/i
+]
+
+export function isHiddenRepositoryFailure(gitOutput: string): boolean {
+  return HIDDEN_REPOSITORY_PATTERNS.some(p => p.test(gitOutput))
+}
+
+export function isTokenRejected(gitOutput: string): boolean {
+  return isGitAuthFailure(gitOutput) || isHiddenRepositoryFailure(gitOutput)
+}
+
+export interface TokenCandidate {
+  readonly login: string
+  readonly credential: GitTokenCredential
+}
+
+export function orderTokenCandidates(
+  remoteUrl: string,
+  candidates: ReadonlyArray<TokenCandidate>
+): GitTokenCredential[] {
+  const web = toWebRepository(remoteUrl)
+  const owner =
+    web === null ? null : web.path.split('/')[0].toLowerCase()
+  const ranked = [...candidates]
+  if (owner !== null) {
+    ranked.sort(
+      (a, b) =>
+        Number(b.login.toLowerCase() === owner) -
+        Number(a.login.toLowerCase() === owner)
+    )
+  }
+  return ranked.map(c => c.credential)
 }
 
 export function httpsHostOf(remoteUrl: string): string | null {

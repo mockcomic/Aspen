@@ -544,6 +544,7 @@ export function RemoteRepoPane({
   account,
   pane,
   search,
+  pendingSearch,
   onSearch,
   sort,
   onSort,
@@ -555,6 +556,9 @@ export function RemoteRepoPane({
   account: AccountInfo
   pane: RepoPaneState
   search: string
+  /** True while the loaded page came from a different query than `search`,
+      i.e. the keystroke is debouncing or its request is in flight. */
+  pendingSearch: boolean
   onSearch: (value: string) => void
   sort: RemoteRepoSort
   onSort: (value: RemoteRepoSort) => void
@@ -575,56 +579,105 @@ export function RemoteRepoPane({
     )
   })
 
+  // A keystroke is acknowledged where the keystroke happened: the field carries
+  // the spinner through the debounce and the request, so the box is never
+  // silent while the list behind it is about to change.
+  const searching = pane.loading || pendingSearch
+  const filtering = needle.length > 0 || visibility !== 'all'
+  // …and once the answer is in, it answers with a number. The count is the
+  // proof the query landed, and aria-live carries it out of the visual layer.
+  const countLabel = filtering
+    ? `${visible.length} of ${pane.items.length} shown`
+    : `${visible.length} ${visible.length === 1 ? 'repository' : 'repositories'}`
+  // Only while there is a list to count: a query that found nothing already
+  // says so in the empty state below, and two labels for the same zero would
+  // only make the reader wonder which one is lying.
+  const showCount = pane.error === null && pane.items.length > 0
+  const firstPage = pane.loading && pane.items.length === 0 && pane.error === null
+
   return (
-    <div className="remote-pane">
-      <div className="remote-toolbar">
+    <div className="remote-pane" aria-busy={searching}>
+      {/* Finding a repository is this pane's primary verb, so the field owns
+          the whole first row — magnifier at its fore, its own pending / clear
+          slot at the trailing edge. The chips, the ordering and the reload are
+          the secondary band underneath, where until now they crowded it. */}
+      <div className="remote-search-row" role="search">
+        <svg className="remote-search-icon" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          <path d="M10.3 10.3 13.6 13.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        </svg>
         <input
+          type="search"
           className="remote-search"
           placeholder={`Search ${providerLabel(account)} repositories`}
+          aria-label={`Search ${providerLabel(account)} repositories`}
           value={search}
           onChange={e => onSearch(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Escape' && search.length > 0) {
+              // Clear the query first; a second Escape closes the dialog.
+              e.stopPropagation()
+              onSearch('')
+            }
+          }}
         />
-        <div className="remote-controls">
-          <span className="repo-filter-chips" role="group" aria-label="Filter by visibility">
-            {(['all', 'public', 'private'] as const).map(value => (
-              <button
-                key={value}
-                className={`chip-toggle${visibility === value ? ' active' : ''}`}
-                onClick={() => setVisibility(value)}
-              >
-                {value === 'all' ? 'All' : value === 'public' ? 'Public' : 'Private'}
-              </button>
-            ))}
-          </span>
-          <span className="remote-controls-end">
-            {account.provider === 'github' && (
-              <select
-                className="remote-sort"
-                value={sort}
-                onChange={e => {
-                  const next = e.target.value
-                  if (next === 'pushed' || next === 'created' || next === 'name') onSort(next)
-                }}
-                aria-label="Sort repositories"
-                title="Order the provider-side listing"
-              >
-                {SORT_LABELS.map(entry => (
-                  <option key={entry.value} value={entry.value}>
-                    {entry.label}
-                  </option>
-                ))}
-              </select>
-            )}
+        <span className="remote-search-status">
+          {searching ? (
+            <span className="spinner" aria-hidden="true" />
+          ) : search.length > 0 ? (
             <button
-              className="btn"
-              disabled={pane.loading}
-              onClick={onRefresh}
-              title="Reload this account's first page of repositories"
+              className="remote-search-clear"
+              onClick={() => onSearch('')}
+              aria-label="Clear search"
+              title="Clear search"
             >
-              {pane.loading && pane.items.length === 0 ? <span className="spinner" /> : 'Refresh'}
+              ×
             </button>
-          </span>
-        </div>
+          ) : null}
+        </span>
+      </div>
+      <div className="remote-filter-row">
+        <span className="repo-filter-chips" role="group" aria-label="Filter by visibility">
+          {(['all', 'public', 'private'] as const).map(value => (
+            <button
+              key={value}
+              className={`chip-toggle${visibility === value ? ' active' : ''}`}
+              aria-pressed={visibility === value}
+              onClick={() => setVisibility(value)}
+            >
+              {value === 'all' ? 'All' : value === 'public' ? 'Public' : 'Private'}
+            </button>
+          ))}
+        </span>
+        {showCount && <span className="remote-count" aria-live="polite">{countLabel}</span>}
+        <span className="remote-filter-actions">
+          {account.provider === 'github' && (
+            <select
+              className="remote-sort"
+              value={sort}
+              onChange={e => {
+                const next = e.target.value
+                if (next === 'pushed' || next === 'created' || next === 'name') onSort(next)
+              }}
+              aria-label="Sort repositories"
+              title="Order the provider-side listing"
+            >
+              {SORT_LABELS.map(entry => (
+                <option key={entry.value} value={entry.value}>
+                  {entry.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            className="btn"
+            disabled={pane.loading}
+            onClick={onRefresh}
+            title="Reload this account's first page of repositories"
+          >
+            Refresh
+          </button>
+        </span>
       </div>
       {pane.error !== null && <p className="remote-error">{pane.error}</p>}
       {pane.items.length === 0 && !pane.loading && pane.error === null && (
@@ -660,6 +713,8 @@ export function RemoteRepoPane({
             </span>
           </button>
         ))}
+        {firstPage &&
+          [0, 1, 2].map(i => <div key={i} className="remote-skeleton" aria-hidden="true" />)}
       </div>
       {pane.loading && pane.items.length > 0 && (
         <p className="remote-loading">
