@@ -1170,8 +1170,8 @@ export function CloneDialog(): JSX.Element | null {
   return (
     <Dialog
       title="Clone a repository"
-      width={620}
-      maxWidth={620}
+      width={720}
+      maxWidth={720}
       onClose={() => store.setCloneOpen(false)}
       footer={
         <>

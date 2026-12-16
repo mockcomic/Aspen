@@ -584,43 +584,47 @@ export function RemoteRepoPane({
           value={search}
           onChange={e => onSearch(e.target.value)}
         />
-        <span className="repo-filter-chips" role="group" aria-label="Filter by visibility">
-          {(['all', 'public', 'private'] as const).map(value => (
-            <button
-              key={value}
-              className={`chip-toggle${visibility === value ? ' active' : ''}`}
-              onClick={() => setVisibility(value)}
-            >
-              {value === 'all' ? 'All' : value === 'public' ? 'Public' : 'Private'}
-            </button>
-          ))}
-        </span>
-        {account.provider === 'github' && (
-          <select
-            className="remote-sort"
-            value={sort}
-            onChange={e => {
-              const next = e.target.value
-              if (next === 'pushed' || next === 'created' || next === 'name') onSort(next)
-            }}
-            aria-label="Sort repositories"
-            title="Order the provider-side listing"
-          >
-            {SORT_LABELS.map(entry => (
-              <option key={entry.value} value={entry.value}>
-                {entry.label}
-              </option>
+        <div className="remote-controls">
+          <span className="repo-filter-chips" role="group" aria-label="Filter by visibility">
+            {(['all', 'public', 'private'] as const).map(value => (
+              <button
+                key={value}
+                className={`chip-toggle${visibility === value ? ' active' : ''}`}
+                onClick={() => setVisibility(value)}
+              >
+                {value === 'all' ? 'All' : value === 'public' ? 'Public' : 'Private'}
+              </button>
             ))}
-          </select>
-        )}
-        <button
-          className="btn"
-          disabled={pane.loading}
-          onClick={onRefresh}
-          title="Reload this account's first page of repositories"
-        >
-          {pane.loading && pane.items.length === 0 ? <span className="spinner" /> : 'Refresh'}
-        </button>
+          </span>
+          <span className="remote-controls-end">
+            {account.provider === 'github' && (
+              <select
+                className="remote-sort"
+                value={sort}
+                onChange={e => {
+                  const next = e.target.value
+                  if (next === 'pushed' || next === 'created' || next === 'name') onSort(next)
+                }}
+                aria-label="Sort repositories"
+                title="Order the provider-side listing"
+              >
+                {SORT_LABELS.map(entry => (
+                  <option key={entry.value} value={entry.value}>
+                    {entry.label}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              className="btn"
+              disabled={pane.loading}
+              onClick={onRefresh}
+              title="Reload this account's first page of repositories"
+            >
+              {pane.loading && pane.items.length === 0 ? <span className="spinner" /> : 'Refresh'}
+            </button>
+          </span>
+        </div>
       </div>
       {pane.error !== null && <p className="remote-error">{pane.error}</p>}
       {pane.items.length === 0 && !pane.loading && pane.error === null && (
