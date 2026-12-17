@@ -3,6 +3,7 @@ import {
   branchUrl,
   commitUrl,
   compareUrl,
+  newIssueUrl,
   pullRequestUrl,
   toWebRepository
 } from '../src/main/git/github-url'
@@ -62,6 +63,17 @@ describe('web URLs', () => {
     expect(compareUrl(repo, 'main', 'feature/x')).toBe(
       'https://github.com/owner/repo/compare/main...feature/x'
     )
+  })
+
+  it('uses GitLab paths for a gitlab host', () => {
+    const lab = toWebRepository('https://gitlab.com/group/project.git')!
+    expect(commitUrl(lab, 'abc')).toBe('https://gitlab.com/group/project/-/commit/abc')
+    expect(branchUrl(lab, 'feature')).toBe('https://gitlab.com/group/project/-/tree/feature')
+    expect(pullRequestUrl(lab, 'main', { branch: 'feature' })).toBe(
+      'https://gitlab.com/group/project/-/merge_requests/new?merge_request%5Bsource_branch%5D=feature&merge_request%5Btarget_branch%5D=main'
+    )
+    expect(newIssueUrl(lab)).toBe('https://gitlab.com/group/project/-/issues/new')
+    expect(newIssueUrl(repo)).toBe('https://github.com/owner/repo/issues/new')
   })
 })
 

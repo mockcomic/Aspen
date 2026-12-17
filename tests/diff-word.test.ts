@@ -102,6 +102,25 @@ describe('parseDiff multi-file diffs', () => {
   })
 })
 
+describe('parseDiff hunk line numbers', () => {
+  it('numbers each side from its own hunk start', () => {
+    const lines = parseDiff(
+      ['@@ -10,2 +40,2 @@', ' context', '-old', '+new'].join('\n')
+    )
+    const ctx = lines.find(l => l.kind === 'ctx')
+    const del = lines.find(l => l.kind === 'del')
+    const add = lines.find(l => l.kind === 'add')
+    expect(ctx).toMatchObject({ oldNo: 10, newNo: 40 })
+    expect(del?.oldNo).toBe(11)
+    expect(add?.newNo).toBe(41)
+  })
+
+  it('numbers a new file from line 1', () => {
+    const lines = parseDiff(['@@ -0,0 +1,2 @@', '+one', '+two'].join('\n'))
+    expect(lines.filter(l => l.kind === 'add').map(l => l.newNo)).toEqual([1, 2])
+  })
+})
+
 describe('parseDiff binary patches', () => {
   it('collapses a purely binary patch to warning and meta lines', () => {
     const lines = parseDiff(
@@ -142,5 +161,15 @@ describe('parseDiff binary patches', () => {
         l => l.kind === 'warning' && l.text.startsWith('Binary files')
       )
     ).toBe(true)
+  })
+
+  it('does not number a GIT binary patch as text', () => {
+    const lines = parseDiff(
+      ['diff --git a/a.bin b/a.bin', 'GIT binary patch', 'literal 4', 'abcd'].join('\n')
+    )
+    expect(lines.some(l => l.kind === 'ctx' || l.kind === 'add' || l.kind === 'del')).toBe(
+      false
+    )
+    expect(lines.some(l => l.kind === 'warning' && l.text === 'GIT binary patch')).toBe(true)
   })
 })

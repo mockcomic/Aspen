@@ -14,6 +14,7 @@ import {
 } from '../../../shared/oauth-setup'
 import { call } from '../api'
 import { useStore, useStoreState } from '../store'
+import { isPlainEnter } from '../keys'
 import { relativeTime } from '../time'
 
 const TOKEN_PAGES: Record<AccountProvider, string> = {
@@ -272,7 +273,7 @@ export function SignInPanel({
               value={token}
               onChange={e => setToken(e.target.value)}
               onKeyDown={e => {
-                if (e.key === 'Enter') submitToken()
+                if (isPlainEnter(e)) submitToken()
               }}
             />
             <button
@@ -421,7 +422,7 @@ function SignInAppSetup({
           value={id}
           onChange={e => setId(e.target.value)}
           onKeyDown={e => {
-            if (e.key === 'Enter') save()
+            if (isPlainEnter(e)) save()
           }}
         />
         <button

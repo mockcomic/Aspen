@@ -1,6 +1,7 @@
-import type { JSX } from 'react'
+import type { JSX, MutableRefObject } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DiffCheck, FilePreview } from '../../../shared/models'
+import { isPlainEnter } from '../keys'
 import Prism from 'prismjs'
 import 'prismjs/components/prism-clike'
 import 'prismjs/components/prism-javascript'
@@ -376,7 +377,7 @@ export function DiffView({
             value={findQuery}
             onChange={e => setFindQuery(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter') {
+              if (isPlainEnter(e)) {
                 e.preventDefault()
                 gotoMatch(e.shiftKey ? -1 : 1)
               } else if (e.key === 'Escape') {
@@ -420,6 +421,10 @@ export function DiffView({
           language={language}
           checkByNewNo={checkByNewNo}
           findQuery={findQuery}
+          rowRefs={rowRefs}
+          effNumbers={effNumbers}
+          selectedLines={selectedLines}
+          onToggle={toggleLine}
         />
       ) : (
         <table className="diff-table">
@@ -591,14 +596,41 @@ function SplitTable({
   lines,
   language,
   checkByNewNo,
-  findQuery
+  findQuery,
+  rowRefs,
+  effNumbers,
+  selectedLines,
+  onToggle
 }: {
   lines: ReadonlyArray<DiffLine>
   language: string | null
   checkByNewNo: Map<number, DiffCheck>
   findQuery: string
+  rowRefs: MutableRefObject<Array<HTMLTableRowElement | null>>
+  effNumbers: ReadonlyArray<number | null>
+  selectedLines: ReadonlySet<number>
+  onToggle: (eff: number) => void
 }): JSX.Element {
   const rows = useMemo(() => buildSplitRows(lines), [lines])
+  const indexOf = useMemo(() => {
+    const map = new Map<DiffLine, number>()
+    lines.forEach((line, i) => map.set(line, i))
+    return map
+  }, [lines])
+  const selectBox = (line: DiffLine | undefined): JSX.Element | null => {
+    if (line === undefined || (line.kind !== 'add' && line.kind !== 'del')) return null
+    const index = indexOf.get(line)
+    const eff = index === undefined ? null : effNumbers[index]
+    if (eff === null || eff === undefined) return null
+    return (
+      <input
+        type="checkbox"
+        checked={selectedLines.has(eff)}
+        onChange={() => onToggle(eff)}
+        aria-label={`Select line ${eff}`}
+      />
+    )
+  }
   return (
     <table className="diff-table split">
       <tbody>
@@ -613,16 +645,23 @@ function SplitTable({
             <tr key={i} className="diff-line hunk">
               <td className="lineno" />
               <td className="sign">@</td>
-              <td className="content" colSpan={5}>
+              <td className="content" colSpan={7}>
                 {escapeHtml(row.hunk)}
               </td>
             </tr>
           ) : (
             <tr
               key={i}
+              ref={el => {
+                const left = row.left !== undefined ? indexOf.get(row.left) : undefined
+                const right = row.right !== undefined ? indexOf.get(row.right) : undefined
+                if (left !== undefined) rowRefs.current[left] = el
+                if (right !== undefined && right !== left) rowRefs.current[right] = el
+              }}
               className={`diff-line split-row${rightCheck !== undefined ? ' has-check' : ''}`}
             >
               <td className="lineno">{row.left?.oldNo ?? ''}</td>
+              <td className="select-mark">{selectBox(row.left)}</td>
               <td
                 className={`content side left${
                   row.left !== undefined ? ` ${row.left.kind}` : ' empty'
@@ -638,6 +677,7 @@ function SplitTable({
                 }}
               />
               <td className="lineno">{row.right?.newNo ?? ''}</td>
+              <td className="select-mark">{selectBox(row.right)}</td>
               <td
                 className={`content side right${
                   row.right !== undefined ? ` ${row.right.kind}` : ' empty'

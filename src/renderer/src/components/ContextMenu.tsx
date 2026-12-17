@@ -436,6 +436,8 @@ export function ContextMenu({
             minWidth: MENU_MIN_WIDTH
           }}
           onMouseEnter={cancelSubmenuClose}
+          tabIndex={-1}
+          onKeyDown={onKeyDown}
         >
           {submenu.children?.map((child, i) => (
             <MenuEntry

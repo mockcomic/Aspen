@@ -383,9 +383,12 @@ export function IssueDetailDialog(): JSX.Element | null {
               className="btn primary"
               disabled={state.issueDetailBusy || comment.trim().length === 0}
               onClick={() => {
-                void store.postIssueComment(detail.number, comment)
-                setComment('')
-                setMentionQuery(null)
+                const body = comment
+                void store.postIssueComment(detail.number, body).then(posted => {
+                  if (!posted) return
+                  setComment('')
+                  setMentionQuery(null)
+                })
               }}
             >
               Comment

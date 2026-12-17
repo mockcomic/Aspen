@@ -33,6 +33,31 @@ export function branchAriaLabel(branch: BranchInfo): string {
   return parts.join(' — ')
 }
 
+export function splitRemoteRef(
+  ref: string,
+  remotes: ReadonlyArray<string>
+): { readonly name: string; readonly remote?: string } {
+  const known = new Set(remotes.filter(remote => remote.length > 0))
+  const slash = ref.indexOf('/')
+  if (slash > 0) {
+    const head = ref.slice(0, slash)
+    if (known.has(head)) {
+      return { name: ref.slice(slash + 1), remote: head }
+    }
+  }
+  return { name: ref }
+}
+
+export function forgeLabel(remoteUrl: string | null | undefined): string {
+  if (remoteUrl === null || remoteUrl === undefined || remoteUrl.trim().length === 0) {
+    return 'GitHub'
+  }
+  const host = remoteUrl.toLowerCase()
+  if (host.includes('gitlab')) return 'GitLab'
+  if (host.includes('github')) return 'GitHub'
+  return 'the web'
+}
+
 export function unpushedMarkTitle(status: RepositoryStatus | null): string {
   return status?.upstream === undefined
     ? 'Not on the remote yet — Publish sends it'

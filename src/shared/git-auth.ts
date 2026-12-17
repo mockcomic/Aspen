@@ -1,6 +1,6 @@
 
 const AUTH_FAILURE_RE =
-  /authentication failed|could not read Username|terminal prompts disabled|permission denied \(publickey|invalid username or password|bad credentials|403|requires? a password|fatal: authentication/i
+  /authentication failed|could not read Username|terminal prompts disabled|permission denied \(publickey|invalid username or password|bad credentials|\b403\b|requires? a password|fatal: authentication/i
 
 export function isAuthFailure(message: string): boolean {
   return AUTH_FAILURE_RE.test(message)
@@ -13,9 +13,13 @@ export function isCertFailure(message: string): boolean {
   return CERT_FAILURE_RE.test(message)
 }
 
+function isLocalPath(remoteUrl: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(remoteUrl) || remoteUrl.startsWith('/')
+}
+
 export function parseGitHost(remoteUrl: string): string | null {
   const url = remoteUrl.trim()
-  if (url.length === 0) return null
+  if (url.length === 0 || isLocalPath(url)) return null
   const scp = url.match(/^([^@]+@)?([^:/]+):/)
   if (scp !== null && scp[2] !== undefined && !url.includes('://')) {
     return scp[2]
@@ -32,7 +36,7 @@ export function webRepositoryUrl(
   remoteUrl: string
 ): { host: string; ownerRepo: string } | null {
   const url = remoteUrl.trim()
-  if (url.length === 0) return null
+  if (url.length === 0 || isLocalPath(url)) return null
   const scp = url.match(/^([^@]+@)?([^:/]+):(.+)$/)
   if (scp !== null && scp[2] !== undefined && scp[3] !== undefined && !url.includes('://')) {
     const ownerRepo = scp[3]
@@ -71,6 +75,13 @@ export function comparePreviewUrl(
   )}...${encodeURIComponent(head)}?expand=1`
 }
 
+function credentialValue(label: string, value: string): string {
+  if (/[\r\n\0]/.test(value)) {
+    throw new Error(`Credential ${label} cannot contain a newline.`)
+  }
+  return value
+}
+
 export function credentialApproveInput(
   host: string,
   username: string,
@@ -78,9 +89,9 @@ export function credentialApproveInput(
 ): string {
   return [
     `protocol=https`,
-    `host=${host}`,
-    `username=${username}`,
-    `password=${password}`,
+    `host=${credentialValue('host', host)}`,
+    `username=${credentialValue('username', username)}`,
+    `password=${credentialValue('password', password)}`,
     ''
   ].join('\n')
 }

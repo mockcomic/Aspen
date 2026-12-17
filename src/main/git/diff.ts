@@ -115,15 +115,15 @@ export function parseNameStatusZ(
   let i = 0
   while (i < records.length) {
     const code = records[i]
-    const path = records[i + 1]
-    if (path === undefined) break
+    const first = records[i + 1]
+    if (code === undefined || first === undefined) break
     i += 2
     const kind = code[0]
     if ((kind === 'R' || kind === 'C') && records[i] !== undefined) {
-      files.push({ path, oldPath: records[i], code })
+      files.push({ path: records[i] ?? first, oldPath: first, code })
       i++
     } else {
-      files.push({ path, code })
+      files.push({ path: first, code })
     }
   }
 

@@ -93,4 +93,10 @@ describe('summarizeAiBatch', () => {
       'Stopped before the AI merge agent finished any conflict.'
     )
   })
+
+  it('does not claim the model refused when a finished pass recorded nothing', () => {
+    const report = summarizeAiBatch([], 3)
+    expect(report.message).not.toMatch(/would not guess/)
+    expect(report.message).toMatch(/merged none of the 3 conflicts/)
+  })
 })

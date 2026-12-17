@@ -4,6 +4,7 @@ import {
   buildGitHubOwners,
   buildGitHubSearchQuery,
   expectedForkFullName,
+  githubCreateRepoUrl,
   githubForkUrl,
   githubListSortParams,
   githubRepoHost,
@@ -328,14 +329,14 @@ describe('githubListSortParams', () => {
 describe('buildGitHubSearchQuery', () => {
   it('scopes to the user plus seen orgs and includes forks', () => {
     expect(buildGitHubSearchQuery('octo', ['github', 'octocat'], 'aspen git')).toBe(
-      'aspen git org:github org:octocat user:octo fork:true'
+      'aspen git (user:octo OR org:github OR org:octocat) fork:true'
     )
   })
 
   it('drops the login from the org list and caps orgs at five', () => {
     const many = ['octo', 'a', 'b', 'c', 'd', 'e', 'f']
     expect(buildGitHubSearchQuery('octo', many, 'x')).toBe(
-      'x org:a org:b org:c org:d org:e user:octo fork:true'
+      'x (user:octo OR org:a OR org:b OR org:c OR org:d OR org:e) fork:true'
     )
   })
 
@@ -391,9 +392,17 @@ describe('buildGitHubCreateRepoBody', () => {
     ).toEqual({
       name: 'aspen',
       description: '',
-      private: true,
-      organization: 'OCTO-CORP'
+      private: true
     })
+  })
+
+  it('posts organization repositories to the org endpoint', () => {
+    expect(githubCreateRepoUrl('https://api.github.com', 'octo', 'octo')).toBe(
+      'https://api.github.com/user/repos'
+    )
+    expect(githubCreateRepoUrl('https://api.github.com', 'octo', 'OCTO-CORP')).toBe(
+      'https://api.github.com/orgs/OCTO-CORP/repos'
+    )
   })
 })
 

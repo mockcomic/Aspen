@@ -14,55 +14,60 @@ export interface SecretScanResult {
   readonly requiresApproval: boolean
 }
 
+function locationsIn(block: string): SecretLocation[] {
+  const locations: SecretLocation[] = []
+  const re =
+    /-\s*commit:\s*((?:[a-f0-9]{64}|[a-f0-9]{40}))[\s\S]*?\bpath:\s*(.+?):(\d+)/gi
+  for (const match of block.matchAll(re)) {
+    const commitSha = match[1]
+    const path = match[2]?.trim()
+    const lineNumber = match[3]
+    if (commitSha === undefined || path === undefined || path.length === 0 || lineNumber === undefined) {
+      continue
+    }
+    locations.push({
+      commitSha,
+      path,
+      lineNumber: Number.parseInt(lineNumber, 10)
+    })
+  }
+  return locations
+}
+
+function bypassIn(block: string): string | null {
+  const urls = [...block.matchAll(/https:\/\/[^\s<>)]+/g)].map(match =>
+    match[0].replace(/[.,]+$/, '')
+  )
+  return (
+    urls.find(url => url.includes('/unblock-secret/')) ??
+    urls.find(url => !url.includes('docs.github.com')) ??
+    null
+  )
+}
+
 export function extractSecretScanningResults(
   remoteMessage: string
 ): ReadonlyArray<SecretScanResult> {
-  const secretsRegex =
-    /—— (?<description>.*?) —+[\s\S]*?locations:(?<locationsGroup>(?:\s+- commit: [a-f0-9]{40}\s+path: [\s\S]*?)+).*?(?<bypassURL>https[\s\S]*?) /g
-
-  const matches = [...remoteMessage.matchAll(secretsRegex)]
+  const text = remoteMessage.replace(/^remote:\s?/gm, '')
+  const headerRe = /——\s*(?<description>[^—\n]+?)\s*—+/g
+  const headers = [...text.matchAll(headerRe)]
   const secrets: SecretScanResult[] = []
-  if (matches.length === 0) return secrets
-
-  for (const match of matches) {
-    const groups = match.groups
-    if (groups === undefined) continue
-    const { bypassURL, description, locationsGroup } = groups
-    if (
-      typeof bypassURL !== 'string' ||
-      typeof description !== 'string' ||
-      typeof locationsGroup !== 'string'
-    ) {
-      continue
-    }
-
-    const locationsRegex =
-      /- commit: (?<commitSha>[a-f0-9]{40})\s+path: (?<path>.*?):(?<lineNumber>\d+)/g
-    const locations: SecretLocation[] = []
-    for (const locationMatch of locationsGroup.matchAll(locationsRegex)) {
-      const g = locationMatch.groups
-      if (g === undefined) continue
-      const { commitSha, path, lineNumber } = g
-      if (
-        typeof commitSha !== 'string' ||
-        typeof path !== 'string' ||
-        typeof lineNumber !== 'string'
-      ) {
-        continue
-      }
-      locations.push({
-        commitSha,
-        path,
-        lineNumber: Number.parseInt(lineNumber, 10)
-      })
-    }
-
+  for (let i = 0; i < headers.length; i += 1) {
+    const header = headers[i]
+    const description = header?.groups?.description?.trim() ?? ''
+    if (description.length === 0 || header === undefined) continue
+    const start = (header.index ?? 0) + header[0].length
+    const end = headers[i + 1]?.index ?? text.length
+    const block = text.slice(start, end)
+    const locations = locationsIn(block)
+    const bypassURL = bypassIn(block)
+    if (locations.length === 0 || bypassURL === null) continue
     secrets.push({
       id: bypassURL.split('/').pop() ?? '',
       description,
       bypassURL,
       locations,
-      requiresApproval: match[0].includes('request an exemption')
+      requiresApproval: block.includes('request an exemption')
     })
   }
   return secrets

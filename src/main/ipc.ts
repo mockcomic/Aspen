@@ -108,6 +108,7 @@ import {
 import {
   branchUrl,
   commitUrl,
+  newIssueUrl,
   toWebRepository,
   compareUrl
 } from './git/github-url'
@@ -1113,7 +1114,7 @@ const handlers: Handlers = {
         await openUrl(compareUrl(repo, target.base, target.branch))
         return
       case 'issue':
-        await openUrl(`${repo.webUrl}/issues/new`)
+        await openUrl(newIssueUrl(repo))
         return
     }
   },
@@ -1244,7 +1245,13 @@ const handlers: Handlers = {
       timeoutMs: 30_000,
       successExitCodes: new Set([0, 1])
     })
-    return parseReflog(r.stdout + r.stderr)
+    const out = r.stdout
+    const err = r.stderr
+    const text =
+      err.length === 0 || out.endsWith('\n') || out.length === 0
+        ? out + err
+        : `${out}\n${err}`
+    return parseReflog(text)
   },
 
   async checkLfs(repoPath: string) {

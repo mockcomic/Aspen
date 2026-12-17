@@ -251,7 +251,7 @@ export async function setStashMessage(
       [
         'log',
         '-1',
-        '--format=%an%x1f%ae%x1f%at%x1f%az%x1f%cn%x1f%ce%x1f%ct%x1f%cz%x1f%T%x1f%P',
+        '--format=%an%x1f%ae%x1f%ai%x1f%cn%x1f%ce%x1f%ci%x1f%T%x1f%P',
         sha
       ],
       { cwd: repoPath, timeoutMs: 15_000 }
@@ -260,12 +260,10 @@ export async function setStashMessage(
   const [
     authorName = '',
     authorEmail = '',
-    authorTime = '',
-    authorZone = '',
+    authorDate = '',
     committerName = '',
     committerEmail = '',
-    commitTime = '',
-    commitZone = '',
+    committerDate = '',
     tree = '',
     parentsLine = ''
   ] = meta.split(FIELD_SEP)
@@ -292,21 +290,50 @@ export async function setStashMessage(
       env: {
         GIT_AUTHOR_NAME: authorName,
         GIT_AUTHOR_EMAIL: authorEmail,
-        GIT_AUTHOR_DATE: `@${authorTime} ${authorZone}`,
+        GIT_AUTHOR_DATE: authorDate,
         GIT_COMMITTER_NAME: committerName,
         GIT_COMMITTER_EMAIL: committerEmail,
-        GIT_COMMITTER_DATE: `@${commitTime} ${commitZone}`
+        GIT_COMMITTER_DATE: committerDate
       }
     }
   )
   const newSha = created.stdout.trim()
-
-  await execGit(['stash', 'store', newSha], {
+  const listed = await execGit(['stash', 'list', '--format=%H'], {
     cwd: repoPath,
-    timeoutMs: 30_000
+    timeoutMs: 15_000
   })
-  await execGit(['stash', 'drop', stashRef(index + 1)], {
+  const before = listed.stdout.split(/\r?\n/).filter(line => line.length > 0)
+  if (before[index] === undefined) {
+    throw new Error(`stash@{${index}} disappeared before its message could be saved.`)
+  }
+  const order = before.slice()
+  order[index] = newSha
+  await execGit(['update-ref', '-d', 'refs/stash'], {
     cwd: repoPath,
-    timeoutMs: 30_000
+    timeoutMs: 15_000
   })
+  try {
+    for (let i = order.length - 1; i >= 0; i -= 1) {
+      const entry = order[i]
+      if (entry === undefined) continue
+      await execGit(['stash', 'store', entry], {
+        cwd: repoPath,
+        timeoutMs: 30_000
+      })
+    }
+  } catch (err) {
+    await execGit(['update-ref', '-d', 'refs/stash'], {
+      cwd: repoPath,
+      timeoutMs: 15_000
+    }).catch(() => undefined)
+    for (let i = before.length - 1; i >= 0; i -= 1) {
+      const entry = before[i]
+      if (entry === undefined) continue
+      await execGit(['stash', 'store', entry], {
+        cwd: repoPath,
+        timeoutMs: 30_000
+      }).catch(() => undefined)
+    }
+    throw err
+  }
 }

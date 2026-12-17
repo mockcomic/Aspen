@@ -32,4 +32,19 @@ describe('parseSubmoduleStatus', () => {
   it('returns nothing for repos without submodules', () => {
     expect(parseSubmoduleStatus('')).toEqual([])
   })
+
+  it('parses CRLF status lines', () => {
+    const entries = parseSubmoduleStatus(' abc1234def libs/ok (v1.0)\r\n')
+    expect(entries).toEqual([
+      { path: 'libs/ok', sha: 'abc1234def', flag: 'ok', describe: 'v1.0' }
+    ])
+  })
+
+  it('keeps paths that contain spaces and 64-character ids', () => {
+    const sha = 'a'.repeat(64)
+    const entries = parseSubmoduleStatus(` ${sha} libs/my module (v1.0)`)
+    expect(entries).toEqual([
+      { path: 'libs/my module', sha, flag: 'ok', describe: 'v1.0' }
+    ])
+  })
 })

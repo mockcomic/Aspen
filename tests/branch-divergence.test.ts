@@ -7,7 +7,9 @@ import {
 import {
   branchAriaLabel,
   divergenceSentence,
-  divergenceTitleSuffix
+  divergenceTitleSuffix,
+  forgeLabel,
+  splitRemoteRef
 } from '../src/renderer/src/divergence'
 import type { BranchInfo } from '../src/shared/models'
 
@@ -91,6 +93,30 @@ describe('divergenceTitleSuffix', () => {
     expect(divergenceTitleSuffix(branch({ ahead: 4, behind: 1 }))).toBe(
       ' — 1 commit behind · 4 ahead'
     )
+  })
+})
+
+describe('splitRemoteRef', () => {
+  it('keeps a slashed local branch name intact', () => {
+    expect(splitRemoteRef('feature/login', ['origin'])).toEqual({
+      name: 'feature/login'
+    })
+  })
+
+  it('splits a known remote even when the branch name contains slashes', () => {
+    expect(splitRemoteRef('origin/feature/login', ['origin', 'upstream'])).toEqual({
+      name: 'feature/login',
+      remote: 'origin'
+    })
+  })
+})
+
+describe('forgeLabel', () => {
+  it('names GitLab remotes instead of calling every host GitHub', () => {
+    expect(forgeLabel('git@gitlab.com:group/project.git')).toBe('GitLab')
+    expect(forgeLabel('https://github.com/acme/widgets.git')).toBe('GitHub')
+    expect(forgeLabel('ssh://git@git.example.com/acme/widgets.git')).toBe('the web')
+    expect(forgeLabel(null)).toBe('GitHub')
   })
 })
 

@@ -76,7 +76,7 @@ export function EmptyState(): JSX.Element {
           <button className="link" onClick={() => store.setSettingsOpen(true)}>
             Configure the AI agent in Preferences
           </button>
-          <button className="link" onClick={() => store.setAboutOpen(true)}>
+          <button className="link" onClick={() => store.setShortcutsOpen(true)}>
             Keyboard shortcuts
           </button>
         </div>

@@ -213,7 +213,7 @@ export async function syncAccountIdentities(): Promise<AccountSyncReport> {
         changed = true
       }
     } catch (err) {
-      if (err instanceof ProviderHttpError && (err.status === 401 || err.status === 403)) {
+      if (err instanceof ProviderHttpError && err.status === 401) {
         signedOut.push({ login: account.login, provider: account.provider })
         await removeAccount(account.id)
         changed = true

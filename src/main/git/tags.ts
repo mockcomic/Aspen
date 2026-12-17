@@ -11,14 +11,14 @@ export async function listTags(repoPath: string): Promise<TagInfo[]> {
     { cwd: repoPath, timeoutMs: 15_000 }
   )
   return result.stdout
-    .split('\n')
+    .split(/\r?\n/)
     .filter(line => line.trim().length > 0)
     .map(line => {
       const [name, sha, date] = line.split('\t')
       return {
-        name: name ?? '',
-        sha: sha ?? '',
-        date: date ?? ''
+        name: (name ?? '').trim(),
+        sha: (sha ?? '').trim(),
+        date: (date ?? '').trim()
       }
     })
     .filter(tag => tag.name.length > 0)

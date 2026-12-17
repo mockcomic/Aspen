@@ -6269,7 +6269,7 @@ img.account-avatar {
 .image-onion-stack img {
   grid-area: 1 / 1;
   width: 100%;
-  max-height: 65vh;
+  height: 65vh;
   object-fit: contain;
   border: 1px solid var(--border);
   border-radius: 4px;

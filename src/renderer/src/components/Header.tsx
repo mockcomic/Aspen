@@ -9,8 +9,9 @@ import {
   DivergenceChips,
   UpstreamGoneChip
 } from './BranchBadges'
-import { branchAriaLabel, commits, divergenceSentence } from '../divergence'
+import { branchAriaLabel, commits, divergenceSentence, forgeLabel } from '../divergence'
 import { useJustArmed } from '../motion'
+import { isPlainEnter } from '../keys'
 import { syncVerb } from '../progressive'
 import type { SyncVerb } from '../progressive'
 
@@ -49,13 +50,16 @@ export function Header(): JSX.Element {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         if (state.selectedRepo === null) return
         e.preventDefault()
-        deskFilterRef.current?.focus()
-        deskFilterRef.current?.select()
+        store.openDeskFilterBar()
+        requestAnimationFrame(() => {
+          deskFilterRef.current?.focus()
+          deskFilterRef.current?.select()
+        })
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [state.selectedRepo])
+  }, [state.selectedRepo, store])
 
   const busy = state.busy
 
@@ -265,7 +269,7 @@ function SyncButton(): JSX.Element {
         <div className="popover strip-menu" role="menu">
           {item('fetch', 'Fetch', 'Ctrl+Shift+F', busy === null)}
           {item('pull', 'Pull', 'Ctrl+Shift+P', busy === null)}
-          {item('push', 'Push', 'Ctrl+Shift+U', pushEnabled)}
+          {item('push', 'Push', 'Ctrl+Shift+U', pushEnabled && busy === null)}
         </div>
       )}
     </div>
@@ -377,7 +381,7 @@ function OverflowButton(): JSX.Element {
                   void store.viewOnGitHub({ kind: 'repo' })
                 }}
               >
-                View repository on GitHub
+                View repository on {forgeLabel(state.remoteUrl)}
                 <span className="menu-accel">Ctrl+Shift+G</span>
               </button>
               {editingRemote ? (
@@ -389,7 +393,7 @@ function OverflowButton(): JSX.Element {
                     value={url}
                     onChange={e => setUrl(e.target.value)}
                     onKeyDown={e => {
-                      if (e.key === 'Enter') saveEdit()
+                      if (isPlainEnter(e)) saveEdit()
                       if (e.key === 'Escape') setEditingRemote(false)
                     }}
                   />
@@ -434,7 +438,7 @@ function OverflowButton(): JSX.Element {
                   value={url}
                   onChange={e => setUrl(e.target.value)}
                   onKeyDown={e => {
-                    if (e.key === 'Enter') save()
+                    if (isPlainEnter(e)) save()
                     if (e.key === 'Escape') setAddingRemote(false)
                   }}
                 />
@@ -1119,7 +1123,7 @@ function BranchButton({
                 void store.viewOnGitHub({ kind: 'branch', branch })
               }}
             >
-              View branch on GitHub
+              View branch on {forgeLabel(state.remoteUrl)}
             </button>
           )}
           {state.remoteUrl !== null && (

@@ -106,7 +106,8 @@ function visibleDeskTabs(state: AppState): ReadonlyArray<DeskTab> {
     { id: 'branches', label: 'Branches' }
   ]
   if (
-    outboxEarned(state.status, state.remoteUrl !== null)
+    outboxEarned(state.status, state.remoteUrl !== null) ||
+    state.view === 'outbox'
   ) {
     tabs.push({ id: 'outbox', label: 'Outbox' })
   }
@@ -117,7 +118,7 @@ function visibleDeskTabs(state: AppState): ReadonlyArray<DeskTab> {
   if (conflicts > 0 || workflowActive) {
     tabs.push({ id: 'conflicts', label: 'Conflicts' })
   }
-  if (state.stashes.length > 0) {
+  if (state.stashes.length > 0 || state.view === 'stash') {
     tabs.push({ id: 'stash', label: 'Stash' })
   }
   // A plain npm/pnpm/yarn/bun project earns its desk tab the same way a
@@ -225,12 +226,23 @@ export function App(): JSX.Element {
         <AttentionDialog />
         <ConfirmDialog />
         <AiMergeDialog />
+        <ShortcutsDialog />
+        <AcknowledgementsDialog />
+        <GitMissingDialog />
+        <TermsDialog />
       </div>
     )
   }
 
   const view = state.view
   const conflictCount = state.status?.conflictCount ?? 0
+  const showQueue =
+    view === 'review' ||
+    view === 'history' ||
+    view === 'outbox' ||
+    view === 'conflicts' ||
+    view === 'stash' ||
+    view === 'scripts'
 
   return (
     <div className="app" data-view={view} style={appStyle}>
@@ -246,6 +258,7 @@ export function App(): JSX.Element {
       )}
       <SegmentedSwitch />
       <div className="body work-area" style={workStyle}>
+        {showQueue && (
         <aside className="queue-col pane-enter" key={`queue-${view}`}>
           {view === 'review' && <ChangesQueue />}
           {view === 'history' && <HistoryQueue />}
@@ -254,6 +267,8 @@ export function App(): JSX.Element {
           {view === 'stash' && <StashQueue />}
           {view === 'scripts' && <ScriptsQueue />}
         </aside>
+      )}
+      {showQueue && (
         <ResizeHandle
           side="prev"
           range={QUEUE_RANGE}
@@ -263,6 +278,7 @@ export function App(): JSX.Element {
           onCommit={store.setQueueWidth}
           onActivate={() => store.setActiveResizable('queue')}
         />
+      )}
         <main
           className="main-pane pane-enter"
           id="desk-panel"
@@ -491,11 +507,14 @@ function SegmentedSwitch(): JSX.Element {
       order[
         (at + (e.key === 'ArrowRight' ? 1 : order.length - 1)) % order.length
       ]
+    if (next === undefined) return
     goTo(next)
-    const active = tabsRef.current?.querySelector<HTMLButtonElement>(
-      '[role="tab"][aria-selected="true"]'
-    )
-    if (document.activeElement instanceof HTMLButtonElement) active?.focus()
+    const tabId = next
+    requestAnimationFrame(() => {
+      tabsRef.current
+        ?.querySelector<HTMLButtonElement>(`#desk-tab-${tabId}`)
+        ?.focus()
+    })
   }
 
   return (

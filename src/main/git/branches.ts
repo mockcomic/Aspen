@@ -193,26 +193,30 @@ export async function checkoutBranch(
   const forceFlag = force ? ['-f'] : []
   if (fromRemote !== undefined && fromRemote.length > 0) {
     const ref = `${fromRemote}/${name}`
+    let localExists = false
     try {
-      await execGit(['checkout', ...forceFlag, '-B', name, '--track', ref], {
+      await execGit(
+        ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${name}`],
+        { cwd: repoPath, timeoutMs: 10_000 }
+      )
+      localExists = true
+    } catch (err) {
+      if (!(err instanceof GitExecError)) throw err
+    }
+    if (localExists) {
+      await execGit(['checkout', ...forceFlag, '--end-of-options', name], {
         cwd: repoPath,
         timeoutMs: 30_000
       })
       return
-    } catch (err) {
-      if (!(err instanceof GitExecError)) throw err
-      try {
-        await execGit(['checkout', ...forceFlag, name], {
-          cwd: repoPath,
-          timeoutMs: 30_000
-        })
-        return
-      } catch {
-        throw err
-      }
     }
+    await execGit(
+      ['checkout', ...forceFlag, '-b', name, '--track', '--end-of-options', ref],
+      { cwd: repoPath, timeoutMs: 30_000 }
+    )
+    return
   }
-  await execGit(['checkout', ...forceFlag, name], {
+  await execGit(['checkout', ...forceFlag, '--end-of-options', name], {
     cwd: repoPath,
     timeoutMs: 30_000
   })
@@ -278,9 +282,13 @@ export async function createBranch(
   if (trimmed.length === 0) {
     throw new Error('Branch name cannot be empty.')
   }
-  const args = ['checkout', '-b', trimmed]
+  if (trimmed.startsWith('-')) {
+    throw new Error('Branch names cannot start with "-".')
+  }
+  const args = ['checkout', '-b', trimmed, '--end-of-options']
   const base = startPoint?.trim()
   if (base !== undefined && base.length > 0) args.push(base)
+  else args.pop()
   await execGit(args, { cwd: repoPath, timeoutMs: 20_000 })
 }
 
@@ -307,6 +315,9 @@ export async function renameBranch(
   const trimmed = newName.trim()
   if (trimmed.length === 0) {
     throw new Error('Branch name cannot be empty.')
+  }
+  if (trimmed.startsWith('-')) {
+    throw new Error('Branch names cannot start with "-".')
   }
   if (trimmed === oldName) return
   await execGit(['branch', '-m', '--', oldName, trimmed], {

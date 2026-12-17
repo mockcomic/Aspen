@@ -339,7 +339,8 @@ export async function uncommitAllUnpushed(
 }
 
 function sameSha(head: string, expected: string): boolean {
-  const a = head.toLowerCase()
-  const b = expected.toLowerCase()
+  const a = head.trim().toLowerCase()
+  const b = expected.trim().toLowerCase()
+  if (a.length < 7 || b.length < 7) return false
   return a === b || a.startsWith(b) || b.startsWith(a)
 }

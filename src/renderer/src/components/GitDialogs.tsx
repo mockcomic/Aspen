@@ -14,9 +14,12 @@ export function GitMissingDialog(): JSX.Element | null {
     <Dialog
       title="Git wasn't found"
       width={480}
-      onClose={() => store.checkGit()}
+      onClose={() => store.dismissGitMissing()}
       footer={
         <>
+          <button className="btn" onClick={() => store.dismissGitMissing()}>
+            Close
+          </button>
           <button className="btn" onClick={() => void store.checkGit()}>
             Try again
           </button>

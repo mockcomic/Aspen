@@ -213,8 +213,7 @@ export function RepoManagerDialog(): JSX.Element | null {
     if (row === undefined) return
     setCursorId(row.id)
     if (extend && anchorId !== null) {
-      const base = selected.size > 0 ? [...selected] : []
-      setSelected(new Set([...base, ...rangeIds(anchorId, row.id)]))
+      setSelected(new Set(rangeIds(anchorId, row.id)))
     } else {
       setAnchorId(row.id)
       setSelected(new Set([row.id]))
@@ -367,7 +366,7 @@ export function RepoManagerDialog(): JSX.Element | null {
         onSelect: () => void store.copyPaths(targets.map(r => r.path))
       },
       {
-        label: 'View on GitHub',
+        label: 'View in browser',
         onSelect: () => void viewRows(targets)
       },
       {

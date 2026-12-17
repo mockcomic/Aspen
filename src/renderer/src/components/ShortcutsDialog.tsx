@@ -1,4 +1,5 @@
 import { useEffect, useState, type JSX } from 'react'
+import { formatAccelerator } from '../../../shared/accelerators'
 import type { MenuBarSpec } from '../../../shared/ipc'
 import { call } from '../api'
 import { useStore, useStoreState } from '../store'
@@ -40,7 +41,9 @@ export function ShortcutsDialog(): JSX.Element | null {
                 <div className="shortcut-row" key={`${menu.label}-${i}`}>
                   <span>{item.label ?? ''}</span>
                   <kbd>
-                    {item.accelerator?.replace('CmdOrCtrl', 'Ctrl')}
+                    {item.accelerator === undefined
+                      ? ''
+                      : formatAccelerator(item.accelerator, window.aspen.platform)}
                   </kbd>
                 </div>
               ))}
