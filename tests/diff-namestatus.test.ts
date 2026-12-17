@@ -15,9 +15,9 @@ describe('parseNameStatusZ', () => {
     ])
   })
 
-  it('parses renames with the old path in the record after the new path', () => {
+  it('parses renames as old path then new path, the order git emits', () => {
     const out = parseNameStatusZ(
-      ['R100', 'src/new-name.ts', 'src/old-name.ts', 'M', 'other.ts', ''].join(
+      ['R100', 'src/old-name.ts', 'src/new-name.ts', 'M', 'other.ts', ''].join(
         NUL
       )
     )
@@ -28,7 +28,7 @@ describe('parseNameStatusZ', () => {
   })
 
   it('parses copies the same way as renames', () => {
-    const out = parseNameStatusZ(['C90', 'b.txt', 'a.txt', ''].join(NUL))
+    const out = parseNameStatusZ(['C90', 'a.txt', 'b.txt', ''].join(NUL))
     expect(out).toEqual([{ path: 'b.txt', oldPath: 'a.txt', code: 'C90' }])
   })
 

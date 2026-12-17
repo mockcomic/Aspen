@@ -57,8 +57,21 @@ export function toWebRepository(remoteUrl: string | null): WebRepository | null 
   }
 }
 
+function isGitLabHost(host: string): boolean {
+  const name = host.toLowerCase()
+  return name === 'gitlab.com' || name.endsWith('.gitlab.com') || name.includes('gitlab')
+}
+
+function projectPath(repo: WebRepository, kind: 'commit' | 'tree' | 'compare'): string {
+  return isGitLabHost(repo.host) ? `/-/${kind}/` : `/${kind}/`
+}
+
+export function newIssueUrl(repo: WebRepository): string {
+  return isGitLabHost(repo.host) ? `${repo.webUrl}/-/issues/new` : `${repo.webUrl}/issues/new`
+}
+
 export function commitUrl(repo: WebRepository, sha: string): string {
-  return `${repo.webUrl}/commit/${encodeURIComponent(sha)}`
+  return `${repo.webUrl}${projectPath(repo, 'commit')}${encodeURIComponent(sha)}`
 }
 
 function encodeRef(ref: string): string {
@@ -66,7 +79,7 @@ function encodeRef(ref: string): string {
 }
 
 export function branchUrl(repo: WebRepository, branch: string): string {
-  return `${repo.webUrl}/tree/${encodeRef(branch)}`
+  return `${repo.webUrl}${projectPath(repo, 'tree')}${encodeRef(branch)}`
 }
 
 export function compareUrl(
@@ -74,7 +87,7 @@ export function compareUrl(
   base: string,
   head: string
 ): string {
-  return `${repo.webUrl}/compare/${encodeRef(base)}...${encodeRef(head)}`
+  return `${repo.webUrl}${projectPath(repo, 'compare')}${encodeRef(base)}...${encodeRef(head)}`
 }
 
 export interface PullRequestHead {
@@ -90,12 +103,11 @@ export function pullRequestUrl(
   providerHint?: AccountProvider
 ): string {
   const host = baseRepo.host.toLowerCase()
-  if (host === 'gitlab.com') {
-    return (
-      `${baseRepo.webUrl}/-/merge_requests/new` +
-      `?merge_request[source_branch]=${encodeURIComponent(head.branch)}` +
-      `&merge_request[target_branch]=${encodeURIComponent(baseBranch)}`
-    )
+  if (isGitLabHost(baseRepo.host)) {
+    const params = new URLSearchParams()
+    params.set('merge_request[source_branch]', head.branch)
+    params.set('merge_request[target_branch]', baseBranch)
+    return `${baseRepo.webUrl}/-/merge_requests/new?${params.toString()}`
   }
   if (host === 'bitbucket.org' || host === 'www.bitbucket.org') {
     return `${baseRepo.webUrl}/pull-requests/`

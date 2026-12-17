@@ -50,4 +50,24 @@ describe('extractSecretScanningResults', () => {
     ).toEqual([])
     expect(extractSecretScanningResults('')).toEqual([])
   })
+
+  it('reads a push-protection block whose path is on the next remote line', () => {
+    const sha = 'c'.repeat(64)
+    const message = [
+      '—— GitHub Personal Access Token ——————',
+      'locations:',
+      `remote:   - commit: ${sha}`,
+      'remote:     path: src/index.js:2',
+      'https://docs.github.com/code-security/secret-scanning',
+      'https://github.com/o/r/security/secret-scanning/unblock-secret/abc123'
+    ].join('\n')
+    const secrets = extractSecretScanningResults(message)
+    expect(secrets).toHaveLength(1)
+    expect(secrets[0]?.bypassURL).toBe(
+      'https://github.com/o/r/security/secret-scanning/unblock-secret/abc123'
+    )
+    expect(secrets[0]?.locations).toEqual([
+      { commitSha: sha, path: 'src/index.js', lineNumber: 2 }
+    ])
+  })
 })

@@ -9,21 +9,24 @@ function focusableWithin(root: HTMLElement): HTMLElement[] {
   return Array.from(nodes).filter(el => el.getClientRects().length > 0)
 }
 
-const openOverlays = new Set<HTMLElement>()
+const overlayStack: HTMLElement[] = []
 
 function syncInert(): void {
   const root = document.querySelector<HTMLElement>('.app') ?? document.body
-  if (openOverlays.size === 0) {
+  if (overlayStack.length === 0) {
     for (const c of Array.from(root.children)) (c as HTMLElement).removeAttribute('inert')
     return
   }
   for (const child of Array.from(root.children)) {
     const el = child as HTMLElement
-    const holdsDialog =
-      openOverlays.has(el) || Array.from(openOverlays).some(o => el.contains(o))
+    const holdsDialog = overlayStack.includes(el) || overlayStack.some(o => el.contains(o))
     if (holdsDialog || el.classList.contains('toasts')) el.removeAttribute('inert')
     else el.setAttribute('inert', '')
   }
+}
+
+function topOverlay(): HTMLElement | undefined {
+  return overlayStack[overlayStack.length - 1]
 }
 
 /** Nearest ancestor that clips or scrolls on X — the box a tooltip bubble
@@ -120,7 +123,9 @@ export function Dialog({
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !contextMenuIsOpen()) onClose()
+      if (e.key === 'Escape' && !contextMenuIsOpen() && topOverlay() === overlayRef.current) {
+        onClose()
+      }
     }
     document.addEventListener('keydown', handler)
     return () => document.removeEventListener('keydown', handler)
@@ -131,7 +136,7 @@ export function Dialog({
     const panel = panelRef.current
     if (overlay === null || panel === null) return
 
-    openOverlays.add(overlay)
+    overlayStack.push(overlay)
     syncInert()
 
     if (!panel.contains(document.activeElement)) {
@@ -151,7 +156,7 @@ export function Dialog({
     document.addEventListener('focusin', claim)
 
     const contain = (e: KeyboardEvent): void => {
-      if (e.key !== 'Tab') return
+      if (e.key !== 'Tab' || topOverlay() !== overlay) return
       const stops = focusableWithin(panel)
       if (stops.length === 0) {
         e.preventDefault()
@@ -175,7 +180,8 @@ export function Dialog({
     return () => {
       document.removeEventListener('keydown', contain)
       document.removeEventListener('focusin', claim)
-      openOverlays.delete(overlay)
+      const at = overlayStack.lastIndexOf(overlay)
+      if (at >= 0) overlayStack.splice(at, 1)
       syncInert()
       const held = panel.contains(document.activeElement) || document.activeElement === document.body
       const back = openerRef.current

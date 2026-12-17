@@ -87,6 +87,27 @@ function asArray(value: unknown): Array<Record<string, unknown>> {
     : []
 }
 
+async function ghListPages(
+  ctx: RepoContext,
+  urlPath: string,
+  perPage: number,
+  maxPages: number
+): Promise<Array<Record<string, unknown>>> {
+  const out: Array<Record<string, unknown>> = []
+  const join = urlPath.includes('?') ? '&' : '?'
+  for (let page = 1; page <= maxPages; page += 1) {
+    const batch = asArray(
+      await ghGet<unknown>(
+        ctx,
+        `${urlPath}${join}per_page=${perPage}&page=${page}`
+      )
+    )
+    out.push(...batch)
+    if (batch.length < perPage) break
+  }
+  return out
+}
+
 export function mapPullRequest(value: unknown): PullRequestInfo | null {
   if (value === null || typeof value !== 'object') return null
   const json = value as Record<string, unknown>
@@ -255,8 +276,6 @@ export function mapRulesets(value: unknown): RulesetInfo[] {
   return rulesets
 }
 
-const PR_QUERY = '?state=open&per_page=50&sort=updated&direction=desc'
-
 export async function listPullRequests(repoPath: string): Promise<PullRequestInfo[]> {
   const remoteUrl = await getRemoteUrl(repoPath)
   const account = await coveringAccountForRemote(remoteUrl)
@@ -276,8 +295,13 @@ export async function listPullRequests(repoPath: string): Promise<PullRequestInf
     return listGiteaPullRequests(account.apiBase, token, web.path)
   }
   const ctx = await repoContext(repoPath)
-  const body = await ghGet<unknown>(ctx, `/repos/${ctx.path}/pulls${PR_QUERY}`)
-  return asArray(body)
+  const body = await ghListPages(
+    ctx,
+    `/repos/${ctx.path}/pulls?state=open&sort=updated&direction=desc`,
+    50,
+    4
+  )
+  return body
     .map(mapPullRequest)
     .filter((pr): pr is PullRequestInfo => pr !== null)
 }
@@ -287,28 +311,26 @@ export async function checkoutPullRequest(
   pr: PullRequestInfo
 ): Promise<CheckoutResult> {
   const remoteUrl = await getRemoteUrl(repoPath)
-  const originWeb = toWebRepository(remoteUrl)
-  const sameRepo =
-    originWeb !== null &&
-    originWeb.path.toLowerCase() === pr.headRepoFullName.toLowerCase()
 
   let fetchSource: string
-  if (sameRepo) {
+  let credentialFor: string | null
+  if (remoteUrl !== null && remoteUrl.length > 0) {
     fetchSource = 'origin'
-  } else {
-    if (pr.headCloneUrl === null || pr.headCloneUrl.length === 0) {
-      throw new Error(
-        `Pull request #${pr.number} lives in ${pr.headRepoFullName}, which has no clone URL to fetch from.`
-      )
-    }
+    credentialFor = remoteUrl
+  } else if (pr.headCloneUrl !== null && pr.headCloneUrl.length > 0) {
     fetchSource = pr.headCloneUrl
+    credentialFor = pr.headCloneUrl
+  } else {
+    throw new Error(
+      `Pull request #${pr.number} lives in ${pr.headRepoFullName}, which has no clone URL to fetch from.`
+    )
   }
 
   try {
     await execGitWithTokenRetry(
       ['fetch', fetchSource, `+refs/pull/${pr.number}/head`],
       { cwd: repoPath, timeoutMs: 120_000 },
-      sameRepo ? remoteUrl : fetchSource
+      credentialFor
     )
   } catch (err) {
     if (err instanceof GitExecError) {
@@ -351,19 +373,34 @@ export async function getCheckRuns(
   } catch {
 
   }
-  const checkRuns = await ghGet<unknown>(
-    ctx,
-    `/repos/${ctx.path}/commits/${encoded}/check-runs?per_page=100`
-  )
-  return mapCheckRuns(checkRuns, statuses)
+  const runs: unknown[] = []
+  for (let page = 1; page <= 10; page += 1) {
+    const body = await ghGet<Record<string, unknown>>(
+      ctx,
+      `/repos/${ctx.path}/commits/${encoded}/check-runs?per_page=100&page=${page}`
+    )
+    const batch = Array.isArray(body.check_runs) ? body.check_runs : []
+    runs.push(...batch)
+    const total = typeof body.total_count === 'number' ? body.total_count : batch.length
+    if (batch.length < 100 || runs.length >= total) break
+  }
+  return mapCheckRuns({ check_runs: runs }, statuses)
 }
-
-const ISSUE_QUERY = '?state=open&per_page=50&sort=updated&direction=desc'
 
 export async function listIssues(repoPath: string): Promise<IssueInfo[]> {
   const ctx = await repoContext(repoPath)
-  const body = await ghGet<unknown>(ctx, `/repos/${ctx.path}/issues${ISSUE_QUERY}`)
-  return mapIssues(body)
+  const issues: IssueInfo[] = []
+  for (let page = 1; page <= 10 && issues.length < 50; page += 1) {
+    const batch = asArray(
+      await ghGet<unknown>(
+        ctx,
+        `/repos/${ctx.path}/issues?state=open&per_page=50&sort=updated&direction=desc&page=${page}`
+      )
+    )
+    issues.push(...mapIssues(batch))
+    if (batch.length < 50) break
+  }
+  return issues.slice(0, 50)
 }
 
 async function ghPost<T>(
@@ -402,10 +439,24 @@ export async function getIssueDetail(
     ctx,
     `/repos/${ctx.path}/issues/${number}`
   )
-  const comments = await ghGet<unknown>(
-    ctx,
-    `/repos/${ctx.path}/issues/${number}/comments?per_page=50`
-  )
+  const reported =
+    typeof issue.comments === 'number' && issue.comments > 0 ? issue.comments : 0
+  const perPage = 100
+  const lastPage = Math.max(1, Math.ceil(reported / perPage))
+  const firstPage = reported === 0 ? 1 : Math.max(1, lastPage - 9)
+  const commentRecords: Array<Record<string, unknown>> = []
+  if (reported > 0) {
+    for (let page = firstPage; page <= lastPage; page += 1) {
+      const batch = asArray(
+        await ghGet<unknown>(
+          ctx,
+          `/repos/${ctx.path}/issues/${number}/comments?per_page=${perPage}&page=${page}`
+        )
+      )
+      commentRecords.push(...batch)
+      if (batch.length < perPage) break
+    }
+  }
   return {
     number,
     title: str(issue.title) ?? `#${number}`,
@@ -415,8 +466,12 @@ export async function getIssueDetail(
     htmlUrl: str(issue.html_url) ?? '',
     createdAt: str(issue.created_at) ?? '',
     isPullRequest: issue.pull_request !== undefined,
-    comments: asArray(comments).map(comment => ({
-      author: loginOf(comment),
+    comments: commentRecords.map(comment => ({
+      author: loginOf(
+        comment !== null && typeof comment === 'object'
+          ? (comment as Record<string, unknown>).user
+          : null
+      ),
       body:
         comment !== null && typeof comment === 'object'
           ? str((comment as Record<string, unknown>).body) ?? ''
@@ -450,11 +505,13 @@ export async function postIssueComment(
 export async function listMentionables(repoPath: string): Promise<string[]> {
   const ctx = await repoContext(repoPath)
   try {
-    const body = await ghGet<unknown>(
+    const body = await ghListPages(
       ctx,
-      `/repos/${ctx.path}/collaborators?per_page=50`
+      `/repos/${ctx.path}/collaborators`,
+      100,
+      10
     )
-    return asArray(body)
+    return body
       .map(entry =>
         entry !== null && typeof entry === 'object'
           ? (entry as Record<string, unknown>).login
@@ -471,9 +528,11 @@ export async function listSecretAlerts(
 ): Promise<SecretAlertInfo[]> {
   const ctx = await repoContext(repoPath)
   try {
-    const body = await ghGet<unknown>(
+    const body = await ghListPages(
       ctx,
-      `/repos/${ctx.path}/secret-scanning/alerts?state=open&per_page=50`
+      `/repos/${ctx.path}/secret-scanning/alerts?state=open`,
+      100,
+      10
     )
     return mapSecretAlerts(body)
   } catch (err) {
@@ -490,10 +549,7 @@ export async function listSecretAlerts(
 export async function listRulesets(repoPath: string): Promise<RulesetInfo[]> {
   const ctx = await repoContext(repoPath)
   try {
-    const body = await ghGet<unknown>(
-      ctx,
-      `/repos/${ctx.path}/rulesets?per_page=50`
-    )
+    const body = await ghListPages(ctx, `/repos/${ctx.path}/rulesets`, 100, 10)
     return mapRulesets(body)
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)

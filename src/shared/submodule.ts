@@ -7,7 +7,7 @@ export interface SubmoduleEntry {
   readonly describe: string | null
 }
 
-const LINE_RE = /^([\-+U ])([0-9a-f]{7,40})\s+([^\s(]+)(?:\s+\(([^)]+)\))?\s*$/
+const LINE_RE = /^([-+U ])([0-9a-f]{7,64})\s+(.+)$/
 
 function flagOf(char: string): SubmoduleEntry['flag'] {
   if (char === '-') return 'uninitialized'
@@ -18,13 +18,12 @@ function flagOf(char: string): SubmoduleEntry['flag'] {
 
 export function parseSubmoduleStatus(stdout: string): SubmoduleEntry[] {
   const entries: SubmoduleEntry[] = []
-  for (const line of stdout.split('\n')) {
+  for (const line of stdout.split(/\r?\n/)) {
     const match = line.match(LINE_RE)
     if (match === null) continue
     const flagChar = match[1]
     const sha = match[2]
-    const path = match[3]
-    const describe = match[4]
+    let path = match[3]
     if (
       flagChar === undefined ||
       sha === undefined ||
@@ -32,11 +31,18 @@ export function parseSubmoduleStatus(stdout: string): SubmoduleEntry[] {
     ) {
       continue
     }
+    let describe: string | null = null
+    const described = /^(.*\S)\s+\(([^)]*)\)$/.exec(path)
+    if (described !== null) {
+      path = described[1] ?? path
+      const text = described[2] ?? ''
+      describe = text.length > 0 ? text : null
+    }
     entries.push({
       path,
       sha,
       flag: flagOf(flagChar),
-      describe: describe !== undefined && describe.length > 0 ? describe : null
+      describe
     })
   }
   return entries

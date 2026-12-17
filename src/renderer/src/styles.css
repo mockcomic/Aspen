@@ -3240,7 +3240,7 @@ body.desk-resizing.desk-resizing-row {
 
 .clone-tabs {
   display: flex;
-  gap: 2px;
+  gap: 4px;
   border-bottom: 1px solid var(--border);
   margin-bottom: 12px;
 }
@@ -3252,15 +3252,20 @@ body.desk-resizing.desk-resizing-row {
   color: var(--text-muted);
   cursor: pointer;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
-  padding: 6px 10px 5px;
+  padding: 8px 12px 7px;
   margin-bottom: -1px;
   white-space: nowrap;
 }
 
 .clone-tab:hover {
   color: var(--text);
+}
+
+.clone-tab:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .clone-tab.active {
@@ -3271,7 +3276,7 @@ body.desk-resizing.desk-resizing-row {
 .remote-pane {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   margin-bottom: 12px;
 }
 
@@ -3374,9 +3379,8 @@ body.desk-resizing.desk-resizing-row {
 
 .remote-filter-row {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
+  flex-direction: column;
+  gap: 6px;
 }
 
 /* Ordering and reload arrange the answer rather than widen it, so they keep
@@ -3387,6 +3391,27 @@ body.desk-resizing.desk-resizing-row {
   display: flex;
   gap: 8px;
   align-items: center;
+}
+
+/* The query owns the whole first row: it takes the band's full width and
+   shrinks with the dialog instead of holding a minimum of its own. */
+.remote-search {
+  width: 100%;
+  min-width: 0;
+}
+
+.remote-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.remote-controls-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 /* What the query found. Tabular digits so the label does not resize itself
@@ -3402,12 +3427,12 @@ body.desk-resizing.desk-resizing-row {
 .repo-filter-chips {
   flex: 0 0 auto;
   display: flex;
-  gap: 4px;
+  gap: 6px;
 }
 
 .chip-toggle {
   font: inherit;
-  font-size: 11px;
+  font-size: 11.5px;
   display: inline-flex;
   align-items: center;
   min-height: 24px;
@@ -3416,7 +3441,7 @@ body.desk-resizing.desk-resizing-row {
   background: var(--bg);
   color: var(--text-muted);
   cursor: pointer;
-  padding: 2px 10px;
+  padding: 4px 12px;
   transition:
     background-color var(--motion-instant) ease-out,
     border-color var(--motion-instant) ease-out,
@@ -3458,7 +3483,7 @@ body.desk-resizing.desk-resizing-row {
 .remote-list {
   /* A couple more rows of browsing than the old single-line toolbar allowed;
      the dialog body scrolls if the window is short. */
-  max-height: 300px;
+  max-height: 340px;
   overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -3497,11 +3522,16 @@ body.desk-resizing.desk-resizing-row {
   cursor: pointer;
   font: inherit;
   text-align: left;
-  padding: 5px 8px;
+  padding: 7px 10px;
 }
 
 .remote-repo:hover {
   background: var(--bg-hover);
+}
+
+.remote-repo:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .remote-repo.picked {
@@ -3511,6 +3541,10 @@ body.desk-resizing.desk-resizing-row {
 
 .remote-repo.picked:hover {
   background: var(--bg-selected-hover);
+}
+
+.remote-repo.picked:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--row-on-accent);
 }
 
 .remote-repo.picked .remote-repo-owner,
@@ -6359,7 +6393,7 @@ img.account-avatar {
 .image-onion-stack img {
   grid-area: 1 / 1;
   width: 100%;
-  max-height: 65vh;
+  height: 65vh;
   object-fit: contain;
   border: 1px solid var(--border);
   border-radius: 4px;

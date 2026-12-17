@@ -11,6 +11,13 @@ import { BranchDivergence } from './BranchBadges'
 import { branchAriaLabel, divergenceTitleSuffix } from '../divergence'
 import { AccountList, EMPTY_PANE, RemoteRepoPane, SignInPanel, type RepoPaneState } from './AccountsUi'
 
+import { formatAccelerator } from '../../../shared/accelerators'
+import { isPlainEnter } from '../keys'
+import {
+  branchStartLabel,
+  commitChoiceVisible,
+  newBranchStartPoint
+} from '../new-branch'
 import { DONATE_URL } from '../../../shared/links'
 import { RELEASES_URL, type UpdateState } from '../../../shared/updates'
 import {
@@ -1195,8 +1202,8 @@ export function CloneDialog(): JSX.Element | null {
   return (
     <Dialog
       title="Clone a repository"
-      width={620}
-      maxWidth={620}
+      width={720}
+      maxWidth={720}
       onClose={() => store.setCloneOpen(false)}
       footer={
         <>
@@ -1700,7 +1707,7 @@ export function NewBranchDialog(): JSX.Element | null {
   const [name, setName] = useState('')
   const [filter, setFilter] = useState('')
   const commitBase = state.newBranchBase
-  const defaultBase = commitBase ?? state.status?.branch ?? 'HEAD'
+  const defaultBase = commitBase ?? branchStartLabel(state.status?.branch)
   const [base, setBase] = useState(defaultBase)
 
   useEffect(() => {
@@ -1716,7 +1723,7 @@ export function NewBranchDialog(): JSX.Element | null {
   const needle = filter.toLowerCase().trim()
   const create = (): void => {
     if (name.trim().length === 0) return
-    void store.createBranch(name, base === defaultBase ? undefined : base)
+    void store.createBranch(name, newBranchStartPoint(base, state.status?.branch))
   }
   const isBase = (ref: string): boolean => ref === base
   const optionTitle =
@@ -1747,7 +1754,7 @@ export function NewBranchDialog(): JSX.Element | null {
           value={name}
           onChange={e => setName(e.target.value)}
           onKeyDown={e => {
-            if (e.key === 'Enter') create()
+            if (isPlainEnter(e)) create()
           }}
         />
       </Field>
@@ -1759,7 +1766,7 @@ export function NewBranchDialog(): JSX.Element | null {
           onChange={e => setFilter(e.target.value)}
         />
         <div className="dialog-branch-list">
-          {commitBase !== null && 'commit'.includes(needle) && (
+          {commitBase !== null && commitChoiceVisible(commitBase, filter) && (
             <button
               key="nb-commit"
               className={`popover-item${isBase(commitBase) ? ' active' : ''}`}
@@ -1803,11 +1810,12 @@ export function NewBranchDialog(): JSX.Element | null {
                 </small>
               </button>
             ))}
-          {base === 'HEAD' && 'HEAD'.includes(needle) && (
+          {(state.status?.detached === true || commitBase !== null || base === 'HEAD') &&
+            'head'.includes(needle) && (
             <button
               key="nb-head"
               className={`popover-item${isBase('HEAD') ? ' active' : ''}`}
-              title="Start the new branch at the current HEAD (detached)"
+              title="Start the new branch at the current HEAD"
               onClick={() => setBase('HEAD')}
             >
               <span className="branch-line">HEAD</span>
@@ -1884,7 +1892,7 @@ export function MergeBranchDialog(): JSX.Element | null {
         value={filter}
         onChange={e => setFilter(e.target.value)}
         onKeyDown={e => {
-          if (e.key === 'Enter') merge()
+          if (isPlainEnter(e)) merge()
           if (e.key === 'Escape') store.setMergeBranchOpen(false)
         }}
       />
@@ -1988,7 +1996,7 @@ export function RenameBranchDialog(): JSX.Element | null {
           value={name}
           onChange={e => setName(e.target.value)}
           onKeyDown={e => {
-            if (e.key === 'Enter' && valid) void store.renameBranch(oldName, name)
+            if (isPlainEnter(e) && valid) void store.renameBranch(oldName, name)
           }}
         />
       </Field>
@@ -2052,7 +2060,7 @@ export function StashDialog(): JSX.Element | null {
           value={title}
           onChange={e => setTitle(e.target.value)}
           onKeyDown={e => {
-            if (e.key === 'Enter') stash()
+            if (isPlainEnter(e)) stash()
           }}
         />
       </Field>
@@ -2242,22 +2250,22 @@ export function AboutDialog(): JSX.Element | null {
             <code>Ctrl+Enter</code> commit selected files
           </li>
           <li>
-            <code>Ctrl+Shift+X</code> / <code>Ctrl+Shift+Z</code> stage / unstage all
+            <code>{formatAccelerator('CmdOrCtrl+Shift+X', window.aspen.platform)}</code> / <code>{formatAccelerator('CmdOrCtrl+Shift+Z', window.aspen.platform)}</code> stage / unstage all
           </li>
           <li>
-            <code>Ctrl+Shift+S</code> stash all changes
+            <code>{formatAccelerator('CmdOrCtrl+Shift+S', window.aspen.platform)}</code> stash all changes
           </li>
           <li>
-            <code>Ctrl+Shift+M</code> edit the latest commit
+            <code>{formatAccelerator('CmdOrCtrl+Shift+M', window.aspen.platform)}</code> edit the latest commit
           </li>
           <li>
-            <code>Ctrl+Shift+F</code> / <code>P</code> / <code>U</code> fetch / pull / push
+            <code>{formatAccelerator('CmdOrCtrl+Shift+F', window.aspen.platform)}</code> / <code>P</code> / <code>U</code> fetch / pull / push
           </li>
           <li>
-            <code>Ctrl+Shift+G</code> view on GitHub \u00b7 <code>Ctrl+R</code> refresh
+            <code>{formatAccelerator('CmdOrCtrl+Shift+G', window.aspen.platform)}</code> view in browser \u00b7 <code>{formatAccelerator('CmdOrCtrl+R', window.aspen.platform)}</code> refresh
           </li>
           <li>
-            <code>Ctrl+,</code> preferences
+            <code>{formatAccelerator('CmdOrCtrl+,', window.aspen.platform)}</code> preferences
           </li>
         </ul>
       </div>
@@ -2419,7 +2427,7 @@ export function AiMergeDialog(): JSX.Element | null {
                 value={answers[q.id] ?? ''}
                 onChange={e => setAnswers(a => ({ ...a, [q.id]: e.target.value }))}
                 onKeyDown={e => {
-                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit()
+                  if (isPlainEnter(e) && (e.ctrlKey || e.metaKey)) submit()
                 }}
               />
             </div>

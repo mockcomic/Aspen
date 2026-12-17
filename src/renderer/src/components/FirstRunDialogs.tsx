@@ -12,10 +12,10 @@ export function TermsDialog(): JSX.Element | null {
     <Dialog
       title="Terms and conditions"
       width={520}
-      onClose={() => void store.acceptTerms()}
+      onClose={() => store.dismissTerms()}
       footer={
         <>
-          <button className="btn" onClick={() => void store.acceptTerms()}>
+          <button className="btn" onClick={() => store.dismissTerms()}>
             Not now
           </button>
           <button

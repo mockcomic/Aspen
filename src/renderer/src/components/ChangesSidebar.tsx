@@ -8,6 +8,7 @@ import {
   type AppState,
   type DeskStatusFilter
 } from '../store'
+import { isPlainEnter } from '../keys'
 import { relativeTime } from '../time'
 import { hostLabelOf } from '../host-label'
 import {
@@ -358,9 +359,9 @@ export function ChangesQueue(): JSX.Element {
     }
   ]
   const filtered = files.length > 0 && shown.length !== files.length
-  const allChecked =
-    draftData?.checked.size === files.length && files.length > 0
-  const someChecked = (draftData?.checked.size ?? 0) > 0 && !allChecked
+  const shownChecked = shown.filter(f => draftData?.checked.has(f.path) === true).length
+  const allChecked = shown.length > 0 && shownChecked === shown.length
+  const someChecked = shownChecked > 0 && !allChecked
   const tickedWithChanges =
     draftData === undefined
       ? 0
@@ -429,7 +430,12 @@ export function ChangesQueue(): JSX.Element {
             ref={el => {
               if (el !== null) el.indeterminate = someChecked
             }}
-            onChange={e => store.setAllChecked(e.target.checked)}
+            onChange={e =>
+              store.setAllChecked(
+                e.target.checked,
+                shown.map(file => file.path)
+              )
+            }
           />
           <span>Select all</span>
         </label>
@@ -490,7 +496,21 @@ export function ChangesQueue(): JSX.Element {
       {files.length > 0 && shown.length === 0 && (
         <div className="sidebar-message">
           <strong>No files match</strong>
-          <p>Nothing matches "{state.deskFilter.trim()}".</p>
+          <p>
+            {state.deskFilter.trim().length > 0
+              ? `Nothing matches "${state.deskFilter.trim()}".`
+              : statusFilter === 'deleted'
+                ? 'No deleted files.'
+                : statusFilter === 'new'
+                  ? 'No new files.'
+                  : statusFilter === 'modified'
+                    ? 'No modified files.'
+                    : statusFilter === 'included'
+                      ? 'No files are included in this commit.'
+                      : statusFilter === 'other'
+                        ? 'No renamed, copied, or conflicted files.'
+                        : 'Nothing matches this filter.'}
+          </p>
         </div>
       )}
 
@@ -606,6 +626,13 @@ export function HistoryQueue(): JSX.Element {
         <div
           key={c.sha}
           className={`commit-row${state.selectedCommits.includes(c.sha) ? ' selected' : ''}`}
+          tabIndex={0}
+          role="button"
+          onKeyDown={e => {
+            if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+            e.preventDefault()
+            void store.selectCommit(c)
+          }}
           onClick={e => {
             if (e.ctrlKey || e.metaKey) store.toggleCommitSelection(c)
             else void store.selectCommit(c)
@@ -801,6 +828,13 @@ export function OutboxQueue(): JSX.Element {
         <div
           key={c.sha}
           className={`commit-row${state.selectedCommit?.sha === c.sha ? ' selected' : ''}`}
+          tabIndex={0}
+          role="button"
+          onKeyDown={e => {
+            if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+            e.preventDefault()
+            void store.selectCommit(c)
+          }}
           onClick={() => void store.selectCommit(c)}
           onContextMenu={e => {
             e.preventDefault()
@@ -896,7 +930,11 @@ export function ConflictsQueue(): JSX.Element {
       {shown.length === 0 && (
         <div className="sidebar-message">
           <strong>No files match</strong>
-          <p>Nothing matches "{state.deskFilter.trim()}".</p>
+          <p>
+            {state.deskFilter.trim().length > 0
+              ? `Nothing matches "${state.deskFilter.trim()}".`
+              : 'No conflicted files match this filter.'}
+          </p>
         </div>
       )}
       {shown.map(f => (
@@ -1055,7 +1093,11 @@ export function StashQueue(): JSX.Element {
       {shown.length === 0 && state.stashes.length > 0 && (
         <div className="sidebar-message">
           <strong>No stashes match</strong>
-          <p>Nothing matches "{state.deskFilter.trim()}".</p>
+          <p>
+            {state.deskFilter.trim().length > 0
+              ? `Nothing matches "${state.deskFilter.trim()}".`
+              : 'No stashes match this filter.'}
+          </p>
         </div>
       )}
       {shown.map(entry => (
@@ -1305,7 +1347,7 @@ export function CommitTray(): JSX.Element {
                 return
               }
               if (
-                (e.key === 'Enter' || e.key === 'Tab') &&
+                (isPlainEnter(e) || e.key === 'Tab') &&
                 emojiMatches[emojiAcIndex] !== undefined
               ) {
                 e.preventDefault()
@@ -1327,7 +1369,7 @@ export function CommitTray(): JSX.Element {
                 return
               }
               if (
-                (e.key === 'Enter' || e.key === 'Tab') &&
+                (isPlainEnter(e) || e.key === 'Tab') &&
                 acIndex >= 0 &&
                 suggestions[acIndex] !== undefined
               ) {
@@ -1337,7 +1379,12 @@ export function CommitTray(): JSX.Element {
                 return
               }
             }
-            if (e.key === 'Enter') {
+            if (
+              e.key === 'Enter' &&
+              (e.ctrlKey || e.metaKey) &&
+              !e.nativeEvent.isComposing &&
+              e.keyCode !== 229
+            ) {
               e.preventDefault()
               void store.commit()
             } else if (e.key === 'Escape') {
@@ -1485,6 +1532,7 @@ export function CommitTray(): JSX.Element {
           <button
             className={`btn push${pushArmed ? ' arming' : ''}${diverged ? ' sync-verb' : ''}`}
             aria-label={push.aria}
+            disabled={state.busy !== null}
             onClick={() =>
               diverged ? void store.pullThenPush() : void store.doSync('push')
             }
@@ -1681,7 +1729,14 @@ function FileRow({
   return (
     <div
       className={`file-row${selected ? ' selected' : ''}${file.kind === 'conflicted' ? ' conflicted' : ''}`}
+      tabIndex={0}
       onClick={() => void store.selectFile(file.path)}
+      onKeyDown={e => {
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          void store.selectFile(file.path)
+        }
+      }}
       onContextMenu={onContextMenu}
     >
       {showCheck && (
@@ -1762,6 +1817,7 @@ function FileRow({
               <button
                 className="badge staged"
                 title="Staged — click to unstage"
+                disabled={state.busy !== null}
                 onClick={e => {
                   e.stopPropagation()
                   store.toggleStaged(file.path)
@@ -1777,6 +1833,7 @@ function FileRow({
           <button
             className="discard"
             title="Discard changes"
+            disabled={state.busy !== null}
             onClick={e => {
               e.stopPropagation()
               store.discardFile(file.path)

@@ -45,5 +45,6 @@ describe('isLocalChangesRejection', () => {
     )
     expect(isLocalChangesRejection('fatal: not a git repository')).toBe(false)
     expect(isLocalChangesRejection('')).toBe(false)
+    expect(isLocalChangesRejection('No local changes to save')).toBe(false)
   })
 })

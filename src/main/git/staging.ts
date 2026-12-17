@@ -100,7 +100,7 @@ export async function discardPaths(
   for (const p of paths) {
     const entry = byPath.get(p)
     if (entry === undefined) continue
-    if (entry.untracked || (entry.indexCode === 'A' && entry.worktreeCode === '.')) {
+    if (entry.untracked || entry.indexCode === 'A') {
       removed.push(p)
     } else {
       tracked.push(p)
@@ -119,17 +119,7 @@ export async function discardPaths(
         ...tracked
       ],
       { cwd: repoPath, timeoutMs: 30_000 }
-    ).catch(async (err: unknown) => {
-      if (err instanceof GitExecError) {
-        await execGit(['reset', '-q', '--', ...tracked], {
-          cwd: repoPath,
-          timeoutMs: 20_000
-        })
-        removed.push(...tracked)
-      } else {
-        throw err
-      }
-    })
+    )
   }
 
   for (const p of removed) {
@@ -137,7 +127,7 @@ export async function discardPaths(
       cwd: repoPath,
       timeoutMs: 20_000
     }).catch(() => undefined)
-    await rm(safeJoin(repoPath, p), { force: true, recursive: false })
+    await rm(safeJoin(repoPath, p), { force: true, recursive: true })
   }
 }
 
@@ -147,8 +137,13 @@ export async function resolveConflict(
   side: 'ours' | 'theirs' | 'resolved'
 ): Promise<void> {
   if (side === 'ours' || side === 'theirs') {
+    let gitSide = side
+    const status = await getStatus(repoPath)
+    if (status.inProgress.rebase) {
+      gitSide = side === 'ours' ? 'theirs' : 'ours'
+    }
     await execGit(
-      ['checkout', `--${side}`, '--', path],
+      ['checkout', `--${gitSide}`, '--', path],
       { cwd: repoPath, timeoutMs: 20_000 }
     )
   }

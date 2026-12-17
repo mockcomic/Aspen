@@ -25,6 +25,9 @@ describe('isHookFailure', () => {
     )
     expect(isHookFailure('error: failed to push some refs')).toBe(false)
     expect(isHookFailure('')).toBe(false)
+    expect(
+      isHookFailure('failed to push some refs to https://github.com/acme/webhook')
+    ).toBe(false)
   })
 })
 

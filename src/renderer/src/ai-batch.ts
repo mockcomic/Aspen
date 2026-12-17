@@ -55,7 +55,7 @@ export function summarizeAiBatch(
   }
 
   if (resolved === 0) {
-    if (asked === outcomes.length && failed === undefined) {
+    if (outcomes.length > 0 && asked === outcomes.length && failed === undefined) {
       return {
         tone: 'error',
         resolved,

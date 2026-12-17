@@ -38,4 +38,17 @@ describe('renderMarkdown', () => {
     expect(html).toContain('<em>i</em>')
     expect(html).toContain('<code>c</code>')
   })
+
+  it('drops protocol-relative links and leaves formatting inside code alone', () => {
+    const html = renderMarkdown('[x](//evil.example/phish) `**bold** [a](https://evil.test)`')
+    expect(html).not.toContain('evil.example')
+    expect(html).toContain('<code>**bold** [a](https://evil.test)</code>')
+    expect(html).not.toContain('<strong>bold</strong>')
+  })
+
+  it('strips a fence language tag from the code body', () => {
+    const html = renderMarkdown('```js\nalert(1)\n```')
+    expect(html).toContain('alert(1)')
+    expect(html).not.toContain('js\nalert')
+  })
 })

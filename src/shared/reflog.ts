@@ -5,11 +5,11 @@ export interface ReflogEntry {
   readonly message: string
 }
 
-const LINE_RE = /^([0-9a-f]{7,40})\s+HEAD@\{([^}]+)\}:\s*(.*)$/
+const LINE_RE = /^([0-9a-f]{7,64})\s+HEAD@\{([^}]+)\}:\s*(.*)$/
 
 export function parseReflog(stdout: string): ReflogEntry[] {
   const entries: ReflogEntry[] = []
-  for (const line of stdout.split('\n')) {
+  for (const line of stdout.split(/\r?\n/)) {
     const match = line.match(LINE_RE)
     if (match === null) continue
     const sha = match[1]

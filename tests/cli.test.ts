@@ -46,4 +46,14 @@ describe('parseCliArgs (github CLI verbs)', () => {
     expect(parseCliArgs(['clone', '-b'])).toEqual({ kind: 'focus' })
     expect(parseCliArgs(['clone'])).toEqual({ kind: 'focus' })
   })
+
+  it('reads -b after the url, the way git clone is usually typed', () => {
+    expect(
+      parseCliArgs(['clone', 'https://github.com/o/r.git', '-b', 'feature'])
+    ).toEqual({
+      kind: 'clone',
+      url: 'https://github.com/o/r.git',
+      branch: 'feature'
+    })
+  })
 })

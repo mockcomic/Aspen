@@ -303,6 +303,7 @@ function TerminalView({
         .then(text => termRef.current?.paste(text))
     }
     host.addEventListener('contextmenu', onContextMenu)
+    let onMouseUp: (() => void) | null = null
 
     void (async () => {
       const [{ Terminal }, { FitAddon }, { WebLinksAddon }] = await Promise.all([
@@ -325,11 +326,12 @@ function TerminalView({
       termRef.current = terminal
       const fit: FitAddon = new FitAddon()
       terminal.loadAddon(fit)
-      terminal.onSelectionChange(() => {
+      onMouseUp = () => {
         if (terminal.hasSelection()) {
           void navigator.clipboard?.writeText(terminal.getSelection())
         }
-      })
+      }
+      host.addEventListener('mouseup', onMouseUp)
       terminal.loadAddon(
         new WebLinksAddon((event, uri) => {
           event.preventDefault()
@@ -439,6 +441,7 @@ function TerminalView({
       disposed = true
       if (resizeTimer !== null) clearTimeout(resizeTimer)
       host.removeEventListener('contextmenu', onContextMenu)
+      if (onMouseUp !== null) host.removeEventListener('mouseup', onMouseUp)
       unsubOutput()
       unsubExit()
       resizeObserver?.disconnect()

@@ -5,8 +5,8 @@ import { useStore, useStoreState } from '../store'
 import type { ResetMode, UncommittedChangesStrategy } from '../../../shared/models'
 import { Dialog, Field } from './Dialog'
 import { BranchDivergence } from './BranchBadges'
-import { branchAriaLabel, divergenceTitleSuffix } from '../divergence'
-import { hostLabelOf } from '../host-label'
+import { branchAriaLabel, divergenceTitleSuffix, forgeLabel, splitRemoteRef } from '../divergence'
+import { isPlainEnter } from '../keys'
 
 export function CreateTagDialog(): JSX.Element | null {
   const state = useStoreState()
@@ -61,7 +61,7 @@ export function CreateTagDialog(): JSX.Element | null {
           value={name}
           onChange={e => setName(e.target.value)}
           onKeyDown={e => {
-            if (e.key === 'Enter') create()
+            if (isPlainEnter(e)) create()
           }}
         />
       </Field>
@@ -393,7 +393,7 @@ function BranchPickDialog({ mode }: { mode: 'squash' | 'rebase' }): JSX.Element 
         value={filter}
         onChange={e => setFilter(e.target.value)}
         onKeyDown={e => {
-          if (e.key === 'Enter') run()
+          if (isPlainEnter(e)) run()
         }}
       />
       <div className="dialog-branch-list">
@@ -706,9 +706,12 @@ export function CompareDialog(): JSX.Element | null {
 
   const result = state.compareResult
   const base = state.compareBase ?? ''
-  const slash = base.indexOf('/')
-  const baseName = slash === -1 ? base : base.slice(slash + 1)
-  const baseRemote = slash === -1 ? undefined : base.slice(0, slash)
+  const tracked = splitRemoteRef(
+    base,
+    state.remoteBranches.flatMap(b => (b.remote === undefined ? [] : [b.remote]))
+  )
+  const baseName = tracked.name
+  const baseRemote = tracked.remote
 
   const close = (): void => store.setCompareOpen(false)
   const act = (fn: () => void): void => {
@@ -729,14 +732,14 @@ export function CompareDialog(): JSX.Element | null {
           <button
             className="btn"
             disabled={state.busy !== null}
-            title={`Open the comparison on ${hostLabelOf(state.webHostLabel)}`}
+            title={`Open the comparison on ${forgeLabel(state.remoteUrl)}`}
             onClick={() =>
               act(() =>
                 void store.viewOnGitHub({ kind: 'compare', branch: current, base: baseName })
               )
             }
           >
-            View on {hostLabelOf(state.webHostLabel)}
+            View on {forgeLabel(state.remoteUrl)}
           </button>
           <button
             className="btn"

@@ -24,7 +24,7 @@ export interface PackageScripts {
 
 const SAFE_NAME = /^[A-Za-z0-9_@:.\-\/]+$/
 
-const QUOTABLE_NAME = /^[^"'`$\\%!]+$/
+const QUOTABLE_NAME = /^[^"'`$\\%!\r\n]+$/
 
 export function quoteScriptName(name: string): string | null {
   if (SAFE_NAME.test(name)) return name
@@ -37,7 +37,10 @@ export function scriptCommandLine(
   name: string
 ): string | null {
   const quoted = quoteScriptName(name)
-  return quoted === null ? null : `${info.manager} run ${quoted}`
+  if (quoted === null) return null
+  return name.startsWith('-')
+    ? `${info.manager} run -- ${quoted}`
+    : `${info.manager} run ${quoted}`
 }
 
 /**

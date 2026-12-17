@@ -15,16 +15,25 @@ export function parseCliArgs(args: ReadonlyArray<string>): CliCommand {
   }
   if (head === 'clone') {
     let branch: string | null = null
-    let i = 0
-    while (
-      i < rest.length &&
-      (rest[i] === '-b' || rest[i] === '--branch') &&
-      rest[i + 1] !== undefined
-    ) {
-      branch = rest[i + 1]!.trim()
-      i += 2
+    const positional: string[] = []
+    for (let i = 0; i < rest.length; i += 1) {
+      const arg = rest[i] ?? ''
+      if (arg === '-b' || arg === '--branch') {
+        const value = rest[i + 1]
+        if (value === undefined || value.startsWith('-')) return { kind: 'focus' }
+        branch = value.trim()
+        i += 1
+        continue
+      }
+      if (arg.startsWith('--branch=')) {
+        const value = arg.slice('--branch='.length).trim()
+        if (value.length === 0) return { kind: 'focus' }
+        branch = value
+        continue
+      }
+      positional.push(arg)
     }
-    const url = rest[i]
+    const url = positional[0]
     if (
       url !== undefined &&
       url.trim().length > 0 &&

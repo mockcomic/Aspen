@@ -212,7 +212,8 @@ function glbJsonChunk(bytes: Uint8Array): string | null {
   if (view.getUint32(12, true) < 12) return null
   if (view.getUint32(16, true) !== 0x4e4f534a) return null
   const start = 20
-  const end = Math.min(bytes.byteLength, start + view.getUint32(12, true) - 8)
+  const chunkLength = view.getUint32(12, true)
+  const end = Math.min(bytes.byteLength, start + chunkLength)
   return decodeText(bytes.subarray(start, end))
 }
 
@@ -257,7 +258,14 @@ function asciiFbxRefs(text: string): string[] {
     const fields = [...line.matchAll(/"((?:[^"\\]|\\.)*)"/g)]
       .map(match => unescapeFbx(match[1]))
       .filter(field => field.trim() !== '')
-    const value = fields.slice(1).sort((a, b) => b.length - a.length)[0]
+    let value: string | undefined
+    for (let i = fields.length - 1; i >= 1; i -= 1) {
+      const field = fields[i]
+      if (field !== undefined && pathCandidates(field).length > 0) {
+        value = field
+        break
+      }
+    }
     if (value !== undefined) refs.push(...pathCandidates(value))
   }
   return refs

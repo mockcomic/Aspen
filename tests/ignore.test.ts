@@ -98,7 +98,7 @@ describe('buildIgnoreRules', () => {
     ).toEqual(['we\\[ird\\]/'])
     expect(escapeGitignoreSegment('!important')).toEqual('\\!important')
     expect(escapeGitignoreSegment('#hash')).toEqual('\\#hash')
-    expect(escapeGitignoreSegment('trailing  ')).toEqual('trailing\\ ')
+    expect(escapeGitignoreSegment('trailing  ')).toEqual('trailing\\ \\ ')
   })
 
   it('reports extensions and none for dot-files', () => {

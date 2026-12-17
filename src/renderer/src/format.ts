@@ -1,6 +1,7 @@
 export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`
-  const units = ['KB', 'MB', 'GB']
+  if (!Number.isFinite(n) || n < 0) return '0 B'
+  if (n < 1024) return `${Math.round(n)} B`
+  const units = ['KB', 'MB', 'GB', 'TB', 'PB']
   let value = n
   let unit = -1
   while (value >= 1024 && unit < units.length - 1) {

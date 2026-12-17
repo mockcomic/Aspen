@@ -44,7 +44,7 @@ function indexConflictPaths(output: string): string[] {
 function untrackedCollisionPaths(output: string): string[] {
   const paths: string[] = []
   for (const line of splitLines(output)) {
-    const match = /^(.+) already exists, no checkout$/.exec(line.trim())
+    const match = /^(?:error:\s*)?(.+) already exists, no checkout$/.exec(line.trim())
     if (match !== null && !paths.includes(match[1])) {
       paths.push(match[1])
     }

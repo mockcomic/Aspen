@@ -10,6 +10,7 @@ function escapeHtml(text: string): string {
 function safeUrl(url: string): string | null {
   const trimmed = url.trim()
   if (trimmed.length === 0) return null
+  if (trimmed.startsWith('//')) return null
   if (/^(https?:\/\/|\/|#|mailto:)/i.test(trimmed)) return trimmed
 
   if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return null
@@ -17,7 +18,12 @@ function safeUrl(url: string): string | null {
 }
 
 function inlineSpans(escaped: string): string {
-  let out = escaped
+  const codes: string[] = []
+  let out = escaped.replace(/`([^`]+)`/g, (_m, code: string) => {
+    const token = `\u0000CODE${codes.length}\u0000`
+    codes.push(`<code>${code}</code>`)
+    return token
+  })
   out = out.replace(
     /!\[([^\]]*)\]\(([^)\s]+)\)/g,
     (_m, alt: string, url: string) => {
@@ -33,9 +39,9 @@ function inlineSpans(escaped: string): string {
       ? text
       : `<a href="${safe}" rel="nofollow noopener noreferrer" target="_blank">${text}</a>`
   })
-  out = out.replace(/`([^`]+)`/g, '<code>$1</code>')
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
   out = out.replace(/(^|[^\w*])\*([^*\n]+)\*(?=[^\w*]|$)/g, '$1<em>$2</em>')
+  out = out.replace(/\u0000CODE(\d+)\u0000/g, (_m, index: string) => codes[Number(index)] ?? '')
   return out
 }
 
@@ -102,7 +108,11 @@ export function renderMarkdown(text: string): string {
   for (let i = 0; i < parts.length; i += 1) {
     const part = parts[i] ?? ''
     if (i % 2 === 1) {
-      const code = part.replace(/^\n/, '').replace(/\n$/, '')
+      let code = part.replace(/\n$/, '')
+      const breakAt = code.indexOf('\n')
+      if (breakAt !== -1 && /^[A-Za-z0-9_+#.-]*$/.test(code.slice(0, breakAt).trim())) {
+        code = code.slice(breakAt + 1)
+      }
       html += `<pre class="md-code"><code>${escapeHtml(code)}</code></pre>\n`
       continue
     }

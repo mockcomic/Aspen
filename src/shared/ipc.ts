@@ -422,6 +422,7 @@ export type MenuAction =
   | 'delete-branch'
   | 'rename-branch'
   | 'view-on-github'
+  | 'view-commit-on-github'
   | 'preview-pull-request'
   | 'view-branch-on-github'
   | 'compare-on-github'

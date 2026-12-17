@@ -30,6 +30,8 @@ describe('scriptCommandLine — inert quoting only', () => {
     expect(scriptCommandLine({ manager: 'npm' }, 'build: win')).toBe('npm run "build: win"')
     expect(scriptCommandLine({ manager: 'npm' }, 'dev; server')).toBe('npm run "dev; server"')
     expect(scriptCommandLine({ manager: 'npm' }, 'smoke-test_2')).toBe('npm run smoke-test_2')
+    expect(scriptCommandLine({ manager: 'npm' }, '--help')).toBe('npm run -- --help')
+    expect(scriptCommandLine({ manager: 'npm' }, 'ok\ncalc')).toBeNull()
   })
 })
 

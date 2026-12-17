@@ -1,7 +1,7 @@
 
 export function mentionCandidate(text: string, caret: number): string | null {
   const before = text.slice(0, Math.max(0, caret))
-  const match = /@([A-Za-z0-9-]*)$/.exec(before)
+  const match = /@([A-Za-z0-9._-]*)$/.exec(before)
   return match !== null ? (match[1] ?? '').toLowerCase() : null
 }
 

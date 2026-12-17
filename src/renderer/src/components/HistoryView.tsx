@@ -57,7 +57,9 @@ export function HistoryView(): JSX.Element {
                 {commit.tags.length === 1 ? 'Copy tag' : 'Copy tags'}
               </button>
             )}
-            {state.commits[0]?.sha === commit.sha && (
+            {state.status?.oid !== undefined &&
+              state.status.oid.length > 0 &&
+              commit.sha.toLowerCase() === state.status.oid.toLowerCase() && (
               <button
                 className="mini"
                 title="Load this commit's message into the commit box for rewriting"
@@ -92,7 +94,7 @@ export function HistoryView(): JSX.Element {
               className="mini"
               title="Apply this commit onto the current branch"
               disabled={state.busy !== null}
-              onClick={() => store.cherryPickSelectedCommit()}
+              onClick={() => void store.cherryPickSelectedCommit()}
             >
               Cherry-pick
             </button>
@@ -179,6 +181,13 @@ export function HistoryView(): JSX.Element {
               className={`file-row compact${
                 state.selectedCommitFilePath === f.path ? ' selected' : ''
               }`}
+              tabIndex={0}
+              role="button"
+              onKeyDown={e => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                e.preventDefault()
+                void store.selectCommitFile(f.path)
+              }}
               onClick={() => void store.selectCommitFile(f.path)}
               onContextMenu={e => {
                 e.preventDefault()

@@ -28,6 +28,7 @@ export function parseDiff(text: string): DiffLine[] {
   let oldNo = 0
   let newNo = 0
   let binary = false
+  let binarySection = false
 
   let inHunk = false
   for (const raw of text.split('\n')) {
@@ -37,20 +38,26 @@ export function parseDiff(text: string): DiffLine[] {
 
     if (raw.startsWith('diff --git')) {
       inHunk = false
+      binarySection = false
       lines.push({ kind: 'meta', text: raw, oldNo: null, newNo: null })
       continue
     }
 
-    if (raw.startsWith('@@')) {      const m =
-        raw.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/) ??
-        raw.match(/^@@@+ -\d+(?:,\d+)? -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@@+/)
-      if (m !== null) {
-        oldNo = 0
-        newNo = parseInt(m[1] ?? m[2], 10) - 1
-        if (m[1] === undefined) {
-          const mm = raw.match(/^-\d+/)
-          oldNo = mm ? parseInt(mm[0].slice(1), 10) - 1 : 0
-        }
+    if (binarySection) {
+      lines.push({ kind: 'warning', text: raw, oldNo: null, newNo: null })
+      continue
+    }
+
+    if (raw.startsWith('@@')) {
+      const normal = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw)
+      const combined =
+        /^@@@+ -(\d+)(?:,\d+)?(?: -\d+(?:,\d+)?)* \+(\d+)(?:,\d+)? @@@+/.exec(raw)
+      if (normal !== null) {
+        oldNo = parseInt(normal[1] ?? '1', 10) - 1
+        newNo = parseInt(normal[2] ?? '1', 10) - 1
+      } else if (combined !== null) {
+        oldNo = parseInt(combined[1] ?? '1', 10) - 1
+        newNo = parseInt(combined[2] ?? '1', 10) - 1
       } else {
         oldNo = 0
         newNo = 0
@@ -76,8 +83,10 @@ export function parseDiff(text: string): DiffLine[] {
       continue
     }
 
-    if (raw.startsWith('Binary files')) {
+    if (raw.startsWith('Binary files') || raw.startsWith('GIT binary patch')) {
       binary = true
+      binarySection = true
+      inHunk = false
       lines.push({ kind: 'warning', text: raw, oldNo: null, newNo: null })
       continue
     }
