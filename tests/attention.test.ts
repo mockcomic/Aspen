@@ -161,6 +161,19 @@ describe('authRevokedAttention', () => {
     expect(request.kind === 'notice' && request.message).toContain('GitHub · mockcomic')
   })
 
+  it('labels gitea and bitbucket revocations with their provider names', () => {
+    const request = authRevokedAttention(
+      [
+        { login: 'octo', provider: 'gitea' },
+        { login: 'dev', provider: 'bitbucket' }
+      ],
+      noop
+    )
+    expect(request.kind === 'notice' && request.message).toContain(
+      'Gitea · octo and Bitbucket · dev'
+    )
+  })
+
   it('joins several revoked accounts with "and"', () => {
     const request = authRevokedAttention(
       [

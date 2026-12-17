@@ -89,9 +89,9 @@ export function SettingsDialog(): JSX.Element | null {
   const [terminalShell, setTerminalShell] = useState('')
   const [copilotAppPath, setCopilotAppPath] = useState('')
   const [customEditorPath, setCustomEditorPath] = useState('')
-  const [checkoutStrategy, setCheckoutStrategy] = useState<'ask' | 'stash'>(
-    'ask'
-  )
+  const [checkoutStrategy, setCheckoutStrategy] = useState<
+    'ask' | 'stash' | 'carry'
+  >('ask')
   const [alwaysUseAiForConflicts, setAlwaysUseAiForConflicts] = useState(false)
   const [models, setModels] = useState<string[] | null>(null)
   const [modelsError, setModelsError] = useState<string | null>(null)
@@ -921,20 +921,22 @@ export function SettingsDialog(): JSX.Element | null {
         </Field>
         <Field
           label="Uncommitted changes when switching branches"
-          hint={'GD\u2019s checkout strategy: what Aspen does with local changes a branch switch would overwrite.'}
-          tip={'Ask: git decides; if it refuses, a dialog offers Stash & switch or Discard & switch. Stash: local changes are stashed automatically before the switch (find them under Stash).\nCreating a branch carries your changes along either way.'}
+          hint={'What Aspen does with local changes when you switch branches.'}
+          tip={'Ask: a dialog offers Carry over, Stash & switch, or Discard & switch before the switch — git\u2019s silent carry-over never happens unasked. Stash: local changes are stashed automatically before the switch (find them under Stash). Carry: changes move to the new branch with you and Aspen never asks.\nCreating a branch carries your changes along either way.'}
         >
           <select
             value={checkoutStrategy}
-            onChange={e =>
+            onChange={e => {
+              const value = e.target.value
               setCheckoutStrategy(
-                e.target.value === 'stash' ? 'stash' : 'ask'
+                value === 'stash' || value === 'carry' ? value : 'ask'
               )
-            }
+            }}
             aria-label="Uncommitted changes when switching branches"
           >
-            <option value="ask">Ask me (stash or discard when git refuses)</option>
+            <option value="ask">Ask me — bring changes over or leave them behind</option>
             <option value="stash">Always stash first</option>
+            <option value="carry">Always carry over without asking</option>
           </select>
         </Field>
       </section>
@@ -1391,7 +1393,14 @@ export function ForkDialog(): JSX.Element | null {
           >
             <span className="branch-line">
               <span className="branch-name">
-                Fork into GitHub \u00b7 {a.login}
+                Fork into{' '}
+                {a.provider === 'github'
+                  ? 'GitHub'
+                  : a.provider === 'gitlab'
+                    ? 'GitLab'
+                    : a.provider === 'gitea'
+                      ? 'Gitea'
+                      : 'Bitbucket'} \u00b7 {a.login}
               </span>
             </span>
           </button>

@@ -1,5 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { isLocalChangesRejection } from '../src/shared/checkout'
+import {
+  checkoutNeedsAsk,
+  isLocalChangesRejection
+} from '../src/shared/checkout'
+
+describe('checkoutNeedsAsk', () => {
+  it('asks before switching when the tree is dirty and the strategy is ask', () => {
+    expect(checkoutNeedsAsk('ask', 1)).toBe(true)
+    expect(checkoutNeedsAsk('ask', 12)).toBe(true)
+  })
+
+  it('stays quiet when there is nothing uncommitted', () => {
+    expect(checkoutNeedsAsk('ask', 0)).toBe(false)
+  })
+
+  it('defers to the other strategies without asking', () => {
+    expect(checkoutNeedsAsk('stash', 3)).toBe(false)
+    expect(checkoutNeedsAsk('stash', 0)).toBe(false)
+    expect(checkoutNeedsAsk('carry', 3)).toBe(false)
+    expect(checkoutNeedsAsk('carry', 0)).toBe(false)
+  })
+})
 
 describe('isLocalChangesRejection', () => {
   it("recognizes git's overwrite refusals", () => {

@@ -188,15 +188,16 @@ import {
   accountGitCredential,
   accountRepoHost,
   addAccount,
+  coveringAccountForRemote,
   getAccount,
   getAccountToken,
   listAccounts,
   removeAccount as forgetAccount,
   syncAccountIdentities
 } from './accounts'
+import { webHostLabelFor } from './git/web-host'
 import { beginSignIn, cancelSignIn, pollSignIn } from './providers/oauth'
-import { githubClient, normalizeGitHubApiBase } from './providers/github'
-import { gitlabClient, normalizeGitLabApiBase } from './providers/gitlab'
+import { clientFor, normalizeProviderApiBase } from './providers/clients'
 import { ProviderHttpError } from './providers/http'
 import type { AccountProvider, PullRequestInfo, RemoteRepoSort } from '../shared/models'
 import { generateCommitMessage, testConnection } from './ai/commit-agent'
@@ -222,6 +223,31 @@ type Handlers = {
 
 const generationControllers = new Map<string, AbortController>()
 
+/**
+ * Registers the AbortController for a generation run at the very start of the
+ * handler — before any git work — so a cancel that arrives during the
+ * status/diff phase reaches it instead of hitting an empty map.
+ */
+function beginGeneration(repoPath: string): AbortController {
+  generationControllers.get(repoPath)?.abort()
+  const controller = new AbortController()
+  generationControllers.set(repoPath, controller)
+  return controller
+}
+
+function endGeneration(repoPath: string, controller: AbortController): void {
+  if (generationControllers.get(repoPath) === controller) {
+    generationControllers.delete(repoPath)
+  }
+}
+
+function isGenerationAbort(err: unknown, controller: AbortController): boolean {
+  return (
+    controller.signal.aborted ||
+    (err instanceof Error && err.name === 'AbortError')
+  )
+}
+
 async function requireAiConfig(): Promise<{
   baseUrl: string
   model: string
@@ -242,36 +268,18 @@ async function requireAiConfig(): Promise<{
 }
 
 async function runMessageGeneration(
-  repoPath: string,
   diff: string,
-  cfg: { baseUrl: string; model: string; customInstructions: string; apiKey: string }
+  cfg: { baseUrl: string; model: string; customInstructions: string; apiKey: string },
+  controller: AbortController
 ): Promise<GeneratedCommitMessage> {
-  generationControllers.get(repoPath)?.abort()
-  const controller = new AbortController()
-  generationControllers.set(repoPath, controller)
-
-  try {
-    return await generateCommitMessage({
-      diff,
-      baseUrl: cfg.baseUrl,
-      model: cfg.model,
-      apiKey: cfg.apiKey,
-      customInstructions: cfg.customInstructions,
-      signal: controller.signal
-    })
-  } catch (err) {
-    if (
-      err instanceof Error &&
-      (err.name === 'AbortError' || controller.signal.aborted)
-    ) {
-      throw new Error('cancelled')
-    }
-    throw err
-  } finally {
-    if (generationControllers.get(repoPath) === controller) {
-      generationControllers.delete(repoPath)
-    }
-  }
+  return generateCommitMessage({
+    diff,
+    baseUrl: cfg.baseUrl,
+    model: cfg.model,
+    apiKey: cfg.apiKey,
+    customInstructions: cfg.customInstructions,
+    signal: controller.signal
+  })
 }
 
 const mergeControllers = new Map<string, AbortController>()
@@ -576,13 +584,16 @@ const handlers: Handlers = {
   async signInWithToken(provider: AccountProvider, token: string, apiBase?: string) {
     const trimmed = token.trim()
     if (trimmed.length === 0) {
-      throw new Error('Paste a token — GitHub needs the `repo` scope and GitLab the `api` scope, or Aspen cannot publish repositories with it.')
+      throw new Error(
+        provider === 'gitea'
+          ? 'Paste a token — Gitea needs the `read:repository` and `write:repository` scopes, or Aspen cannot publish repositories with it.'
+          : provider === 'bitbucket'
+            ? 'Paste a token — Bitbucket needs an app password with repository read/write, or Aspen cannot publish repositories with it.'
+            : 'Paste a token — GitHub needs the `repo` scope and GitLab the `api` scope, or Aspen cannot publish repositories with it.'
+      )
     }
-    const base =
-      provider === 'github'
-        ? normalizeGitHubApiBase(apiBase)
-        : normalizeGitLabApiBase(apiBase)
-    const client = provider === 'github' ? githubClient : gitlabClient
+    const base = normalizeProviderApiBase(provider, apiBase)
+    const client = clientFor(provider)
     const identity = await client.validate(base, trimmed, 'pat')
     return addAccount({
       provider,
@@ -617,7 +628,7 @@ const handlers: Handlers = {
     if (account === null) {
       throw new Error('That account is no longer signed in — sign in again.')
     }
-    const client = account.provider === 'github' ? githubClient : gitlabClient
+    const client = clientFor(account.provider)
     const request = {
       search: query?.search?.trim() ?? '',
       cursor: query?.cursor ?? null,
@@ -647,7 +658,7 @@ const handlers: Handlers = {
 
   async listAccountOwners(accountId: string): Promise<ProviderOwner[]> {
     const account = await requireAccount(accountId)
-    const client = account.provider === 'github' ? githubClient : gitlabClient
+    const client = clientFor(account.provider)
     return withAccountToken(account, token =>
       client.listOwners(account.apiBase, account, token, account.authKind)
     )
@@ -655,7 +666,7 @@ const handlers: Handlers = {
   async createRemoteRepository(accountId: string, request: CreateRepoRequest) {
     const account = await requireAccount(accountId)
     validateCreateRepoRequest(request)
-    const client = account.provider === 'github' ? githubClient : gitlabClient
+    const client = clientFor(account.provider)
     return withAccountToken(account, token =>
       client.createRepo(account.apiBase, account, token, account.authKind, {
         ...request,
@@ -672,7 +683,7 @@ const handlers: Handlers = {
     const account = await requireAccount(accountId)
     validateCreateRepoRequest(request)
     await precheckPublish(repoPath)
-    const client = account.provider === 'github' ? githubClient : gitlabClient
+    const client = clientFor(account.provider)
     const created = await withAccountToken(account, token =>
       client.createRepo(account.apiBase, account, token, account.authKind, {
         ...request,
@@ -687,11 +698,11 @@ const handlers: Handlers = {
   async forkPreflight(repoPath: string): Promise<ForkPreflight> {
     const parent = await precheckFork(repoPath)
     const accounts = (await listAccounts()).filter(
-      a => a.provider === 'github' && accountRepoHost(a) === parent.web.host
+      a => a.provider !== 'gitlab' && accountRepoHost(a) === parent.web.host
     )
     if (accounts.length === 0) {
       throw new Error(
-        `No signed-in GitHub account serves ${parent.web.host} — sign in first, then fork.`
+        `No signed-in account serves ${parent.web.host} — sign in first, then fork.`
       )
     }
     return {
@@ -707,7 +718,7 @@ const handlers: Handlers = {
     const account = await requireAccount(accountId)
     const parent = await precheckFork(repoPath)
     if (
-      account.provider === 'github' &&
+      account.provider !== 'gitlab' &&
       accountRepoHost(account) !== parent.web.host
     ) {
       throw new Error(
@@ -715,7 +726,7 @@ const handlers: Handlers = {
           `this repository's origin is on ${parent.web.host}.`
       )
     }
-    const client = account.provider === 'github' ? githubClient : gitlabClient
+    const client = clientFor(account.provider)
     const fork = await withAccountToken(account, token =>
       client.forkRepo(
         account.apiBase,
@@ -1081,6 +1092,9 @@ const handlers: Handlers = {
   async getRemoteUrl(repoPath: string) {
     return getRemoteUrl(repoPath)
   },
+  async webHostLabel(repoPath: string) {
+    return webHostLabelFor(repoPath)
+  },
   async addRemote(repoPath: string, url: string) {
     await addRemote(repoPath, url)
   },
@@ -1112,9 +1126,19 @@ const handlers: Handlers = {
       case 'compare':
         await openUrl(compareUrl(repo, target.base, target.branch))
         return
-      case 'issue':
-        await openUrl(`${repo.webUrl}/issues/new`)
+      case 'issue': {
+        const originUrl = await getRemoteUrl(repoPath)
+        const account = await coveringAccountForRemote(originUrl)
+        const provider = account?.provider
+        const url =
+          provider === 'gitea'
+            ? `${repo.webUrl}/issues`
+            : provider === 'gitlab'
+              ? `${repo.webUrl}/-/issues/new`
+              : `${repo.webUrl}/issues/new`
+        await openUrl(url)
         return
+      }
     }
   },
 
@@ -1384,23 +1408,49 @@ const handlers: Handlers = {
     repoPath: string,
     paths: ReadonlyArray<string>
   ) {
-    const cfg = await requireAiConfig()
+    const controller = beginGeneration(repoPath)
+    try {
+      const cfg = await requireAiConfig()
+      if (controller.signal.aborted) throw new Error('cancelled')
 
-    const status = await getStatus(repoPath)
-    const statusByPath = new Map(
-      status.files.map(f => [f.path, { untracked: f.untracked, oldPath: f.oldPath }])
-    )
-    const diff = await getPathsDiffText(repoPath, paths, statusByPath)
-    if (diff.trim().length === 0) {
-      throw new Error('There are no changes in the selected files to describe.')
+      const status = await getStatus(repoPath, controller.signal)
+      const statusByPath = new Map(
+        status.files.map(f => [f.path, { untracked: f.untracked, oldPath: f.oldPath }])
+      )
+      const diff = await getPathsDiffText(
+        repoPath,
+        paths,
+        statusByPath,
+        false,
+        controller.signal
+      )
+      if (controller.signal.aborted) throw new Error('cancelled')
+      if (diff.trim().length === 0) {
+        throw new Error('There are no changes in the selected files to describe.')
+      }
+
+      return await runMessageGeneration(diff, cfg, controller)
+    } catch (err) {
+      if (isGenerationAbort(err, controller)) throw new Error('cancelled')
+      throw err
+    } finally {
+      endGeneration(repoPath, controller)
     }
-
-    return await runMessageGeneration(repoPath, diff, cfg)
   },
   async summarizeStash(repoPath: string, index: number) {
-    const cfg = await requireAiConfig()
-    const diff = await getStashDiff(repoPath, index)
-    return await runMessageGeneration(repoPath, diff, cfg)
+    const controller = beginGeneration(repoPath)
+    try {
+      const cfg = await requireAiConfig()
+      if (controller.signal.aborted) throw new Error('cancelled')
+      const diff = await getStashDiff(repoPath, index, controller.signal)
+      if (controller.signal.aborted) throw new Error('cancelled')
+      return await runMessageGeneration(diff, cfg, controller)
+    } catch (err) {
+      if (isGenerationAbort(err, controller)) throw new Error('cancelled')
+      throw err
+    } finally {
+      endGeneration(repoPath, controller)
+    }
   },
   async setStashMessage(
     repoPath: string,

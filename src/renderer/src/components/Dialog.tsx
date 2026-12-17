@@ -26,10 +26,53 @@ function syncInert(): void {
   }
 }
 
+/** Nearest ancestor that clips or scrolls on X — the box a tooltip bubble
+ *  must stay inside of, because anything past its edge is cut off (the
+ *  settings pane hides its horizontal overflow, so a bubble anchored to a
+ *  dot near the right edge used to show clipped text). */
+function nearestOverflowBox(el: HTMLElement): HTMLElement | null {
+  let node = el.parentElement
+  while (node !== null && node !== document.body) {
+    const ox = getComputedStyle(node).overflowX
+    if (ox === 'hidden' || ox === 'clip' || ox === 'auto' || ox === 'scroll') return node
+    node = node.parentElement
+  }
+  return null
+}
+
 export function InfoTip({ text }: { text: string }): JSX.Element {
   const id = useId()
+  const tipRef = useRef<HTMLSpanElement>(null)
+  const bubbleRef = useRef<HTMLSpanElement>(null)
+
+  // The bubble opens to the right of the dot. Near the right edge of its
+  // clipping box it would spill past that edge, so measure at reveal time
+  // and slide it back inside; the default -8px anchor stays for roomy spots.
+  const place = (): void => {
+    const tip = tipRef.current
+    const bubble = bubbleRef.current
+    if (tip === null || bubble === null) return
+    bubble.style.left = '-8px'
+    const pad = 8
+    const tr = tip.getBoundingClientRect()
+    const bw = bubble.offsetWidth
+    const box = nearestOverflowBox(tip)
+    const br = box !== null ? box.getBoundingClientRect() : null
+    const right = (br !== null ? br.right : window.innerWidth) - pad
+    const leftEdge = (br !== null ? br.left : 0) + pad
+    let left = -8
+    if (tr.left + left + bw > right) left = right - bw - tr.left
+    if (tr.left + left < leftEdge) left = leftEdge - tr.left
+    bubble.style.left = `${left}px`
+  }
+
+  // Clamp once at mount too: a hidden bubble still occupies layout, so an
+  // unclamped default anchor would widen the pane's scroll box even before
+  // anyone hovers the dot.
+  useLayoutEffect(place, [])
+
   return (
-    <span className="info-tip">
+    <span className="info-tip" ref={tipRef} onMouseEnter={place} onFocus={place}>
       <button
         type="button"
         className="info-dot"
@@ -43,7 +86,7 @@ export function InfoTip({ text }: { text: string }): JSX.Element {
           <rect x="7.25" y="7.2" width="1.5" height="4.4" rx="0.75" fill="currentColor" />
         </svg>
       </button>
-      <span role="tooltip" id={id} className="tip-bubble">
+      <span role="tooltip" id={id} ref={bubbleRef} className="tip-bubble">
         {text}
       </span>
     </span>

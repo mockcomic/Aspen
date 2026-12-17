@@ -9,6 +9,7 @@ import {
   type DeskStatusFilter
 } from '../store'
 import { relativeTime } from '../time'
+import { hostLabelOf } from '../host-label'
 import {
   ContextMenu,
   menuStateFromEvent,
@@ -666,7 +667,7 @@ export function HistoryQueue(): JSX.Element {
                   onSelect: () => store.revertSelectedCommit()
                 },
                 {
-                  label: 'View commit on GitHub',
+                  label: `View commit on ${hostLabelOf(state.webHostLabel)}`,
                   separatorBefore: true,
                   onSelect: () => void store.viewOnGitHub({ kind: 'commit', sha: c.sha })
                 }
@@ -1584,7 +1585,13 @@ function IdentityForm(): JSX.Element {
     state.accounts[0] ??
     null
   const providerLabel =
-    bridged?.provider === 'gitlab' ? 'GitLab' : 'GitHub'
+    bridged?.provider === 'gitlab'
+      ? 'GitLab'
+      : bridged?.provider === 'gitea'
+        ? 'Gitea'
+        : bridged?.provider === 'bitbucket'
+          ? 'Bitbucket'
+          : 'GitHub'
 
   return (
     <div className="identity-form">

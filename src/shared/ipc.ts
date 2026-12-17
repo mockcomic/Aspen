@@ -284,6 +284,7 @@ export interface RequestResponseChannels {
   push: (repoPath: string) => string
   pull: (repoPath: string) => string
   getRemoteUrl: (repoPath: string) => string | null
+  webHostLabel: (repoPath: string) => string | null
   addRemote: (repoPath: string, url: string) => void
   setRemoteUrl: (repoPath: string, url: string) => void
   getConfigInfo: (repoPath: string) => GitConfigInfo

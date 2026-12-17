@@ -106,7 +106,18 @@ export function authRevokedAttention(
   signIn: () => void
 ): AttentionRequest {
   const who = accounts
-    .map(a => `${a.provider === 'github' ? 'GitHub' : 'GitLab'} · ${a.login}`)
+    .map(
+      a =>
+        `${
+          a.provider === 'github'
+            ? 'GitHub'
+            : a.provider === 'gitlab'
+              ? 'GitLab'
+              : a.provider === 'gitea'
+                ? 'Gitea'
+                : 'Bitbucket'
+        } · ${a.login}`
+    )
     .join(' and ')
   return {
     kind: 'notice',

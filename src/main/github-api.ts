@@ -8,8 +8,9 @@ import type {
   RulesetInfo,
   SecretAlertInfo
 } from '../shared/models'
-import { accountRepoHost, getAccountToken, listAccounts } from './accounts'
+import { accountRepoHost, coveringAccountForRemote, getAccountToken, listAccounts } from './accounts'
 import { normalizeGitHubApiBase } from './providers/github'
+import { listGiteaPullRequests } from './providers/gitea'
 import { apiFetch, providerErrorMessage, str } from './providers/http'
 import { execGit, GitExecError } from './git/exec'
 import { execGitWithTokenRetry, getRemoteUrl } from './git/sync'
@@ -257,6 +258,23 @@ export function mapRulesets(value: unknown): RulesetInfo[] {
 const PR_QUERY = '?state=open&per_page=50&sort=updated&direction=desc'
 
 export async function listPullRequests(repoPath: string): Promise<PullRequestInfo[]> {
+  const remoteUrl = await getRemoteUrl(repoPath)
+  const account = await coveringAccountForRemote(remoteUrl)
+  if (account !== null && account.provider === 'gitea') {
+    const web = toWebRepository(remoteUrl)
+    if (web === null) {
+      throw new Error(
+        'No browsable URL for this repository — the origin remote is missing or not an http/ssh URL.'
+      )
+    }
+    const token = await getAccountToken(account)
+    if (token === null) {
+      throw new Error(
+        `The Gitea account "${account.login}" has no usable token — reconnect it in Settings ▸ Accounts.`
+      )
+    }
+    return listGiteaPullRequests(account.apiBase, token, web.path)
+  }
   const ctx = await repoContext(repoPath)
   const body = await ghGet<unknown>(ctx, `/repos/${ctx.path}/pulls${PR_QUERY}`)
   return asArray(body)

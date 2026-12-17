@@ -262,9 +262,16 @@ export function CheckoutStrategyDialog(): JSX.Element | null {
 
   if (plan === null) return null
 
+  const refused = plan.refused
+  const currentBranch = state.status?.branch ?? 'the current branch'
+
   return (
     <Dialog
-      title={`Local changes and "${plan.name}"`}
+      title={
+        refused
+          ? `Local changes and "${plan.name}"`
+          : `Uncommitted changes and "${plan.name}"`
+      }
       width={480}
       onClose={() => store.setCheckoutStrategy(null)}
       footer={
@@ -279,23 +286,59 @@ export function CheckoutStrategyDialog(): JSX.Element | null {
           >
             Discard &amp; switch
           </button>
-          <button
-            className="btn primary"
-            onClick={() => void store.checkoutStashAndSwitch()}
-          >
-            Stash &amp; switch
-          </button>
+          {refused ? (
+            <button
+              className="btn primary"
+              onClick={() => void store.checkoutStashAndSwitch()}
+            >
+              Stash &amp; switch
+            </button>
+          ) : (
+            <>
+              <button
+                className="btn"
+                onClick={() => void store.checkoutStashAndSwitch()}
+              >
+                Stash &amp; switch
+              </button>
+              <button
+                className="btn primary"
+                onClick={() => void store.checkoutCarryAndSwitch()}
+                title="Switch anyway — the uncommitted changes move to the new branch with you"
+              >
+                Carry over
+              </button>
+            </>
+          )}
         </>
       }
     >
-      <p>
-        Switching to <strong>{plan.name}</strong> would overwrite local
-        changes, so git stopped it.
-      </p>
+      {refused ? (
+        <p>
+          Switching to <strong>{plan.name}</strong> would overwrite local
+          changes, so git stopped it.
+        </p>
+      ) : (
+        <p>
+          <strong>{currentBranch}</strong> has{' '}
+          {plan.fileCount === 1
+            ? 'one uncommitted file'
+            : `${plan.fileCount} uncommitted files`}
+          . Switching to <strong>{plan.name}</strong> carries them along
+          unless you choose otherwise.
+        </p>
+      )}
       <ul>
+        {!refused && (
+          <li>
+            <strong>Carry over</strong> keeps the changes with you on{' '}
+            <strong>{plan.name}</strong>.
+          </li>
+        )}
         <li>
-          <strong>Stash &amp; switch</strong> keeps the changes in a stash you
-          can restore from the Stash queue.
+          <strong>Stash &amp; switch</strong> leaves them on{' '}
+          <strong>{currentBranch}</strong> in a stash you can restore from
+          the Stash queue.
         </li>
         <li>
           <strong>Discard &amp; switch</strong> throws the tracked changes away

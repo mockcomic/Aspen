@@ -6,6 +6,7 @@ import type { ResetMode, UncommittedChangesStrategy } from '../../../shared/mode
 import { Dialog, Field } from './Dialog'
 import { BranchDivergence } from './BranchBadges'
 import { branchAriaLabel, divergenceTitleSuffix } from '../divergence'
+import { hostLabelOf } from '../host-label'
 
 export function CreateTagDialog(): JSX.Element | null {
   const state = useStoreState()
@@ -728,14 +729,14 @@ export function CompareDialog(): JSX.Element | null {
           <button
             className="btn"
             disabled={state.busy !== null}
-            title={`Open the comparison on GitHub`}
+            title={`Open the comparison on ${hostLabelOf(state.webHostLabel)}`}
             onClick={() =>
               act(() =>
                 void store.viewOnGitHub({ kind: 'compare', branch: current, base: baseName })
               )
             }
           >
-            View on GitHub
+            View on {hostLabelOf(state.webHostLabel)}
           </button>
           <button
             className="btn"

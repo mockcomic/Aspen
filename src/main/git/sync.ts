@@ -1,5 +1,5 @@
 import { basename } from 'path'
-import { gitTokenCredentials, githubAccountCoversHost } from '../accounts'
+import { gitTokenCredentials, accountCoversHost } from '../accounts'
 import { prepareRepositoryFolder } from './init'
 import { buildTokenAuthEnv, isTokenRejected } from './auth'
 import type { GitTokenCredential } from './auth'
@@ -143,7 +143,7 @@ export async function push(repoPath: string): Promise<string> {
       isPushPermissionDenied(`${err.result.stderr}\n${err.result.stdout}`)
     ) {
       const web = toWebRepository(remoteUrl)
-      if (web !== null && (await githubAccountCoversHost(web.host))) {
+      if (web !== null && (await accountCoversHost(web.host))) {
         throw new Error(PUSH_NEEDS_FORK_MESSAGE)
       }
       throw new Error(

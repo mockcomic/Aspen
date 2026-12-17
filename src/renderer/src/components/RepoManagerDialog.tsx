@@ -13,6 +13,7 @@ import {
 import { Dialog } from './Dialog'
 import { DivergenceChips, UpstreamGoneChip } from './BranchBadges'
 import { divergenceSentence } from '../divergence'
+import { hostLabelOf } from '../host-label'
 
 type SortKey = 'name' | 'branch' | 'changes' | 'sync' | 'last'
 interface SortState {
@@ -367,7 +368,7 @@ export function RepoManagerDialog(): JSX.Element | null {
         onSelect: () => void store.copyPaths(targets.map(r => r.path))
       },
       {
-        label: 'View on GitHub',
+        label: `View on ${hostLabelOf(state.webHostLabel)}`,
         onSelect: () => void viewRows(targets)
       },
       {

@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX } from 'react'
 import type { MenuBarSpec } from '../../../shared/ipc'
 import { call } from '../api'
 import { useStore, useStoreState } from '../store'
+import { hostLabelOf, withHostLabel } from '../host-label'
 import { Dialog } from './Dialog'
 
 export function ShortcutsDialog(): JSX.Element | null {
@@ -38,7 +39,9 @@ export function ShortcutsDialog(): JSX.Element | null {
               <h3>{menu.label}</h3>
               {rows.map((item, i) => (
                 <div className="shortcut-row" key={`${menu.label}-${i}`}>
-                  <span>{item.label ?? ''}</span>
+                  <span>
+                    {withHostLabel(item.label ?? '', hostLabelOf(state.webHostLabel))}
+                  </span>
                   <kbd>
                     {item.accelerator?.replace('CmdOrCtrl', 'Ctrl')}
                   </kbd>

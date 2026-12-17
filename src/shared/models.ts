@@ -340,6 +340,9 @@ export interface PublicSettings {
   readonly accounts: {
     readonly hasGitHubClientId: boolean
     readonly hasGitLabClientId: boolean
+    readonly hasGiteaClientId: boolean
+    readonly hasBitbucketClientId: boolean
+    readonly hasBitbucketClientSecret: boolean
   }
   readonly confirmOverrideWithGeneratedMessage: boolean
   readonly autoRefresh: boolean
@@ -384,6 +387,9 @@ export interface SettingsPatch {
   readonly accounts?: {
     readonly githubClientId?: string
     readonly gitlabClientId?: string
+    readonly giteaClientId?: string
+    readonly bitbucketClientId?: string
+    readonly bitbucketClientSecret?: string
   }
   readonly confirmOverrideWithGeneratedMessage?: boolean
   readonly autoRefresh?: boolean
@@ -427,7 +433,7 @@ export interface DiffCheck {
   readonly message: string
 }
 
-export type AccountProvider = 'github' | 'gitlab'
+export type AccountProvider = 'github' | 'gitlab' | 'gitea' | 'bitbucket'
 
 export type AccountAuthKind = 'oauth' | 'pat'
 
@@ -499,6 +505,16 @@ export type SignInChallenge =
     }
   | {
       readonly kind: 'gitlab-browser'
+      readonly requestId: string
+      readonly authorizeUrl: string
+    }
+  | {
+      readonly kind: 'gitea-browser'
+      readonly requestId: string
+      readonly authorizeUrl: string
+    }
+  | {
+      readonly kind: 'bitbucket-browser'
       readonly requestId: string
       readonly authorizeUrl: string
     }

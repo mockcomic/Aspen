@@ -1038,6 +1038,15 @@ select {
   width: 100%;
 }
 
+/* The full-width rule above is for text fields. A stretched checkbox or radio
+   would fill its flex row and shove the label out of the dialog (the reset and
+   checkout pickers grew 448px-wide radios and pushed their text off-screen),
+   so the box controls keep their intrinsic size everywhere. */
+input[type='checkbox'],
+input[type='radio'] {
+  width: auto;
+}
+
 input:focus,
 textarea:focus,
 select:focus {
@@ -1352,9 +1361,13 @@ html[data-wco] .titlebar {
   white-space: nowrap;
   padding: 0 4px;
   cursor: default;
+  /* The nowrap children used to print over the desk filter input once the
+     centre strip collapsed at 960; clip the box and ellipsis each half. */
+  overflow: hidden;
 }
 
-.route-branch {
+.route-branch,
+.route-remote {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1409,7 +1422,10 @@ html[data-wco] .titlebar {
   left: 0;
   z-index: 50;
   min-width: 320px;
-  max-height: 480px;
+  /* Header popovers open ~92px down; at the minimum window height a flat
+     480px cap ran 12px off the bottom edge and cut the last rows. Cap to the
+     space actually left below the anchor instead. */
+  max-height: min(480px, calc(100vh - 100px));
   overflow-y: auto;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -1556,6 +1572,16 @@ html[data-wco] .titlebar {
   border-right: 1px solid var(--border);
   background: var(--bg-panel);
   min-height: 0;
+}
+
+/* Chat, Pulls and Branches render no queue, and an empty flex-basis column
+   left a dead 340px panel (plus its resizer) beside the main pane. */
+.queue-col:empty {
+  display: none;
+}
+
+.queue-col:empty + .resizer {
+  display: none;
 }
 
 .main-pane {
@@ -2083,6 +2109,14 @@ body.desk-resizing .main-pane {
   justify-content: center;
 }
 
+/* "Commit to feature/user-authentication-flow" grew past the stretched
+   button at the tray's nowrap default; let the tray buttons wrap. */
+.commit-tray .commit-actions .btn {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.3;
+}
+
 .commit-field {
   position: relative;
 }
@@ -2091,14 +2125,14 @@ body.desk-resizing .main-pane {
   border-color: var(--caution);
 }
 
+/* In flow under the summary input: absolutely positioned at top: -18px the
+   warning sat above the tray's scroll clip and lost its top half. */
 .length-warning {
-  position: absolute;
-  right: 8px;
-  top: -18px;
+  display: block;
+  text-align: right;
   font-size: 11px;
   color: var(--caution);
-  background: var(--bg-panel);
-  padding: 0 4px;
+  margin-top: 2px;
 }
 
 .description {
@@ -2651,6 +2685,7 @@ select {
 
 
 .commit-row {
+  position: relative;
   display: flex;
   gap: 8px;
   padding: 8px 10px;
@@ -2687,9 +2722,15 @@ select {
   letter-spacing: 0.02em;
 }
 
+/* Hidden-until-hover actions still reserved their width in flow, squeezing
+   the summary to a 1-char tower at a narrow queue; float them over the meta
+   column on hover instead. */
 .commit-row .commit-row-actions {
   opacity: 0;
   transition: opacity var(--motion-instant) ease-out;
+  position: absolute;
+  right: 10px;
+  top: 8px;
 }
 
 .commit-row:hover .commit-row-actions,
@@ -2782,7 +2823,7 @@ select {
 }
 
 .commit-files {
-  flex: 0 0 280px;
+  flex: 0 0 min(280px, 40%);
   border-right: 1px solid var(--border);
   overflow-y: auto;
   background: var(--bg-panel);
@@ -2850,6 +2891,10 @@ body.desk-resizing.desk-resizing-row {
 .terminal-repo {
   font-weight: 400;
   color: var(--text-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .terminal-exit,
@@ -2861,6 +2906,12 @@ body.desk-resizing.desk-resizing-row {
 
 .terminal-error {
   color: var(--danger);
+  display: inline-block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
 }
 
 .terminal-actions {
@@ -2968,6 +3019,15 @@ body.desk-resizing.desk-resizing-row {
   color: var(--text-muted);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
+}
+
+/* A long repo folder name wrapped the bar to 2-3 lines and ate work-area
+   height; ellipsis the repo span (it already carries a title tooltip). */
+.status-bar > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .status-item.busy {
@@ -3090,6 +3150,7 @@ body.desk-resizing.desk-resizing-row {
 
 .dialog-foot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   padding: 12px 16px;
@@ -3144,8 +3205,12 @@ body.desk-resizing.desk-resizing-row {
   width: auto;
 }
 
+/* Wraps instead of overflowing when a row of inputs and buttons cannot fit
+   the dialog (the Bitbucket OAuth setup row is one pixel too wide at 480px
+   without this). Rows that fit are unchanged. */
 .row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -3309,6 +3374,7 @@ body.desk-resizing.desk-resizing-row {
 
 .remote-filter-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
@@ -3570,9 +3636,18 @@ img.account-avatar {
   gap: 8px;
 }
 
+/* Four provider buttons in one nowrap row needed ~615px and ran off the right
+   edge of the 574px accounts pane — the Bitbucket button was clipped. A 2×2
+   grid keeps every button whole at any dialog width; the labels center so the
+   cells read as a choice grid rather than stretched bars. */
 .signin-browser {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+.signin-browser .btn {
+  justify-content: center;
 }
 
 .signin-setup {
@@ -3885,6 +3960,15 @@ img.account-avatar {
 .empty-state {
   flex: 1 1 auto;
   display: flex;
+  /* A long recent-repos list made the whole document scroll past 100vh; the
+     pane scrolls itself and the auto margin keeps the block centred when it
+     fits and reachable when it does not. */
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.empty-state > :first-child {
+  margin: auto;
 }
 
 .onboarding {
@@ -3909,6 +3993,7 @@ img.account-avatar {
   gap: 10px;
   justify-content: center;
   margin: 18px 0 14px;
+  flex-wrap: wrap;
 }
 
 .toasts {
@@ -3919,6 +4004,12 @@ img.account-avatar {
   flex-direction: column;
   gap: 8px;
   z-index: 200;
+  /* An error burst stacked upward past the top edge; cap the column and let
+     it scroll so every close button stays reachable. The toast-in slide
+     (+24px) briefly overflows the column horizontally — clip it. */
+  max-height: calc(100vh - 60px);
+  overflow-y: auto;
+  overflow-x: hidden;
   max-width: 420px;
 }
 
@@ -3997,8 +4088,10 @@ img.account-avatar {
 }
 
 .diff-table.split .content.side {
-  width: calc(50% - 48px);
-  max-width: calc(50% - 48px);
+  /* 2 x (50% - 48px) + 44 + 44 + 20 = 100% + 12px, which gave every split
+     diff a permanent horizontal scrollbar; 54px absorbs the check column. */
+  width: calc(50% - 54px);
+  max-width: calc(50% - 54px);
   overflow-wrap: anywhere;
 }
 
@@ -4103,7 +4196,9 @@ img.account-avatar {
 .model-stage {
   position: relative;
   flex: 1 1 auto;
-  min-height: 320px;
+  /* With the terminal dock open the media area can be shorter than 320px;
+     the floor then only forced the canvas partly off-screen. */
+  min-height: min(320px, 100%);
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -4872,6 +4967,12 @@ img.account-avatar {
   min-width: 0;
 }
 
+/* Unbreakable tokens (Windows paths) in toast text pushed the whole toast
+   column past its 420px cap and spawned a horizontal scrollbar. */
+.toast-text {
+  overflow-wrap: anywhere;
+}
+
 .toast-buttons {
   display: flex;
   gap: 6px;
@@ -5360,6 +5461,12 @@ img.account-avatar {
     --queue-w: 290px;
     --tray-w: 260px;
   }
+
+  /* The Ctrl+K hint hangs over the filter input's right edge; once the strip
+     bottoms out at 960 the input is already at its floor, so drop the hint. */
+  .kbd-hint {
+    display: none;
+  }
 }
 
 @media (max-width: 980px) {
@@ -5371,22 +5478,37 @@ img.account-avatar {
     display: none;
   }
 
+  /* Stacked panes: percentage caps alone let the queue and tray eat the whole
+     work area at the 560px minimum height — the commit tray fell below the
+     fold and the document scrolled. Cap them in pixels too, give the main pane
+     a usable floor, and let the stack scroll itself. */
+  .body {
+    overflow-y: auto;
+  }
+
   .queue-col {
     flex: 0 0 auto;
-    max-height: 38%;
+    max-height: min(38%, 200px);
     border-right: none;
     border-bottom: 1px solid var(--border);
   }
 
+  .main-pane {
+    flex: 1 1 0;
+    min-height: 200px;
+  }
+
   .commit-tray {
     flex: 0 0 auto;
-    max-height: 46%;
+    max-height: min(46%, 240px);
     border-left: none;
     border-top: 1px solid var(--border);
     overflow-y: auto;
   }
 
-  .commit-field .description {
+  /* The description textarea is a sibling of .commit-field, not a child, so
+     the descendant selector never matched in stacked mode. */
+  .commit-field + .description {
     min-height: 54px;
     flex-shrink: 1;
     resize: vertical;
@@ -5698,7 +5820,10 @@ img.account-avatar {
 
 .emoji-popover {
   position: absolute;
-  bottom: calc(100% + 6px);
+  /* Opens downward inside the commit tray: upward it clipped against the
+     tray's scroll box, and 264px overflows the tray at its minimum width. */
+  top: calc(100% + 6px);
+  bottom: auto;
   left: 0;
   z-index: 40;
   display: grid;
@@ -5709,7 +5834,7 @@ img.account-avatar {
   border: 1px solid var(--border);
   border-radius: 8px;
   box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
-  width: 264px;
+  width: min(264px, calc(var(--tray-w, 300px) - 40px));
 }
 
 .emoji-cell {

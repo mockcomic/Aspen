@@ -8,6 +8,7 @@ import {
   filterMentionables,
   mentionCandidate
 } from '../../../shared/mentions'
+import { hostLabelOf } from '../host-label'
 
 function openExternal(url: string): void {
   void call('openExternal', url)
@@ -96,13 +97,13 @@ export function PullRequestList(): JSX.Element {
               </button>
               <button
                 className="mini"
-                title="Open this pull request on GitHub"
+                title={`Open this pull request on ${hostLabelOf(state.webHostLabel)}`}
                 onClick={e => {
                   e.stopPropagation()
                   openExternal(pr.htmlUrl)
                 }}
               >
-                View on GitHub
+                View on {hostLabelOf(state.webHostLabel)}
               </button>
             </span>
           </div>
@@ -156,13 +157,17 @@ export function PullRequestsView(): JSX.Element {
   const store = useStore()
 
   useEffect(() => {
+    // Fetch once per mount. Keyed on the loading flag it looped forever while
+    // the fetch kept failing (no account): fail -> loading false -> effect
+    // re-runs -> fail again, toasting an error on every pass.
     if (
       state.pullRequests.length === 0 &&
       !state.pullRequestsLoading
     ) {
       void store.refreshPullRequests()
     }
-  }, [state.pullRequests.length, state.pullRequestsLoading, store])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   return (
     <div className="desk-pane pulls-pane">

@@ -202,20 +202,21 @@ export async function dropStash(
 
 export async function getStashDiff(
   repoPath: string,
-  index: number
+  index: number,
+  signal?: AbortSignal
 ): Promise<string> {
   const OK = new Set([0, 1])
   let diff = ''
   try {
     const withUntracked = await execGit(
       ['stash', 'show', '-p', '--include-untracked', stashRef(index)],
-      { cwd: repoPath, timeoutMs: 60_000, successExitCodes: OK }
+      { cwd: repoPath, timeoutMs: 60_000, successExitCodes: OK, signal }
     )
     diff = withUntracked.stdout
   } catch {
     const tracked = await execGit(
       ['stash', 'show', '-p', stashRef(index)],
-      { cwd: repoPath, timeoutMs: 60_000, successExitCodes: OK }
+      { cwd: repoPath, timeoutMs: 60_000, successExitCodes: OK, signal }
     )
     diff = tracked.stdout
   }

@@ -115,7 +115,10 @@ import {
   extractSecretScanningResults,
   type SecretScanResult
 } from '../../shared/secret-scan'
-import { isLocalChangesRejection } from '../../shared/checkout'
+import {
+  checkoutNeedsAsk,
+  isLocalChangesRejection
+} from '../../shared/checkout'
 import type { StashApplyFailure } from '../../shared/stash'
 import {
   buildChatSystemPrompt,
@@ -300,6 +303,7 @@ export interface AppState {
   readonly stashes: ReadonlyArray<StashEntry>
   readonly identity: GitConfigInfo | null
   readonly remoteUrl: string | null
+  readonly webHostLabel: string | null
   readonly externalApps: ReadonlyArray<ExternalApp>
   readonly openWithOpen: boolean
   readonly findSignal: number
@@ -332,6 +336,8 @@ export interface AppState {
   readonly checkoutStrategy: {
     readonly name: string
     readonly fromRemote?: string
+    readonly refused: boolean
+    readonly fileCount: number
   } | null
   readonly stashApplyBlocked: StashApplyBlockedPlan | null
   readonly issueDetail: IssueDetail | null
@@ -462,6 +468,7 @@ const initialState: AppState = {
   stashes: [],
   identity: null,
   remoteUrl: null,
+  webHostLabel: null,
   externalApps: [],
   openWithOpen: false,
   findSignal: 0,
@@ -866,6 +873,13 @@ export class AppStore {
     window.addEventListener('focus', () => {
       if (this.state.selectedRepo !== null) void this.refresh({ silent: true })
     })
+
+    // A window shrunk below a stored pane width re-clamps the live panes; the
+    // stored preference survives so widening the window restores it.
+    window.addEventListener('resize', () => {
+      this.clampAllPanes()
+    })
+    this.clampAllPanes()
   }
 
   private applyTheme(theme: ThemeId): void {
@@ -1272,7 +1286,8 @@ export class AppStore {
       certPrompt: null,
       submodulesOpen: false,
       submodules: [],
-      submodulesLoading: false
+      submodulesLoading: false,
+      webHostLabel: null
     })
     void call('startWatching', repo.path).catch(() => undefined)
     await Promise.all([
@@ -1283,9 +1298,13 @@ export class AppStore {
       this.refreshPackageScripts()
     ])
     try {
-      this.update({ remoteUrl: await call('getRemoteUrl', repo.path) })
+      const [remoteUrl, webHostLabel] = await Promise.all([
+        call('getRemoteUrl', repo.path),
+        call('webHostLabel', repo.path)
+      ])
+      this.update({ remoteUrl, webHostLabel })
     } catch {
-      this.update({ remoteUrl: null })
+      this.update({ remoteUrl: null, webHostLabel: null })
     }
     void this.autoFetch()
     this.restartAutoFetchTimer()
@@ -1714,10 +1733,15 @@ export class AppStore {
   }
 
   private publishSuccessToast(created: RemoteRepository, accountId: string): void {
+    const provider = this.state.accounts.find(a => a.id === accountId)?.provider
     const site =
-      this.state.accounts.find(a => a.id === accountId)?.provider === 'gitlab'
+      provider === 'gitlab'
         ? 'GitLab'
-        : 'GitHub'
+        : provider === 'gitea'
+          ? 'Gitea'
+          : provider === 'bitbucket'
+            ? 'Bitbucket'
+            : 'GitHub'
     this.celebrate('push')
     this.toast('success', `Published to ${created.fullName}.`, [
       {
@@ -2587,8 +2611,16 @@ export class AppStore {
     const repo = this.state.selectedRepo
     this.aiMergeSeq++
     this.aiBatchSeq++
-    if (batch !== null && repo !== null) {
-      void call('cancelAiResolve', repo.path, batch.current).catch(() => undefined)
+    if (repo !== null) {
+      // Stop any in-flight commit-message generation for this repo as well;
+      // otherwise switching repos leaves it running and the Cancel button
+      // would target the new repo's key.
+      void call('cancelGenerateCommitMessage', repo.path).catch(() => undefined)
+      if (batch !== null) {
+        void call('cancelAiResolve', repo.path, batch.current).catch(
+          () => undefined
+        )
+      }
     }
   }
 
@@ -3854,8 +3886,22 @@ export class AppStore {
     if (repo === null || this.state.busy !== null) return
 
     const strategy = this.state.settings?.checkoutStrategy ?? 'ask'
-    const dirty = (this.state.status?.files.length ?? 0) > 0
-    if (strategy === 'stash' && dirty) {
+    const dirtyCount = this.state.status?.files.length ?? 0
+    if (checkoutNeedsAsk(strategy, dirtyCount)) {
+      // Git would carry these changes over silently; ask first.
+      this.update({
+        checkoutStrategy: {
+          name,
+          ...(fromRemote !== undefined && fromRemote.length > 0
+            ? { fromRemote }
+            : {}),
+          refused: false,
+          fileCount: dirtyCount
+        }
+      })
+      return
+    }
+    if (strategy === 'stash' && dirtyCount > 0) {
       try {
         await call('stashAll', repo.path, `Aspen: before switching to ${name}`)
       } catch (err) {
@@ -3879,7 +3925,42 @@ export class AppStore {
             name,
             ...(fromRemote !== undefined && fromRemote.length > 0
               ? { fromRemote }
-              : {})
+              : {}),
+            refused: true,
+            fileCount: this.state.status?.files.length ?? 0
+          }
+        })
+        return
+      }
+      this.toast('error', message)
+    }
+  }
+
+  async checkoutCarryAndSwitch(): Promise<void> {
+    const plan = this.state.checkoutStrategy
+    const repo = this.state.selectedRepo
+    if (plan === null || repo === null) return
+    this.update({ checkoutStrategy: null, busy: 'checkout' })
+    try {
+      await call('checkoutBranch', repo.path, plan.name, plan.fromRemote)
+      this.update({ busy: null, pushNeedsPull: false })
+      this.toast('success', `Switched to ${plan.name} — local changes carried over.`)
+      await this.refresh()
+      await this.refreshBranches()
+      void this.loadLog(false)
+    } catch (err) {
+      this.update({ busy: null })
+      const message = err instanceof Error ? err.message : String(err)
+      if (isLocalChangesRejection(message)) {
+        // The carry-over conflicted after all; offer stash/discard instead.
+        this.update({
+          checkoutStrategy: {
+            name: plan.name,
+            ...(plan.fromRemote !== undefined && plan.fromRemote.length > 0
+              ? { fromRemote: plan.fromRemote }
+              : {}),
+            refused: true,
+            fileCount: this.state.status?.files.length ?? 0
           }
         })
         return
@@ -3894,10 +3975,24 @@ export class AppStore {
     if (plan === null || repo === null) return
     this.update({ checkoutStrategy: null, busy: 'checkout' })
     try {
-      await call('stashAll', repo.path, `Aspen: before switching to ${plan.name}`)
+      let stashed = true
+      try {
+        await call('stashAll', repo.path, `Aspen: before switching to ${plan.name}`)
+      } catch (err) {
+        // A stale status can flag the tree dirty when it is already clean;
+        // there is then nothing to leave behind and the switch can proceed.
+        const message = err instanceof Error ? err.message : String(err)
+        if (!/nothing to stash/i.test(message)) throw err
+        stashed = false
+      }
       await call('checkoutBranch', repo.path, plan.name, plan.fromRemote)
       this.update({ busy: null, pushNeedsPull: false })
-      this.toast('success', `Local changes stashed; switched to ${plan.name}.`)
+      this.toast(
+        'success',
+        stashed
+          ? `Local changes stashed; switched to ${plan.name}.`
+          : `Switched to ${plan.name}.`
+      )
       await this.refresh()
       await this.refreshBranches()
       void this.loadLog(false)
@@ -3925,7 +4020,14 @@ export class AppStore {
     }
   }
 
-  setCheckoutStrategy(plan: { name: string; fromRemote?: string } | null): void {
+  setCheckoutStrategy(
+    plan: {
+      name: string
+      fromRemote?: string
+      refused: boolean
+      fileCount: number
+    } | null
+  ): void {
     this.update({ checkoutStrategy: plan })
   }
 
@@ -4873,18 +4975,62 @@ export class AppStore {
   }
 
   setQueueWidth(value: number | null): void {
-    this.update({ queueWidth: value })
-    writeStoredWidth(QUEUE_KEY, value)
+    const next = this.clampPaneWidth('queue', value)
+    this.update({ queueWidth: next })
+    writeStoredWidth(QUEUE_KEY, next)
   }
 
   setTrayWidth(value: number | null): void {
-    this.update({ trayWidth: value })
-    writeStoredWidth(TRAY_KEY, value)
+    const next = this.clampPaneWidth('tray', value)
+    this.update({ trayWidth: next })
+    writeStoredWidth(TRAY_KEY, next)
   }
 
   setTerminalHeight(value: number | null): void {
-    this.update({ terminalHeight: value })
-    writeStoredWidth(PANE_TERMINAL_KEY, value)
+    const next = this.clampPaneWidth('terminal', value)
+    this.update({ terminalHeight: next })
+    writeStoredWidth(PANE_TERMINAL_KEY, next)
+  }
+
+  // The static pane ranges ignore the window: a saved 480+420 pair squeezes
+  // the main pane to a sliver at narrow widths, and a saved 600px terminal is
+  // taller than the 560px minimum content area and pushed the status bar off
+  // screen. Clamp every pane to the space the window actually leaves.
+  private clampPaneWidth(
+    pane: ResizablePane,
+    value: number | null
+  ): number | null {
+    if (value === null) return null
+    const range = rangeFor(pane)
+    const bounded = (v: number): number =>
+      Math.min(range.max, Math.max(range.min, v))
+    if (pane === 'terminal') {
+      const chrome = 170 // titlebar + header + desk switch + status bar
+      const workMin = 160 // work-area floor that stays above the terminal
+      return bounded(Math.min(value, window.innerHeight - chrome - workMin))
+    }
+    if (window.innerWidth <= 980) return value // column mode ignores the widths
+    const other =
+      pane === 'queue'
+        ? (this.state.trayWidth ?? TRAY_RANGE.def)
+        : (this.state.queueWidth ?? QUEUE_RANGE.def)
+    const resizers = 12 // the two 6px handles between the three columns
+    const mainMin = 280
+    return bounded(Math.min(value, window.innerWidth - other - resizers - mainMin))
+  }
+
+  private clampAllPanes(): void {
+    const queueWidth = this.clampPaneWidth('queue', this.state.queueWidth)
+    const trayWidth = this.clampPaneWidth('tray', this.state.trayWidth)
+    const terminalHeight = this.clampPaneWidth('terminal', this.state.terminalHeight)
+    if (
+      queueWidth === this.state.queueWidth &&
+      trayWidth === this.state.trayWidth &&
+      terminalHeight === this.state.terminalHeight
+    ) {
+      return
+    }
+    this.update({ queueWidth, trayWidth, terminalHeight })
   }
 
   setActiveResizable(pane: ResizablePane | null): void {
@@ -5852,6 +5998,11 @@ export class AppStore {
 }
 
 export const store = new AppStore()
+
+// Dev/QA hook: expose the live store instance so CDP harnesses grab the exact
+// instance React renders from. After an HMR invalidation a bare module import
+// can resolve to a fresh instance while the app keeps the versioned one.
+;(globalThis as unknown as Record<string, unknown>).__aspenStore = store
 
 const StoreContext = createContext(store)
 

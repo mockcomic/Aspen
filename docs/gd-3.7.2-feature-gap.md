@@ -54,7 +54,7 @@ Aspen status legend: ✅ present · 🟡 partial · ❌ missing · ➕ Aspen-onl
 
 | Feature | Evidence | Aspen |
 |---|---|---|
-| Add local / Clone (URL + API tabs per account) | `add-repository`, `clone-repository`, `api-repositories-store` | ✅ (plus GitLab) |
+| Add local / Clone (URL + API tabs per account) | `add-repository`, `clone-repository`, `api-repositories-store` | ✅ (plus GitLab, Gitea/Forgejo/Codeberg and Bitbucket) |
 | Repository list w/ filter text + recents | `_setRepositoryFilterText`, `updateRecentRepositories` | ✅ W24 (RepoManagerDialog filter "by name or path" with keyboard cursor + recents section) |
 | Remove repository (confirm; keep/delete on disk) | `_removeRepository` | ✅ |
 | **Relocate repository** (move folder) | `_relocateRepository` | ✅ W9 (`relocateRepository` moves the folder, updates path/name, re-selects; friendly errors for existing/missing/cross-drive) |
@@ -159,6 +159,8 @@ Aspen status legend: ✅ present · 🟡 partial · ❌ missing · ➕ Aspen-onl
 | **SSH key helpers** | `lib/ssh`, `ui/ssh` | 🟡 N-A-ish: Aspen delegates to system OpenSSH + GCM + `git credential approve` (W11); GD's in-app key generation/passphrase UI has no counterpart need |
 | GitHub sign-in (browser OAuth) + **Enterprise endpoint** | `sign-in-store`, `_beginEnterpriseSignIn` | ✅ device flow + enterprise token |
 | GitLab sign-in | — | ➕ |
+| Gitea / Forgejo / Codeberg sign-in | — | ➕ (self-hosted/LAN instances over plain http — token or OAuth + PKCE; the PR desk and the web links follow the instance host) |
+| Bitbucket sign-in (OAuth consumer) | — | ➕ |
 | Token storage encrypted | keytar (GD) / safeStorage (Aspen) | ✅ |
 | **Token expiration warnings / SAML re-auth** | `ui/saml-reauth-required`, token-expiration dialogs | 🟡 revoked-token toast + 401 "token expired or revoked — reconnect" message on every GitHub API call ✅ W2; proactive expiry/SAML dialogs ❌ |
 | **Invalidated token dialog** | `ui/invalidated-token` | ✅ toast |
@@ -237,7 +239,7 @@ Aspen status legend: ✅ present · 🟡 partial · ❌ missing · ➕ Aspen-onl
 | **Install Git dialog** (git missing) | `ui/install-git` | ✅ W11 (`checkGitAvailable` probe at startup → dialog with git-scm download + Try again) |
 | **Git LFS**: install filters/hooks, attribute mismatch | `lib/git/lfs.ts`, `InitializeLFS`, `LFSAttributeMismatch` popups | ✅ W12 (`checkLfs` probe on repo select → auto `git lfs install --local`; missing binary → LfsMissingDialog; pure `detectLfsAttributes`/`isLfsMissingError` + tests. Attribute-mismatch popup for pointer-committed files: not replicated) |
 | **Untrusted certificate dialog** | `ui/untrusted-certificate` | ✅ W12 (`isCertFailure` hook on sync errors → dialog with the git message → repo-local `http.sslVerify=false`) |
-| **Local changes overwritten** dialog | `ui/local-changes-overwritten` | ✅ W21 (CheckoutStrategyDialog: Stash & switch / Discard & switch / Cancel; pure `isLocalChangesRejection` + 2 tests) |
+| **Local changes overwritten** dialog | `ui/local-changes-overwritten` | ✅ W21 + proactive ask (CheckoutStrategyDialog: when `checkoutStrategy === 'ask'` and the tree is dirty, the switch stops up front and offers Carry over / Stash & switch / Discard & switch — git's silent carry-over no longer happens unasked; the refusal fallback keeps Stash/Discard; pure `checkoutNeedsAsk` + `isLocalChangesRejection` tests) |
 | **Stash restore blocked dialog** (apply/pop rejections) | — | ➕ W26 (`classifyStashApplyError` in `shared/stash.ts` recognizes git's apply/pop rejections — staged-state index collision, untracked-file collision, partial-apply leftovers; `StashApplyBlockedDialog` offers Apply-without-staging / Move-aside / Discard-local / Retry with the colliding paths; real merge conflicts route to the conflict flow) |
 | **Unknown authors** dialog | `ui/unknown-authors` | ✅ N-A (GD links commit authors to GitHub accounts (`models/author`); Aspen has no author↔account linking surface — N-A until one exists) |
 | **Upstream already exists** dialog | `ui/upstream-already-exists` | ✅ W11 (fork preflight's `retargetToFork` resolves upstream-exists automatically — no separate dialog needed) |

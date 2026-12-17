@@ -45,7 +45,9 @@ function ScriptRow({ script, manager }: { script: PackageScript; manager: Packag
         </span>
       )}
       <span className="script-info">
-        <span className="script-name">{script.name}</span>
+        <span className="script-name" title={script.name}>
+          {script.name}
+        </span>
         <span className="script-command" title={script.command}>
           {script.command}
         </span>

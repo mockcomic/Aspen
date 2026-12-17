@@ -60,7 +60,13 @@ function settings(
       selectedProviderId: null,
       ...patch
     },
-    accounts: { hasGitHubClientId: false, hasGitLabClientId: false },
+    accounts: {
+      hasGitHubClientId: false,
+      hasGitLabClientId: false,
+      hasGiteaClientId: false,
+      hasBitbucketClientId: false,
+      hasBitbucketClientSecret: false
+    },
     confirmOverrideWithGeneratedMessage: true,
     autoRefresh: true,
     autoFetchMinutes: 5,

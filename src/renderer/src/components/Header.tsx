@@ -13,6 +13,7 @@ import { branchAriaLabel, commits, divergenceSentence } from '../divergence'
 import { useJustArmed } from '../motion'
 import { syncVerb } from '../progressive'
 import type { SyncVerb } from '../progressive'
+import { hostLabelOf } from '../host-label'
 
 const FILTER_LABELS: Record<DeskView, string> = {
   review: 'Filter files by path',
@@ -377,7 +378,7 @@ function OverflowButton(): JSX.Element {
                   void store.viewOnGitHub({ kind: 'repo' })
                 }}
               >
-                View repository on GitHub
+                View repository on {hostLabelOf(state.webHostLabel)}
                 <span className="menu-accel">Ctrl+Shift+G</span>
               </button>
               {editingRemote ? (
@@ -578,7 +579,7 @@ function RouteReadout(): JSX.Element | null {
       <span className="route-readout" title={title} aria-label={title}>
         <span className="route-branch">{status.branch}</span>
         <span className="route-arrow">⇄</span>
-        <span>not published</span>
+        <span className="route-remote">not published</span>
       </span>
     )
   }
@@ -1119,7 +1120,7 @@ function BranchButton({
                 void store.viewOnGitHub({ kind: 'branch', branch })
               }}
             >
-              View branch on GitHub
+              View branch on {hostLabelOf(state.webHostLabel)}
             </button>
           )}
           {state.remoteUrl !== null && (

@@ -9,6 +9,7 @@ import {
   type WebRepository
 } from './github-url'
 import { getStatus } from './status'
+import { coveringAccountForRemote } from '../accounts'
 
 // getRemoteUrlNamed lives with the other remote-URL readers (git/sync.ts) and
 // stays exported here, where the fork flow has always reached it from.
@@ -213,5 +214,6 @@ export async function pullRequestUrlFor(repoPath: string): Promise<string> {
       }
     }
   }
-  return pullRequestUrl(baseRepo, baseBranch, head)
+  const provider = (await coveringAccountForRemote(baseRemoteUrl))?.provider
+  return pullRequestUrl(baseRepo, baseBranch, head, provider)
 }

@@ -55,12 +55,25 @@ describe('oauthInstanceRoot', () => {
   it('reads an unparsable instance as the cloud host rather than a broken URL', () => {
     expect(oauthInstanceRoot('github', '::::')).toBe('https://github.com')
   })
+
+  it('falls back to the gitea and bitbucket cloud hosts and trims their API suffixes', () => {
+    expect(oauthInstanceRoot('gitea')).toBe('https://gitea.com')
+    expect(oauthInstanceRoot('bitbucket')).toBe('https://bitbucket.org')
+    expect(oauthInstanceRoot('gitea', 'gitea.example.com/api/v1')).toBe(
+      'https://gitea.example.com'
+    )
+    expect(oauthInstanceRoot('bitbucket', 'bitbucket.example.com')).toBe(
+      'https://bitbucket.example.com'
+    )
+  })
 })
 
 describe('oauthInstanceLabel', () => {
   it('names the cloud host by default and the instance host otherwise', () => {
     expect(oauthInstanceLabel('github')).toBe('github.com')
     expect(oauthInstanceLabel('gitlab')).toBe('gitlab.com')
+    expect(oauthInstanceLabel('gitea')).toBe('gitea.com')
+    expect(oauthInstanceLabel('bitbucket')).toBe('bitbucket.org')
     expect(oauthInstanceLabel('gitlab', 'GitLab.Example.com/')).toBe(
       'gitlab.example.com'
     )
@@ -78,6 +91,15 @@ describe('appRegistrationUrl', () => {
     expect(appRegistrationUrl('gitlab')).toBe(
       'https://gitlab.com/-/user_settings/applications'
     )
+    expect(appRegistrationUrl('gitea')).toBe(
+      'https://gitea.com/user/settings/applications'
+    )
+  })
+
+  it('sends bitbucket to the Atlassian OAuth-consumer docs, not a form', () => {
+    expect(appRegistrationUrl('bitbucket')).toBe(
+      'https://support.atlassian.com/bitbucket-cloud/docs/use-oauth-on-bitbucket-cloud/'
+    )
   })
 
   it('opens the developer-settings listing on an instance', () => {
@@ -86,6 +108,9 @@ describe('appRegistrationUrl', () => {
     )
     expect(appRegistrationUrl('gitlab', 'gitlab.example.com')).toBe(
       'https://gitlab.example.com/-/user_settings/applications'
+    )
+    expect(appRegistrationUrl('gitea', 'gitea.example.com')).toBe(
+      'https://gitea.example.com/user/settings/applications'
     )
     expect(appRegistrationUrl('github', 'https://ghe.corp.example/api/v3')).toBe(
       'https://ghe.corp.example/settings/developer/applications'
@@ -136,12 +161,31 @@ describe('appSetupSteps', () => {
     expect(steps.some(s => s.includes('api'))).toBe(true)
   })
 
+  it('gives Gitea the callback and the public PKCE client note', () => {
+    const steps = appSetupSteps('gitea')
+    expect(steps).toHaveLength(4)
+    expect(steps.join('\n')).toContain('http://127.0.0.1:8765/callback')
+    expect(steps.some(s => s.includes('PKCE'))).toBe(true)
+    expect(steps.some(s => s.includes('Client ID'))).toBe(true)
+  })
+
+  it('gives Bitbucket the callback and the Key plus Secret note', () => {
+    const steps = appSetupSteps('bitbucket')
+    expect(steps).toHaveLength(4)
+    expect(steps.join('\n')).toContain('http://127.0.0.1:8765/callback')
+    expect(steps.some(s => s.includes('Key'))).toBe(true)
+    expect(steps.some(s => s.includes('Secret'))).toBe(true)
+  })
+
   it('names the instance the id will be registered on', () => {
     expect(appSetupSteps('gitlab', 'gl.corp.example')[0]).toContain(
       'gl.corp.example'
     )
     expect(appSetupSteps('github', 'ghe.corp.example')[0]).toContain(
       'ghe.corp.example'
+    )
+    expect(appSetupSteps('gitea', 'gitea.corp.example')[0]).toContain(
+      'gitea.corp.example'
     )
   })
 })

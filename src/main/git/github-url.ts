@@ -1,4 +1,6 @@
 
+import type { AccountProvider } from '../../shared/models'
+
 export interface WebRepository {
   readonly webUrl: string
   readonly host: string
@@ -12,13 +14,25 @@ export function toWebRepository(remoteUrl: string | null): WebRepository | null 
 
   let host = ''
   let path = ''
+  let webScheme = 'https'
+  let webPort = ''
 
-  const scheme = /^(?:https?|ssh|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+)$/i.exec(
-    trimmed
-  )
+  const scheme =
+    /^([a-z][a-z0-9+.-]*):\/\/(?:[^@/]+@)?([^/:]+)(?::(\d+))?\/(.+)$/i.exec(
+      trimmed
+    )
   if (scheme !== null) {
-    host = scheme[1]
-    path = scheme[2]
+    const proto = scheme[1].toLowerCase()
+    host = scheme[2]
+    path = scheme[4]
+    if (proto === 'http' || proto === 'https') {
+      // A plain-http LAN instance (e.g. http://nas:3000) keeps its scheme and
+      // port; ssh:// and git:// remotes still browse over https.
+      webScheme = proto
+      const port = scheme[3]
+      const defaultPort = proto === 'http' ? '80' : '443'
+      if (port !== undefined && port !== defaultPort) webPort = port
+    }
   } else {
     const scp = /^(?:[^@/]+@)?([^:/\\\s]+):(.+)$/i.exec(trimmed)
     if (scp === null) return null
@@ -35,8 +49,9 @@ export function toWebRepository(remoteUrl: string | null): WebRepository | null 
   const segments = cleanPath.split('/').filter(s => s.length > 0)
   if (host.length === 0 || segments.length < 2) return null
 
+  const authority = webPort.length > 0 ? `${host}:${webPort}` : host
   return {
-    webUrl: `https://${host}/${segments.join('/')}`,
+    webUrl: `${webScheme}://${authority}/${segments.join('/')}`,
     host,
     path: segments.join('/')
   }
@@ -71,8 +86,27 @@ export interface PullRequestHead {
 export function pullRequestUrl(
   baseRepo: WebRepository,
   baseBranch: string,
-  head: PullRequestHead
+  head: PullRequestHead,
+  providerHint?: AccountProvider
 ): string {
+  const host = baseRepo.host.toLowerCase()
+  if (host === 'gitlab.com') {
+    return (
+      `${baseRepo.webUrl}/-/merge_requests/new` +
+      `?merge_request[source_branch]=${encodeURIComponent(head.branch)}` +
+      `&merge_request[target_branch]=${encodeURIComponent(baseBranch)}`
+    )
+  }
+  if (host === 'bitbucket.org' || host === 'www.bitbucket.org') {
+    return `${baseRepo.webUrl}/pull-requests/`
+  }
+  if (providerHint === 'gitea' || host === 'codeberg.org' || host === 'gitea.com') {
+    const giteaHead =
+      head.forkOwner !== undefined && head.forkName !== undefined
+        ? `${head.forkOwner}/${head.forkName}:${head.branch}`
+        : head.branch
+    return `${baseRepo.webUrl}/compare/${encodeRef(baseBranch)}...${encodeRef(giteaHead).replace(/%3A/g, ':')}?expand=1`
+  }
   const headRef =
     head.forkOwner !== undefined && head.forkName !== undefined
       ? `${head.forkOwner}:${head.forkName}:${head.branch}`

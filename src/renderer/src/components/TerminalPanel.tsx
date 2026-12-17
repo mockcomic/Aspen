@@ -195,7 +195,9 @@ export function TerminalPanel({
             +
           </button>
         </span>
-        <span className="terminal-repo">{repoName}</span>
+        <span className="terminal-repo" title={repoPath}>
+          {repoName}
+        </span>
         {activeInfo !== null && activeInfo.exitCode !== null && (
           <span className="terminal-exit">
             process exited with code {activeInfo.exitCode} —{' '}
@@ -205,7 +207,9 @@ export function TerminalPanel({
           </span>
         )}
         {activeInfo !== null && activeInfo.error !== null && (
-          <span className="terminal-error">{activeInfo.error}</span>
+          <span className="terminal-error" title={activeInfo.error}>
+            {activeInfo.error}
+          </span>
         )}
         <span className="terminal-actions">
           <button

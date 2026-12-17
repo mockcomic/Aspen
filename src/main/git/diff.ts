@@ -7,7 +7,8 @@ export async function getPathDiff(
   repoPath: string,
   path: string,
   oldPath?: string,
-  hideWhitespace = false
+  hideWhitespace = false,
+  signal?: AbortSignal
 ): Promise<string> {
   const args = ['diff', '--no-ext-diff']
   if (hideWhitespace) args.push('-w')
@@ -21,7 +22,8 @@ export async function getPathDiff(
       await execGit(args, {
         cwd: repoPath,
         timeoutMs: 30_000,
-        successExitCodes: new Set([0, 1])
+        successExitCodes: new Set([0, 1]),
+        signal
       })
     ).stdout
   } catch (err) {
@@ -132,12 +134,13 @@ export function parseNameStatusZ(
 
 async function filterIndexedPaths(
   repoPath: string,
-  paths: ReadonlyArray<string>
+  paths: ReadonlyArray<string>,
+  signal?: AbortSignal
 ): Promise<Set<string>> {
   if (paths.length === 0) return new Set()
   const result = await execGit(
     ['ls-files', '-z', '--end-of-options', ...paths],
-    { cwd: repoPath, timeoutMs: 10_000 }
+    { cwd: repoPath, timeoutMs: 10_000, signal }
   )
   return new Set(result.stdout.split('\0').filter(p => p.length > 0))
 }
@@ -146,7 +149,8 @@ export async function getPathsDiffText(
   repoPath: string,
   paths: ReadonlyArray<string>,
   statusByPath: ReadonlyMap<string, { untracked: boolean; oldPath?: string }>,
-  hideWhitespace = false
+  hideWhitespace = false,
+  signal?: AbortSignal
 ): Promise<string> {
   if (paths.length === 0) return ''
 
@@ -157,7 +161,7 @@ export async function getPathsDiffText(
     else candidates.push(p)
   }
 
-  const indexed = await filterIndexedPaths(repoPath, candidates)
+  const indexed = await filterIndexedPaths(repoPath, candidates, signal)
   const tracked = candidates.filter(p => indexed.has(p))
   const stale = candidates.filter(p => !indexed.has(p))
 
@@ -170,19 +174,20 @@ export async function getPathsDiffText(
       const r = await execGit(args, {
         cwd: repoPath,
         timeoutMs: 30_000,
-        successExitCodes: new Set([0, 1])
+        successExitCodes: new Set([0, 1]),
+        signal
       })
       parts.push(r.stdout)
     } catch (err) {
       if (!(err instanceof GitExecError)) throw err
-      for (const p of tracked) parts.push(await getPathDiff(repoPath, p, undefined, hideWhitespace))
+      for (const p of tracked) parts.push(await getPathDiff(repoPath, p, undefined, hideWhitespace, signal))
     }
   }
   for (const p of stale) {
-    parts.push(await getPathDiff(repoPath, p, undefined, hideWhitespace))
+    parts.push(await getPathDiff(repoPath, p, undefined, hideWhitespace, signal))
   }
   for (const p of synthesized) {
-    parts.push(await getPathDiff(repoPath, p, undefined, hideWhitespace))
+    parts.push(await getPathDiff(repoPath, p, undefined, hideWhitespace, signal))
   }
 
   return parts.join('')

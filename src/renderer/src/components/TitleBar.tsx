@@ -1,11 +1,16 @@
 import type { JSX } from 'react'
 import { useEffect, useState } from 'react'
 import { call } from '../api'
+import { useStoreState } from '../store'
+import { hostLabelOf, withHostLabel } from '../host-label'
 import { ContextMenu, type ContextMenuItem, type ContextMenuState } from './ContextMenu'
 import type { MenuBarSpec, MenuEntrySpec } from '../../../shared/ipc'
 import logoUrl from '../../../../resources/aspen-icon.svg'
 
-function toMenuItems(entries: ReadonlyArray<MenuEntrySpec>): ContextMenuItem[] {
+function toMenuItems(
+  entries: ReadonlyArray<MenuEntrySpec>,
+  host: string
+): ContextMenuItem[] {
   const out: ContextMenuItem[] = []
   let pendingSeparator = false
   for (const entry of entries) {
@@ -14,7 +19,7 @@ function toMenuItems(entries: ReadonlyArray<MenuEntrySpec>): ContextMenuItem[] {
       continue
     }
     out.push({
-      label: entry.label ?? '',
+      label: withHostLabel(entry.label ?? '', host),
       accelerator: entry.accelerator,
       separatorBefore: pendingSeparator,
       onSelect: () => {
@@ -36,6 +41,8 @@ interface OpenMenu {
 }
 
 export function TitleBar(): JSX.Element {
+  const state = useStoreState()
+  const host = hostLabelOf(state.webHostLabel)
   const [menus, setMenus] = useState<ReadonlyArray<MenuBarSpec>>([])
   const [open, setOpen] = useState<OpenMenu | null>(null)
 
@@ -60,7 +67,10 @@ export function TitleBar(): JSX.Element {
   const openMenu = menus.find(menu => menu.label === (open?.label ?? ''))
   const visible: OpenMenu | null =
     open !== null && openMenu !== undefined
-      ? { label: open.label, state: { ...open.state, items: toMenuItems(openMenu.items) } }
+      ? {
+          label: open.label,
+          state: { ...open.state, items: toMenuItems(openMenu.items, host) }
+        }
       : null
 
   return (

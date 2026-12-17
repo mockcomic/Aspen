@@ -40,6 +40,30 @@ describe('toWebRepository', () => {
     })
   })
 
+  it('keeps a plain-http LAN scheme and a non-default port', () => {
+    expect(toWebRepository('http://nas.local:3000/owner/repo.git')).toEqual({
+      webUrl: 'http://nas.local:3000/owner/repo',
+      host: 'nas.local',
+      path: 'owner/repo'
+    })
+  })
+
+  it('drops default web ports and browses ssh and git remotes over https', () => {
+    expect(toWebRepository('http://nas.local:80/owner/repo.git')).toMatchObject({
+      webUrl: 'http://nas.local/owner/repo'
+    })
+    expect(
+      toWebRepository('https://nas.local:443/owner/repo.git')
+    ).toMatchObject({
+      webUrl: 'https://nas.local/owner/repo'
+    })
+    expect(
+      toWebRepository('ssh://git@nas.local:2222/owner/repo.git')
+    ).toMatchObject({
+      webUrl: 'https://nas.local/owner/repo'
+    })
+  })
+
   it('rejects null, empty, bare and local paths', () => {
     expect(toWebRepository(null)).toBeNull()
     expect(toWebRepository('   ')).toBeNull()
@@ -101,5 +125,51 @@ describe('pullRequestUrl', () => {
         'https://github.com/octo/repo/compare/'
       )
     ).toBe(true)
+  })
+})
+
+describe('pullRequestUrl providers', () => {
+  it('builds a GitLab merge-request URL with source and target branches', () => {
+    const gl = toWebRepository('git@gitlab.com:owner/repo.git')!
+    expect(pullRequestUrl(gl, 'main', { branch: 'feature/x' })).toBe(
+      'https://gitlab.com/owner/repo/-/merge_requests/new' +
+        '?merge_request[source_branch]=feature%2Fx&merge_request[target_branch]=main'
+    )
+  })
+
+  it('opens the Bitbucket pull-request form on the base repository', () => {
+    const bb = toWebRepository('git@bitbucket.org:owner/repo.git')!
+    expect(pullRequestUrl(bb, 'main', { branch: 'feature/x' })).toBe(
+      'https://bitbucket.org/owner/repo/pull-requests/'
+    )
+  })
+
+  it('builds a Gitea compare URL, with a literal colon for a fork head', () => {
+    const cg = toWebRepository('git@codeberg.org:owner/repo.git')!
+    expect(pullRequestUrl(cg, 'main', { branch: 'feature/x' })).toBe(
+      'https://codeberg.org/owner/repo/compare/main...feature/x?expand=1'
+    )
+    expect(
+      pullRequestUrl(cg, 'main', {
+        branch: 'feature',
+        forkOwner: 'octo',
+        forkName: 'repo'
+      })
+    ).toBe('https://codeberg.org/owner/repo/compare/main...octo/repo:feature?expand=1')
+  })
+
+  it('uses the Gitea compare format for a LAN host when the provider hint is gitea', () => {
+    const nas = toWebRepository('http://nas.local:3000/owner/repo.git')!
+    expect(pullRequestUrl(nas, 'main', { branch: 'feature/x' }, 'gitea')).toBe(
+      'http://nas.local:3000/owner/repo/compare/main...feature/x?expand=1'
+    )
+    expect(
+      pullRequestUrl(
+        nas,
+        'main',
+        { branch: 'feature', forkOwner: 'octo', forkName: 'repo' },
+        'gitea'
+      )
+    ).toBe('http://nas.local:3000/owner/repo/compare/main...octo/repo:feature?expand=1')
   })
 })

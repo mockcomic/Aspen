@@ -13,9 +13,13 @@ import {
   normalizeGitHubApiBase
 } from './github'
 import { gitlabClient } from './gitlab'
+import { giteaClient } from './gitea'
+import { bitbucketClient, BITBUCKET_API_BASE } from './bitbucket'
 import { apiFetch, providerErrorMessage, str, type ApiResponse } from './http'
 import { OAUTH_REDIRECT_PORT, OAUTH_REDIRECT_URI } from './config'
 import {
+  bitbucketAuthorizeUrl,
+  giteaAuthorizeUrl,
   gitlabAuthorizeUrl,
   parseCallbackParams,
   pkceMaterial
@@ -36,6 +40,7 @@ interface PendingSignIn {
   state?: string
   code?: string
   denied?: string
+  clientSecret?: string
 }
 
 const pending = new Map<string, PendingSignIn>()
@@ -86,7 +91,16 @@ function callbackPage(title: string, message: string): string {
 }
 
 function providerName(provider: AccountProvider): string {
-  return provider === 'github' ? 'GitHub' : 'GitLab'
+  switch (provider) {
+    case 'github':
+      return 'GitHub'
+    case 'gitlab':
+      return 'GitLab'
+    case 'gitea':
+      return 'Gitea'
+    case 'bitbucket':
+      return 'Bitbucket'
+  }
 }
 
 function ensureCallbackServer(): Promise<void> {
@@ -224,6 +238,76 @@ async function beginGitLabBrowser(
   }
 }
 
+async function beginGiteaBrowser(
+  apiBase: string,
+  clientId: string
+): Promise<SignInChallenge> {
+  const { verifier, challenge, state } = pkceMaterial()
+  const entry: PendingSignIn = {
+    requestId: randomUUID(),
+    provider: 'gitea',
+    apiBase,
+    clientId,
+    kind: 'gitea-browser',
+    expiresAt: Date.now() + 5 * 60_000,
+    intervalMs: 1000,
+    nextPollAt: Date.now(),
+    verifier,
+    state
+  }
+  closeProviderPending('gitea')
+  await ensureCallbackServer()
+  pending.set(entry.requestId, entry)
+  byState.set(state, entry)
+  return {
+    kind: 'gitea-browser',
+    requestId: entry.requestId,
+    authorizeUrl: giteaAuthorizeUrl(apiBase, clientId, OAUTH_REDIRECT_URI, state, challenge)
+  }
+}
+
+async function beginBitbucketBrowser(
+  apiBase: string,
+  clientId: string,
+  clientSecret: string
+): Promise<SignInChallenge> {
+  const { state } = pkceMaterial()
+  const entry: PendingSignIn = {
+    requestId: randomUUID(),
+    provider: 'bitbucket',
+    apiBase,
+    clientId,
+    kind: 'bitbucket-browser',
+    expiresAt: Date.now() + 5 * 60_000,
+    intervalMs: 1000,
+    nextPollAt: Date.now(),
+    state,
+    clientSecret
+  }
+  closeProviderPending('bitbucket')
+  await ensureCallbackServer()
+  pending.set(entry.requestId, entry)
+  byState.set(state, entry)
+  return {
+    kind: 'bitbucket-browser',
+    requestId: entry.requestId,
+    authorizeUrl: bitbucketAuthorizeUrl(clientId, state)
+  }
+}
+
+function beginSignInFailureMessage(provider: AccountProvider): string {
+  switch (provider) {
+    case 'github':
+      return 'GitHub one-time-code sign-in needs an OAuth App client id with “Enable Device Flow” ticked (its callback URL is never used) — press “Sign in with GitHub” again and paste it in the setup step, add one under Preferences → Accounts → Browser sign-in apps, or sign in with a personal access token.'
+    case 'gitlab':
+      return 'GitLab browser sign-in needs an application id (redirect URI http://127.0.0.1:8765/callback) — press “Sign in with GitLab” again and paste it in the setup step, add one under Preferences → Accounts → Browser sign-in apps, or sign in with a personal access token.'
+    case 'gitea':
+      return 'Gitea browser sign-in needs an OAuth2 application client id (redirect URI http://127.0.0.1:8765/callback) — press “Sign in with Gitea” again and paste it in the setup step, add one under Preferences → Accounts → Browser sign-in apps, or sign in with a personal access token.'
+    case 'bitbucket':
+      return 'Bitbucket browser sign-in needs an OAuth consumer Key and Secret (callback URL http://127.0.0.1:8765/callback) — press “Sign in with Bitbucket” again and paste them in the setup step, add one under Preferences → Accounts → Browser sign-in apps, or sign in with an app password.'
+  }
+}
+
 export async function beginSignIn(
   provider: AccountProvider,
   apiBase?: string
@@ -231,20 +315,34 @@ export async function beginSignIn(
   sweepExpired()
   closeProviderPending(provider)
   const config = await getAccountsConfig()
-  const clientId = provider === 'github' ? config.githubClientId : config.gitlabClientId
-  if (clientId.length === 0) {
-    throw new Error(
-      provider === 'github'
-        ? 'GitHub one-time-code sign-in needs an OAuth App client id with \u201cEnable Device Flow\u201d ticked (its callback URL is never used) \u2014 press \u201cSign in with GitHub\u201d again and paste it in the setup step, add one under Preferences \u2192 Accounts \u2192 Browser sign-in apps, or sign in with a personal access token.'
-        : 'GitLab browser sign-in needs an application id (redirect URI http://127.0.0.1:8765/callback) \u2014 press \u201cSign in with GitLab\u201d again and paste it in the setup step, add one under Preferences \u2192 Accounts \u2192 Browser sign-in apps, or sign in with a personal access token.'
-    )
+  const clientId =
+    provider === 'github'
+      ? config.githubClientId
+      : provider === 'gitlab'
+        ? config.gitlabClientId
+        : provider === 'gitea'
+          ? config.giteaClientId
+          : config.bitbucketClientId
+  if (
+    clientId.length === 0 ||
+    (provider === 'bitbucket' && config.bitbucketClientSecret.length === 0)
+  ) {
+    throw new Error(beginSignInFailureMessage(provider))
+  }
+  if (provider === 'bitbucket') {
+    return beginBitbucketBrowser(BITBUCKET_API_BASE, clientId, config.bitbucketClientSecret)
   }
   const root = instanceRoot(
     apiBase,
-    provider === 'github' ? 'https://github.com' : 'https://gitlab.com'
+    provider === 'github'
+      ? 'https://github.com'
+      : provider === 'gitlab'
+        ? 'https://gitlab.com'
+        : 'https://gitea.com'
   )
   const base = provider === 'github' ? normalizeGitHubApiBase(root) : root
   if (provider === 'gitlab') return beginGitLabBrowser(base, clientId)
+  if (provider === 'gitea') return beginGiteaBrowser(base, clientId)
   return beginGitHubDevice(base, clientId)
 }
 
@@ -256,6 +354,7 @@ function instanceRoot(apiBase: string | undefined, fallback: string): string {
     .replace(/\/+$/, '')
     .replace(/\/api\/v3$/i, '')
     .replace(/\/api\/v4$/i, '')
+    .replace(/\/api\/v1$/i, '')
   return `${url.origin}${path}`
 }
 
@@ -377,6 +476,106 @@ async function pollGitLab(entry: PendingSignIn): Promise<SignInStatus> {
   return { status: 'signed-in', account }
 }
 
+async function pollGitea(entry: PendingSignIn): Promise<SignInStatus> {
+  if (entry.denied !== undefined) {
+    const message = entry.denied
+    closeEntry(entry)
+    return { status: 'failed', message }
+  }
+  if (entry.code === undefined) return { status: 'pending' }
+  const res = await formPost(`${entry.apiBase}/login/oauth/access_token`, {
+    grant_type: 'authorization_code',
+    client_id: entry.clientId,
+    code: entry.code,
+    code_verifier: entry.verifier ?? '',
+    redirect_uri: OAUTH_REDIRECT_URI
+  })
+  let token = str(res.json.access_token) ?? str(res.json.accessToken)
+  let refreshToken = str(res.json.refresh_token) ?? str(res.json.refreshToken)
+  let rawExpiry: unknown = res.json.expires_in ?? res.json.expiresIn
+  if (token === null) {
+    const params = new URLSearchParams(res.text)
+    token = str(params.get('access_token')) ?? str(params.get('accessToken'))
+    if (refreshToken === null) refreshToken = str(params.get('refresh_token'))
+    const expiryParam = params.get('expires_in') ?? params.get('expiresIn')
+    if (expiryParam !== null) rawExpiry = Number(expiryParam)
+  }
+  if (token === null) {
+    const detail = providerErrorMessage('Gitea', res)
+    closeEntry(entry)
+    return {
+      status: 'failed',
+      message: `${detail} If this persists, sign in with a token instead.`
+    }
+  }
+  const expiresIn = typeof rawExpiry === 'number' && rawExpiry > 0 ? rawExpiry : 7200
+  const credential: AccountCredential = {
+    token,
+    refreshToken,
+    expiresAt: Date.now() + expiresIn * 1000,
+    clientId: entry.clientId
+  }
+  const identity = await giteaClient.validate(entry.apiBase, token, 'oauth')
+  const account = await addAccount({
+    provider: 'gitea',
+    apiBase: entry.apiBase,
+    authKind: 'oauth',
+    identity,
+    credential
+  })
+  closeEntry(entry)
+  return { status: 'signed-in', account }
+}
+
+async function pollBitbucket(entry: PendingSignIn): Promise<SignInStatus> {
+  if (entry.denied !== undefined) {
+    const message = entry.denied
+    closeEntry(entry)
+    return { status: 'failed', message }
+  }
+  if (entry.code === undefined) return { status: 'pending' }
+  const basic = Buffer.from(`${entry.clientId}:${entry.clientSecret ?? ''}`).toString('base64')
+  const res = await apiFetch('https://bitbucket.org/site/oauth2/access_token', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json',
+      Authorization: `Basic ${basic}`
+    },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: entry.code
+    }).toString()
+  })
+  const token = str(res.json.access_token)
+  if (!res.ok || token === null) {
+    const detail = providerErrorMessage('Bitbucket', res)
+    closeEntry(entry)
+    return {
+      status: 'failed',
+      message: `${detail} If this persists, sign in with an app password instead.`
+    }
+  }
+  const rawExpiry = res.json.expires_in
+  const expiresIn = typeof rawExpiry === 'number' && rawExpiry > 0 ? rawExpiry : 7200
+  const credential: AccountCredential = {
+    token,
+    refreshToken: str(res.json.refresh_token),
+    expiresAt: Date.now() + expiresIn * 1000,
+    clientId: entry.clientId
+  }
+  const identity = await bitbucketClient.validate(entry.apiBase, token, 'oauth')
+  const account = await addAccount({
+    provider: 'bitbucket',
+    apiBase: entry.apiBase,
+    authKind: 'oauth',
+    identity,
+    credential
+  })
+  closeEntry(entry)
+  return { status: 'signed-in', account }
+}
+
 export async function pollSignIn(requestId: string): Promise<SignInStatus> {
   const entry = pending.get(requestId)
   if (entry === undefined) {
@@ -397,6 +596,8 @@ export async function pollSignIn(requestId: string): Promise<SignInStatus> {
     return { status: 'pending' }
   }
   if (entry.kind === 'github-device') return pollGitHubDevice(entry)
+  if (entry.kind === 'gitea-browser') return pollGitea(entry)
+  if (entry.kind === 'bitbucket-browser') return pollBitbucket(entry)
   return pollGitLab(entry)
 }
 

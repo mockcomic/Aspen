@@ -38,7 +38,7 @@ export function BranchesView(): JSX.Element {
         {branches.map(branch => (
           <div className="popover-item gh-row" key={branch.name}>
             <span className="branch-line">
-              <span className="branch-name">
+              <span className="branch-name" title={branch.name}>
                 {branch.current ? '● ' : ''}
                 {branch.name}
               </span>

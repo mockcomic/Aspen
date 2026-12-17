@@ -36,6 +36,31 @@ export function gitlabAuthorizeUrl(
   )
 }
 
+export function giteaAuthorizeUrl(
+  instanceRoot: string,
+  clientId: string,
+  redirectUri: string,
+  state: string,
+  challenge: string
+): string {
+  return (
+    `${instanceRoot}/login/oauth/authorize?response_type=code` +
+    `&client_id=${encodeURIComponent(clientId)}` +
+    `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+    `&scope=${encodeURIComponent('read:user read:repository write:repository read:organization')}` +
+    `&state=${state}` +
+    `&code_challenge=${challenge}` +
+    `&code_challenge_method=S256`
+  )
+}
+
+export function bitbucketAuthorizeUrl(clientId: string, state: string): string {
+  return (
+    `https://bitbucket.org/site/oauth2/authorize?client_id=${encodeURIComponent(clientId)}` +
+    `&response_type=code&state=${encodeURIComponent(state)}`
+  )
+}
+
 export interface CallbackParams {
   readonly code: string | null
   readonly state: string | null

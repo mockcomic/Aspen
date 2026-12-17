@@ -21,7 +21,10 @@ import type {
 } from '../shared/models'
 import {
   DEFAULT_GITHUB_CLIENT_ID,
-  DEFAULT_GITLAB_CLIENT_ID
+  DEFAULT_GITLAB_CLIENT_ID,
+  DEFAULT_GITEA_CLIENT_ID,
+  DEFAULT_BITBUCKET_CLIENT_ID,
+  DEFAULT_BITBUCKET_CLIENT_SECRET
 } from './providers/config'
 import {
   planProviderKeyWrites,
@@ -38,7 +41,13 @@ interface StoredSettings {
     providers: AiProviderRecord[]
     selectedProviderId: string | null
   }
-  accounts: { githubClientId: string; gitlabClientId: string }
+  accounts: {
+    githubClientId: string
+    gitlabClientId: string
+    giteaClientId: string
+    bitbucketClientId: string
+    bitbucketClientSecret: string
+  }
   confirmOverrideWithGeneratedMessage: boolean
   autoRefresh: boolean
   autoFetchMinutes: AutoFetchMinutes
@@ -82,7 +91,10 @@ const DEFAULTS: StoredSettings = {
   },
   accounts: {
     githubClientId: DEFAULT_GITHUB_CLIENT_ID,
-    gitlabClientId: DEFAULT_GITLAB_CLIENT_ID
+    gitlabClientId: DEFAULT_GITLAB_CLIENT_ID,
+    giteaClientId: DEFAULT_GITEA_CLIENT_ID,
+    bitbucketClientId: DEFAULT_BITBUCKET_CLIENT_ID,
+    bitbucketClientSecret: DEFAULT_BITBUCKET_CLIENT_SECRET
   },
   confirmOverrideWithGeneratedMessage: true,
   autoRefresh: true,
@@ -157,7 +169,12 @@ async function load(): Promise<StoredSettings> {
       if (typeof cached.alwaysUseAiForConflicts !== 'boolean') {
         cached.alwaysUseAiForConflicts = false
       }
-      if (cached.checkoutStrategy !== 'stash') cached.checkoutStrategy = 'ask'
+      if (
+        cached.checkoutStrategy !== 'stash' &&
+        cached.checkoutStrategy !== 'carry'
+      ) {
+        cached.checkoutStrategy = 'ask'
+      }
       return cached
     }
   } catch (err) {
@@ -200,7 +217,10 @@ export async function getPublicSettings(): Promise<PublicSettings> {
     },
     accounts: {
       hasGitHubClientId: ids.github.length > 0,
-      hasGitLabClientId: ids.gitlab.length > 0
+      hasGitLabClientId: ids.gitlab.length > 0,
+      hasGiteaClientId: ids.gitea.length > 0,
+      hasBitbucketClientId: ids.bitbucket.length > 0,
+      hasBitbucketClientSecret: s.accounts.bitbucketClientSecret.trim().length > 0
     },
     confirmOverrideWithGeneratedMessage: s.confirmOverrideWithGeneratedMessage,
     autoRefresh: s.autoRefresh,
@@ -237,18 +257,32 @@ export async function getPublicSettings(): Promise<PublicSettings> {
 export async function getAccountsConfig(): Promise<{
   githubClientId: string
   gitlabClientId: string
+  giteaClientId: string
+  bitbucketClientId: string
+  bitbucketClientSecret: string
 }> {
-  const ids = effectiveClientIds(await load())
-  return { githubClientId: ids.github, gitlabClientId: ids.gitlab }
+  const s = await load()
+  const ids = effectiveClientIds(s)
+  return {
+    githubClientId: ids.github,
+    gitlabClientId: ids.gitlab,
+    giteaClientId: ids.gitea,
+    bitbucketClientId: ids.bitbucket,
+    bitbucketClientSecret: s.accounts.bitbucketClientSecret.trim()
+  }
 }
 
 function effectiveClientIds(s: StoredSettings): {
   github: string
   gitlab: string
+  gitea: string
+  bitbucket: string
 } {
   return {
     github: s.accounts.githubClientId.trim() || DEFAULT_GITHUB_CLIENT_ID,
-    gitlab: s.accounts.gitlabClientId.trim() || DEFAULT_GITLAB_CLIENT_ID
+    gitlab: s.accounts.gitlabClientId.trim() || DEFAULT_GITLAB_CLIENT_ID,
+    gitea: s.accounts.giteaClientId.trim() || DEFAULT_GITEA_CLIENT_ID,
+    bitbucket: s.accounts.bitbucketClientId.trim() || DEFAULT_BITBUCKET_CLIENT_ID
   }
 }
 
@@ -291,6 +325,15 @@ export async function saveSettings(patch: SettingsPatch): Promise<PublicSettings
     }
     if (patch.accounts.gitlabClientId !== undefined) {
       s.accounts.gitlabClientId = patch.accounts.gitlabClientId.trim()
+    }
+    if (patch.accounts.giteaClientId !== undefined) {
+      s.accounts.giteaClientId = patch.accounts.giteaClientId.trim()
+    }
+    if (patch.accounts.bitbucketClientId !== undefined) {
+      s.accounts.bitbucketClientId = patch.accounts.bitbucketClientId.trim()
+    }
+    if (patch.accounts.bitbucketClientSecret !== undefined) {
+      s.accounts.bitbucketClientSecret = patch.accounts.bitbucketClientSecret.trim()
     }
   }
   if (patch.confirmOverrideWithGeneratedMessage !== undefined) {
@@ -370,7 +413,12 @@ export async function saveSettings(patch: SettingsPatch): Promise<PublicSettings
     s.thankYouSeen = patch.thankYouSeen
   }
   if (patch.checkoutStrategy !== undefined) {
-    s.checkoutStrategy = patch.checkoutStrategy === 'stash' ? 'stash' : 'ask'
+    s.checkoutStrategy =
+      patch.checkoutStrategy === 'stash'
+        ? 'stash'
+        : patch.checkoutStrategy === 'carry'
+          ? 'carry'
+          : 'ask'
   }
   if (patch.autoUpdateChecks !== undefined) {
     s.autoUpdateChecks = patch.autoUpdateChecks

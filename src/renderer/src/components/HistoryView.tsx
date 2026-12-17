@@ -8,6 +8,7 @@ import {
 } from './ContextMenu'
 import { useStore, useStoreState } from '../store'
 import { unpushedMarkTitle } from '../divergence'
+import { hostLabelOf } from '../host-label'
 
 export function HistoryView(): JSX.Element {
   const state = useStoreState()
@@ -117,7 +118,7 @@ export function HistoryView(): JSX.Element {
                 title="Open this commit in the browser"
                 onClick={() => void store.viewOnGitHub({ kind: 'commit', sha: commit.sha })}
               >
-                View on GitHub
+                View on {hostLabelOf(state.webHostLabel)}
               </button>
             )}
           </div>

@@ -4,7 +4,9 @@ export const OAUTH_CALLBACK_URL = 'http://127.0.0.1:8765/callback'
 
 const CLOUD_ROOT: Record<AccountProvider, string> = {
   github: 'https://github.com',
-  gitlab: 'https://gitlab.com'
+  gitlab: 'https://gitlab.com',
+  gitea: 'https://gitea.com',
+  bitbucket: 'https://bitbucket.org'
 }
 
 export function oauthInstanceRoot(
@@ -22,6 +24,7 @@ export function oauthInstanceRoot(
       .replace(/\/+$/, '')
       .replace(/\/api\/v3$/i, '')
       .replace(/\/api\/v4$/i, '')
+      .replace(/\/api\/v1$/i, '')
     const root = `${url.origin}${path}`
     return root.length > 0 ? root : CLOUD_ROOT[provider]
   } catch {
@@ -47,6 +50,10 @@ export function appRegistrationUrl(
 ): string {
   const root = oauthInstanceRoot(provider, instance)
   if (provider === 'gitlab') return `${root}/-/user_settings/applications`
+  if (provider === 'gitea') return `${root}/user/settings/applications`
+  if (provider === 'bitbucket') {
+    return 'https://support.atlassian.com/bitbucket-cloud/docs/use-oauth-on-bitbucket-cloud/'
+  }
   return root === CLOUD_ROOT.github
     ? `${root}/settings/applications/new`
     : `${root}/settings/developer/applications`
@@ -85,6 +92,22 @@ export function appSetupSteps(
       'No callback URL is needed — Aspen signs you in with the one-time code (device flow), never a browser redirect.',
       'Tick “Enable Device Flow” — without it, the one-time-code sign-in cannot start.',
       'Paste the Client ID below. It is public by design; Aspen never needs the secret.'
+    ]
+  }
+  if (provider === 'gitea') {
+    return [
+      `On ${host}, open User Settings → Applications and register a new OAuth2 application (the instance must have the built-in OAuth2 provider enabled).`,
+      `Redirect URI: exactly ${OAUTH_CALLBACK_URL}.`,
+      'Aspen is a public PKCE client — if the form offers a “Confidential Client” option, leave it unchecked; Aspen never needs the secret.',
+      'Paste the Client ID below.'
+    ]
+  }
+  if (provider === 'bitbucket') {
+    return [
+      `On bitbucket.org, open your workspace → Settings → Workspace settings → Apps and features → OAuth consumers, then select “Add consumer”.`,
+      `Callback URL: exactly ${OAUTH_CALLBACK_URL} — Bitbucket redirects the one-time code there.`,
+      'Any name works; the description is optional.',
+      'Save, then paste both the Key (Client ID) and the Secret below — Bitbucket tokens are confidential and expire after about two hours.'
     ]
   }
   return [
