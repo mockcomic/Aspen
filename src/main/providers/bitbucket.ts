@@ -18,8 +18,6 @@ import type { ProviderClient, ProviderIdentity, RepoPageRequest } from './types'
 
 export const BITBUCKET_API_BASE = 'https://api.bitbucket.org/2.0'
 
-// Bitbucket has no user-level repository list; repos live under workspaces.
-// Each workspace is paged up to this many repositories before moving on.
 const BITBUCKET_WORKSPACE_REPO_LIMIT = 500
 
 export function normalizeBitbucketApiBase(raw: string | undefined): string {

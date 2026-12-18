@@ -11,8 +11,6 @@ import {
 import { getStatus } from './status'
 import { coveringAccountForRemote } from '../accounts'
 
-// getRemoteUrlNamed lives with the other remote-URL readers (git/sync.ts) and
-// stays exported here, where the fork flow has always reached it from.
 export { getRemoteUrlNamed }
 
 export interface ForkParent {
@@ -105,8 +103,6 @@ export async function pushCurrentBranchToFork(
     )
     return (r.stderr + r.stdout).trim()
   } catch (err) {
-    // Whatever git said, the remotes are already rewired — say what to do
-    // next instead of leaving the user with a push error and two remotes.
     if (err instanceof GitExecError) {
       throw new Error(
         `${err.message}\nOrigin now points at your fork — Push retries.`
@@ -148,8 +144,6 @@ async function defaultBranchOf(
     if (!(err instanceof GitExecError)) throw err
   }
   try {
-    // Through the shared account-token path: asking a helper for credentials
-    // just to learn a branch name is the worst possible place to prompt.
     const r = await execGitWithAccountToken(
       ['ls-remote', '--symref', '--end-of-options', remoteUrl, 'HEAD'],
       { cwd: repoPath, timeoutMs: 30_000 },

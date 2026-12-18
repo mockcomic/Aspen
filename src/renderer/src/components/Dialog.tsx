@@ -29,10 +29,6 @@ function topOverlay(): HTMLElement | undefined {
   return overlayStack[overlayStack.length - 1]
 }
 
-/** Nearest ancestor that clips or scrolls on X — the box a tooltip bubble
- *  must stay inside of, because anything past its edge is cut off (the
- *  settings pane hides its horizontal overflow, so a bubble anchored to a
- *  dot near the right edge used to show clipped text). */
 function nearestOverflowBox(el: HTMLElement): HTMLElement | null {
   let node = el.parentElement
   while (node !== null && node !== document.body) {
@@ -48,9 +44,6 @@ export function InfoTip({ text }: { text: string }): JSX.Element {
   const tipRef = useRef<HTMLSpanElement>(null)
   const bubbleRef = useRef<HTMLSpanElement>(null)
 
-  // The bubble opens to the right of the dot. Near the right edge of its
-  // clipping box it would spill past that edge, so measure at reveal time
-  // and slide it back inside; the default -8px anchor stays for roomy spots.
   const place = (): void => {
     const tip = tipRef.current
     const bubble = bubbleRef.current
@@ -69,9 +62,6 @@ export function InfoTip({ text }: { text: string }): JSX.Element {
     bubble.style.left = `${left}px`
   }
 
-  // Clamp once at mount too: a hidden bubble still occupies layout, so an
-  // unclamped default anchor would widen the pane's scroll box even before
-  // anyone hovers the dot.
   useLayoutEffect(place, [])
 
   return (

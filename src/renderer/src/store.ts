@@ -52,6 +52,7 @@ import type {
 } from '../../shared/models'
 import type { MenuAction } from '../../shared/ipc'
 import { installCommandLine, scriptCommandLine, type PackageScripts } from '../../shared/scripts'
+import type { ShellScripts } from '../../shared/shell-scripts'
 import { appendTrailers, buildCoAuthorTrailers } from '../../shared/trailers'
 import type { ThemeId } from '../../shared/themes'
 import { themeBase } from '../../shared/themes'
@@ -166,6 +167,7 @@ export type DeskView =
   | 'conflicts'
   | 'stash'
   | 'scripts'
+  | 'shell'
   | 'chat'
   | 'pulls'
   | 'branches'
@@ -345,6 +347,7 @@ export interface AppState {
   readonly mentionables: ReadonlyArray<string>
   readonly terminals: Readonly<Record<string, RepoTerminalState>>
   readonly packageScripts: PackageScripts | null
+  readonly shellScripts: ShellScripts | null
   readonly terminalRun: TerminalRunRequest | null
   readonly busy: string | null
   readonly pushNeedsPull: boolean
@@ -505,6 +508,7 @@ const initialState: AppState = {
   mentionables: [],
   terminals: {},
   packageScripts: null,
+  shellScripts: null,
   terminalRun: null,
   busy: null,
   pushNeedsPull: false,
@@ -738,6 +742,14 @@ export class AppStore {
     text: string,
     actions?: ReadonlyArray<ToastAction>
   ): void {
+    const shown = this.state.toasts.some(
+      t =>
+        t.kind === kind &&
+        t.text === text &&
+        t.leaving !== true &&
+        (t.actions?.length ?? 0) === (actions?.length ?? 0)
+    )
+    if (shown) return
     const id = ++toastId
     this.update({ toasts: [...this.state.toasts, { id, kind, text, actions }] })
     const lifetime = actions !== undefined && actions.length > 0 ? 20_000 : kind === 'error' ? 9_000 : 5_000
@@ -883,8 +895,6 @@ export class AppStore {
       if (this.state.selectedRepo !== null) void this.refresh({ silent: true })
     })
 
-    // A window shrunk below a stored pane width re-clamps the live panes; the
-    // stored preference survives so widening the window restores it.
     window.addEventListener('resize', () => {
       this.clampAllPanes()
     })
@@ -1240,6 +1250,7 @@ export class AppStore {
       aiBatch: null,
       attention: null,
       packageScripts: null,
+      shellScripts: null,
       chatMessages: [],
       chatBusy: false,
       terminalRun: null,
@@ -1314,7 +1325,8 @@ export class AppStore {
       this.refreshBranches(),
       this.refreshIdentity(),
       this.refreshStashes(),
-      this.refreshPackageScripts()
+      this.refreshPackageScripts(),
+      this.refreshShellScripts()
     ])
     try {
       const [remoteUrl, webHostLabel] = await Promise.all([
@@ -1965,6 +1977,7 @@ export class AppStore {
           })
           this.maybePromptPrunedBranch(repo.path, status)
           void this.refreshPackageScripts()
+          void this.refreshShellScripts()
           void this.refreshHeadChecks()
           if (status.conflictCount > 0 && prevConflicts === 0) {
             if (this.state.view === 'review') {
@@ -2080,12 +2093,24 @@ export class AppStore {
     }
   }
 
-  private handToTerminal(line: string): void {
+  async refreshShellScripts(): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    try {
+      const shellScripts = await call('getShellScripts', repo.path)
+      if (this.state.selectedRepo?.path !== repo.path) return
+      this.update({ shellScripts })
+    } catch {
+      this.update({ shellScripts: null })
+    }
+  }
+
+  private handToTerminal(line: string, label: string = line): void {
     const repo = this.state.selectedRepo
     if (repo === null) return
     if (!this.terminalOf(repo.id).open) this.toggleTerminal()
     this.runNonce += 1
-    this.update({ terminalRun: { command: line, label: line, nonce: this.runNonce } })
+    this.update({ terminalRun: { command: line, label, nonce: this.runNonce } })
   }
 
   runScript(name: string): void {
@@ -2094,6 +2119,14 @@ export class AppStore {
     const command = scriptCommandLine(info, name)
     if (command === null) return
     this.handToTerminal(command)
+  }
+
+  runShellScript(path: string): void {
+    const info = this.state.shellScripts
+    if (info === null) return
+    const entry = info.scripts.find(script => script.path === path)
+    if (entry === undefined || entry.command === null) return
+    this.handToTerminal(entry.command, entry.path)
   }
 
   installDependencies(): void {
@@ -2651,9 +2684,6 @@ export class AppStore {
     this.aiMergeSeq++
     this.aiBatchSeq++
     if (repo !== null) {
-      // Stop any in-flight commit-message generation for this repo as well;
-      // otherwise switching repos leaves it running and the Cancel button
-      // would target the new repo's key.
       void call('cancelGenerateCommitMessage', repo.path).catch(() => undefined)
       if (batch !== null) {
         void call('cancelAiResolve', repo.path, batch.current).catch(
@@ -4009,7 +4039,6 @@ export class AppStore {
     const strategy = this.state.settings?.checkoutStrategy ?? 'ask'
     const dirtyCount = this.state.status?.files.length ?? 0
     if (checkoutNeedsAsk(strategy, dirtyCount)) {
-      // Git would carry these changes over silently; ask first.
       this.update({
         checkoutStrategy: {
           name,
@@ -4073,7 +4102,6 @@ export class AppStore {
       this.update({ busy: null })
       const message = err instanceof Error ? err.message : String(err)
       if (isLocalChangesRejection(message)) {
-        // The carry-over conflicted after all; offer stash/discard instead.
         this.update({
           checkoutStrategy: {
             name: plan.name,
@@ -4100,8 +4128,6 @@ export class AppStore {
       try {
         await call('stashAll', repo.path, `Aspen: before switching to ${plan.name}`)
       } catch (err) {
-        // A stale status can flag the tree dirty when it is already clean;
-        // there is then nothing to leave behind and the switch can proceed.
         const message = err instanceof Error ? err.message : String(err)
         if (!/nothing to stash/i.test(message)) throw err
         stashed = false
@@ -5127,10 +5153,6 @@ export class AppStore {
     writeStoredWidth(PANE_TERMINAL_KEY, next)
   }
 
-  // The static pane ranges ignore the window: a saved 480+420 pair squeezes
-  // the main pane to a sliver at narrow widths, and a saved 600px terminal is
-  // taller than the 560px minimum content area and pushed the status bar off
-  // screen. Clamp every pane to the space the window actually leaves.
   private clampPaneWidth(
     pane: ResizablePane,
     value: number | null
@@ -5140,16 +5162,16 @@ export class AppStore {
     const bounded = (v: number): number =>
       Math.min(range.max, Math.max(range.min, v))
     if (pane === 'terminal') {
-      const chrome = 170 // titlebar + header + desk switch + status bar
-      const workMin = 160 // work-area floor that stays above the terminal
+      const chrome = 170 
+      const workMin = 160 
       return bounded(Math.min(value, window.innerHeight - chrome - workMin))
     }
-    if (window.innerWidth <= 980) return value // column mode ignores the widths
+    if (window.innerWidth <= 980) return value 
     const other =
       pane === 'queue'
         ? (this.state.trayWidth ?? TRAY_RANGE.def)
         : (this.state.queueWidth ?? QUEUE_RANGE.def)
-    const resizers = 12 // the two 6px handles between the three columns
+    const resizers = 12 
     const mainMin = 280
     return bounded(Math.min(value, window.innerWidth - other - resizers - mainMin))
   }
@@ -6174,9 +6196,6 @@ export class AppStore {
 
 export const store = new AppStore()
 
-// Dev/QA hook: expose the live store instance so CDP harnesses grab the exact
-// instance React renders from. After an HMR invalidation a bare module import
-// can resolve to a fresh instance while the app keeps the versioned one.
 ;(globalThis as unknown as Record<string, unknown>).__aspenStore = store
 
 const StoreContext = createContext(store)

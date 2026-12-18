@@ -7,8 +7,6 @@
       background: #f4f1e8;
       font-family: Inter, sans-serif;
     }
-    /* The client window: Aspen's light desk — paper panels, deep-green ink,
-       gold once. Rows arrive on the brand-bed beat grid (3.85 / 4.40 / 4.96 / 5.51 / 6.07). */
     #desk-window {
       position: absolute;
       left: 140px;
@@ -200,7 +198,6 @@
       color: #3d4b41;
       opacity: 0;
     }
-    /* the 0.2.0 terminal drawer: tabs, prompt, one typed git command */
     #desk-term {
       position: absolute;
       left: 1px;
@@ -259,7 +256,6 @@
   <div data-hf-id="hf-dsk0" id="root" data-composition-id="desk" data-width="1920" data-height="1080">
     <div data-hf-id="hf-dsk1" id="desk-window" class="clip" data-start="0" data-duration="5.6">
       <div data-hf-id="hf-dsk2" id="desk-band">
-        <!-- The live mark, geometry lifted from resources/aspen-icon.svg -->
         <svg data-hf-id="hf-dsk3" viewBox="0 0 512 512" aria-hidden="true">
           <path fill="#215c4a" d="M 252.76 48.33 L 233.03 67.73 L 219.21 79.8 L 203.31 92.41 L 162.19 123.44 L 146.96 136.04 L 135.12 147.12 L 124.15 158.64 L 109.45 176.62 L 100.68 189.01 L 89.27 208.52 L 83.8 219.82 L 78.97 231.55 L 75.03 243.5 L 71.73 255.79 L 69.21 268.18 L 67.57 280.57 L 66.69 292.85 L 66.58 305.02 L 67.46 316.86 L 68.99 328.37 L 70.96 337.14 L 73.38 345.7 L 76.34 353.92 L 81.6 365.54 L 86.75 374.32 L 90.37 379.47 L 98.49 389.45 L 107.81 398.77 L 112.85 403.15 L 123.6 411.27 L 136.97 419.38 L 153.97 427.39 L 173.05 434.41 L 193.88 440.21 L 216.47 444.93 L 231.38 447.12 L 251.23 448 L 272.06 447.78 L 291.58 445.7 L 308.03 442.85 L 332.26 437.04 L 347.18 432.21 L 360.66 426.95 L 378.65 417.96 L 389.27 411.27 L 403.53 399.97 L 415.81 387.36 L 424.81 375.3 L 432.26 362.14 L 437.96 348 L 442.13 332.87 L 444.54 316.86 L 445.42 299.87 L 445.09 288.13 L 443.99 276.4 L 442.24 264.88 L 439.72 253.27 L 436.54 241.86 L 432.7 230.67 L 428.2 219.6 L 423.05 208.64 L 417.13 198 L 406.38 181.44 L 397.28 169.27 L 382.15 152.05 L 371.29 141.2 L 359.57 131 L 341.14 116.53 L 307.59 91.53 L 290.27 77.82 L 276.88 65.88 L 259.67 48.88 L 256.93 48 L 252.76 48.33 Z"/>
           <rect x="244" y="444" width="24" height="40" rx="12" fill="#215c4a"/>
@@ -305,8 +301,6 @@
         <span data-hf-id="hf-dsk28" class="ln add">+ app.mark('aspen-leaf')</span>
       </div>
 
-      <!-- 0.2.0: the integrated terminal — tabs, prompt, one typed git command.
-           The drawer rides in from below the window frame: overflow intended. -->
       <div data-hf-id="hf-dsk30" id="desk-term" data-layout-allow-overflow="true" data-layout-allow-occlusion="true">
         <div data-hf-id="hf-dsk31" class="tabs">
           <span data-hf-id="hf-dsk32" class="tab">bash</span>
@@ -325,27 +319,23 @@
   <script>
     const tl = gsap.timeline({ paused: true });
 
-    // the window settles in (it replaces the hook ground at the cut)
     tl.fromTo(
       "#desk-window",
       { opacity: 0, y: 26, scale: 0.985 },
       { opacity: 1, y: 0, scale: 1, duration: 0.5, ease: "power3.out" },
       0.01,
     );
-    // rows arrive on the bed beat grid (scene-local .45/1.0/1.56/2.11/2.67 = 3.85/4.40/4.96/5.51/6.07)
     const rows = ["#desk-row-1", "#desk-row-2", "#desk-row-3", "#desk-row-4", "#desk-row-5"];
     const beats = [0.45, 1.0, 1.56, 2.11, 2.67];
     rows.forEach((r, i) => {
       tl.fromTo(r, { opacity: 0, x: -18 }, { opacity: 1, x: 0, duration: 0.24, ease: "power2.out" }, beats[i]);
     });
-    // the diff wash paints after the list is complete
     tl.fromTo(
       ["#desk-diff .hunk", "#desk-diff .ln"],
       { opacity: 0 },
       { opacity: 1, duration: 0.3, stagger: 0.07, ease: "power1.out" },
       2.0,
     );
-    // a slow push toward the commit verbs comes next scene; caption holds
     tl.fromTo(
       "#desk-caption",
       { opacity: 0, y: 12 },
@@ -354,7 +344,6 @@
     );
     tl.to("#desk-window", { scale: 1.018, duration: 3.6, ease: "sine.inOut" }, 1.3);
 
-    // 0.2.0: the terminal drawer rises on the last row beat and types one verb
     tl.fromTo(
       "#desk-term",
       { y: 320 },

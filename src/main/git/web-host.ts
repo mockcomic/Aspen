@@ -3,8 +3,6 @@ import { toWebRepository } from './github-url'
 import { coveringAccountForRemote } from '../accounts'
 import type { AccountProvider } from '../../shared/models'
 
-// Known cloud hosts get their provider's brand name even when no account covers
-// them, so a github.com remote still reads "View on GitHub".
 const CLOUD_HOST_LABELS: ReadonlyMap<string, string> = new Map([
   ['github.com', 'GitHub'],
   ['www.github.com', 'GitHub'],
@@ -23,9 +21,6 @@ const PROVIDER_LABELS: Record<AccountProvider, string> = {
   bitbucket: 'Bitbucket'
 }
 
-// The short name for a repository's browsing host — "GitHub", "Gitea", or a
-// self-hosted instance's hostname — used by the "View on …" labels so they read
-// correctly for a LAN Gitea/Forgejo instance instead of always saying GitHub.
 export async function webHostLabelFor(repoPath: string): Promise<string | null> {
   const originUrl = await getRemoteUrl(repoPath)
   const web = toWebRepository(originUrl)

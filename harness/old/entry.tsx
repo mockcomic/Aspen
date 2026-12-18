@@ -8,24 +8,10 @@ import {
 } from './ContextMenu.old'
 import './styles.old.css'
 
-/*
- * Headless harness for the Review queue's file context menu. Renders the
- * real component against the real stylesheet, opens the menu the way
- * ChangesQueue's FileRow does, and reports the placed boxes so the dump and
- * the screenshot prove whether the menu stays inside the window.
- *
- * The stacking case renders the layers that historically covered the menu —
- * the dialog scrim + panel (the repo manager's home) and the toast stack —
- * and mounts the menu inside the transformed panel, which is what .dialog's
- * filled entry animation leaves behind: a containing block that offsets the
- * fixed menu and traps its stacking. The report probes the menu/toast
- * overlap with elementFromPoint: the top layer there must be the menu.
- */
 
 const params = new URLSearchParams(location.search)
 const caseId = params.get('case') ?? 'bottom'
 
-/** The items ChangesQueue builds for a file row, verbatim in shape. */
 function fileMenu(): ContextMenuItem[] {
   const deep =
     'assets/textures/characters/hero-sheets/extended/preview-render@4x/composite/'
@@ -63,16 +49,6 @@ function fileMenu(): ContextMenuItem[] {
   ]
 }
 
-/**
- * Where the right-clicked row sits, per case:
- *  - bottom:          row near the window bottom; the plain menu must fit.
- *  - right-submenu:   menu placed so the Ignore row's right edge lands in
- *                     the band where a 240px flip check kept the panel
- *                     unflipped while its real ~320px width ran off-screen.
- *  - wrapping:        long unbroken path tokens must wrap, not spill.
- *  - stacking:        row inside the mock dialog panel; the menu must sit at
- *                     the click point and stay above the toast stack.
- */
 function anchorFor(): { x: number; y: number } {
   const vh = window.innerHeight
   if (caseId === 'right-submenu') return { x: 760, y: 160 }
@@ -127,8 +103,6 @@ function report(anchor: { x: number; y: number }): void {
   const menuEl = document.querySelector('.context-menu')
   const menuRect = menuEl === null ? null : menuEl.getBoundingClientRect()
 
-  // The layering probe: where the menu and the toast stack intersect,
-  // elementFromPoint must return the menu — whichever way the two overlap.
   let probe: { x: number; y: number } | null = null
   let topAtProbe: string | null = null
   if (menuRect !== null) {
@@ -182,7 +156,6 @@ function App(): JSX.Element {
   useEffect(() => {
     const outer = window.setTimeout(() => {
       if (caseId === 'right-submenu' || caseId === 'wrapping') {
-        // Click the Ignore parent row: the submenu's own open route.
         const parent = Array.from(
           document.querySelectorAll<HTMLButtonElement>('.context-menu button.popover-item')
         ).find(b => b.textContent?.startsWith('Ignore') === true)
@@ -196,9 +169,6 @@ function App(): JSX.Element {
   if (caseId === 'stacking') {
     return (
       <div style={{ position: 'fixed', inset: 0, background: 'var(--bg-panel)' }}>
-        {/* The scrim + dialog panel: the repo manager's layers. The panel keeps
-            its transform flag on (translateZ(0)), exactly like the filled
-            dialog-in animation leaves .dialog — the containing-block trap. */}
         <div className="dialog-overlay">
           <div className="dialog" style={{ width: 720, transform: 'translateZ(0)' }}>
             <div className="dialog-head">Manage repositories</div>
@@ -211,8 +181,6 @@ function App(): JSX.Element {
                   </span>
                 </div>
               ))}
-              {/* The right-clicked row and the menu's mount point, inside the
-                  transformed panel. */}
               <div style={{ position: 'relative' }}>
                 <div className="file-row" style={{ background: 'var(--bg-hover)' }}>
                   <span className="status-glyph modified">●</span>
@@ -225,7 +193,6 @@ function App(): JSX.Element {
             </div>
           </div>
         </div>
-        {/* The toast stack (z-200), widened so it crosses the menu's path. */}
         <div className="toasts" style={{ left: 14, maxWidth: 1252 }}>
           <div className="toast">
             <div className="toast-body">Pushed 3 commits to origin/main</div>

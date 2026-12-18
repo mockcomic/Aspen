@@ -26,8 +26,6 @@ export function toWebRepository(remoteUrl: string | null): WebRepository | null 
     host = scheme[2]
     path = scheme[4]
     if (proto === 'http' || proto === 'https') {
-      // A plain-http LAN instance (e.g. http://nas:3000) keeps its scheme and
-      // port; ssh:// and git:// remotes still browse over https.
       webScheme = proto
       const port = scheme[3]
       const defaultPort = proto === 'http' ? '80' : '443'

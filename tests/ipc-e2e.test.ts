@@ -120,7 +120,7 @@ async function serveGit(
   const url = req.url ?? '/'
   const [pathOnly, query = ''] = url.split('?')
   const { out, err } = await new Promise<{ out: Buffer; err: Buffer }>(resolve => {
-    const child = spawn('/usr/lib/git-core/git-http-backend', {
+    const child = spawn('git', ['http-backend'], {
       env: {
         ...process.env,
         GIT_PROJECT_ROOT: servicesDir,
@@ -231,6 +231,22 @@ beforeAll(async () => {
         clone_url: `${gh.baseUrl}/services/${name}.git`,
         ssh_url: null,
         html_url: `${gh.baseUrl}/octo/${name}`,
+        default_branch: 'main',
+        pushed_at: new Date().toISOString(),
+        description: reqBody.description ?? null
+      })
+    }
+    if (path === '/api/v3/orgs/acme/repos' && req.method === 'POST') {
+      const reqBody = (parsed ?? {}) as Record<string, unknown>
+      const name = String(reqBody.name ?? 'anon')
+      makeBare(name)
+      return json(201, {
+        full_name: `acme/${name}`,
+        name,
+        private: reqBody.private === true,
+        clone_url: `${gh.baseUrl}/services/${name}.git`,
+        ssh_url: null,
+        html_url: `${gh.baseUrl}/acme/${name}`,
         default_branch: 'main',
         pushed_at: new Date().toISOString(),
         description: reqBody.description ?? null
@@ -407,12 +423,11 @@ describe('publishRepository', () => {
         isPrivate: true
       })
     )
-    const post = gh.calls.find(c => c.path === '/api/v3/user/repos')
+    const post = gh.calls.find(c => c.path === '/api/v3/orgs/acme/repos')
     expect(post?.body).toEqual({
       name: 'shared',
       description: 'lib',
-      private: true,
-      organization: 'acme'
+      private: true
     })
   })
 

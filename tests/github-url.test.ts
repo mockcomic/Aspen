@@ -145,7 +145,7 @@ describe('pullRequestUrl providers', () => {
     const gl = toWebRepository('git@gitlab.com:owner/repo.git')!
     expect(pullRequestUrl(gl, 'main', { branch: 'feature/x' })).toBe(
       'https://gitlab.com/owner/repo/-/merge_requests/new' +
-        '?merge_request[source_branch]=feature%2Fx&merge_request[target_branch]=main'
+        '?merge_request%5Bsource_branch%5D=feature%2Fx&merge_request%5Btarget_branch%5D=main'
     )
   })
 

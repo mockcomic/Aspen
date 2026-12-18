@@ -8,7 +8,6 @@
       font-family: Inter, sans-serif;
       perspective: 2000px;
     }
-    /* the changed-file row that carries a .glb, opening into a viewer */
     #m3d-file {
       position: absolute;
       left: 96px;
@@ -40,7 +39,6 @@
       border-radius: 7px;
       padding: 4px 14px;
     }
-    /* the viewer */
     #m3d-stage {
       position: absolute;
       left: 460px;
@@ -72,7 +70,6 @@
     #m3d-stage .vh .g {
       color: #a8e0b4;
     }
-    /* the mesh: a leaf "gem" built from colored facets */
     #m3d-obj {
       position: absolute;
       left: 500px;
@@ -104,7 +101,6 @@
     .face .f.back { transform: rotateY(180deg) translateZ(160px); }
     .face .f.left { transform: rotateY(-90deg) translateZ(160px); }
     .face .f.right { transform: rotateY(90deg) translateZ(160px); }
-    /* facets: two tilted planes making a pointed leaf volume */
     .wedge {
       position: absolute;
       left: -150px;
@@ -225,14 +221,12 @@
       { opacity: 1, y: 0, duration: 0.26, ease: "power3.out" },
       0,
     );
-    // stage opens on the bed beat (global 22.8, local 0.6)
     tl.fromTo(
       "#m3d-stage",
       { opacity: 0, y: 30, scale: 0.96 },
       { opacity: 1, y: 0, scale: 1, duration: 0.4, ease: "power3.out" },
       0.6,
     );
-    // the object assembles, then orbits for the rest of the beat
     tl.fromTo(
       "#m3d-obj",
       { scale: 0.2, opacity: 0 },
@@ -245,7 +239,6 @@
       { rotationY: 330, rotationX: 14, duration: 4.4, ease: "sine.inOut" },
       0.5,
     );
-    // sidecars fade in as the orbit reads (global 24.8 / 25.0)
     tl.to("#m3d-side .side", { opacity: 1, duration: 0.25, stagger: 0.15 }, 1.8);
     tl.to("#m3d-orbit", { opacity: 1, duration: 0.3 }, 1.0);
     tl.fromTo(

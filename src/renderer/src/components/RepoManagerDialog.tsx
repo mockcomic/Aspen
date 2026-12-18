@@ -470,7 +470,6 @@ export function RepoManagerDialog(): JSX.Element | null {
         >
           Add…
         </button>
-        {}
         <button
           className="btn"
           disabled={fetching}

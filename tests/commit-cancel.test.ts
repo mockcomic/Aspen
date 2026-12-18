@@ -60,7 +60,6 @@ function errorOf(r: IpcResult<unknown>): string {
   return (r as { error: string }).error
 }
 
-// --- local OpenAI-compatible double ---------------------------------------
 
 let server: Server | null = null
 let aiMode: 'quick' | 'hang' = 'quick'
@@ -74,7 +73,6 @@ async function waitFor(predicate: () => boolean, timeoutMs = 8000): Promise<void
   }
 }
 
-// --- git repo with one staged modification ---------------------------------
 
 let reposParent = ''
 
@@ -116,7 +114,6 @@ beforeAll(async () => {
       )
       return
     }
-    // 'hang': request observed, response withheld until the connection is aborted.
   })
   await new Promise<void>(r => server!.listen(0, '127.0.0.1', r))
   const port = (server!.address() as { port: number }).port
@@ -158,10 +155,6 @@ describe('commit message generation cancellation', () => {
     aiMode = 'quick'
     fetchReached = false
 
-    // Start generation, then cancel in the same tick. The generate handler is
-    // suspended at its first await, so the cancel runs while the git
-    // status/diff phase is still in flight — before any AbortController is
-    // registered for this repo.
     const genPromise = invoke('generateCommitMessage', repo, ['a.txt'])
     const cancelPromise = invoke('cancelGenerateCommitMessage', repo)
     const genResult = await genPromise

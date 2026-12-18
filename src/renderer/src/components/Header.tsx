@@ -23,6 +23,7 @@ const FILTER_LABELS: Record<DeskView, string> = {
   conflicts: 'Filter conflicted files',
   stash: 'Filter stashes',
   scripts: 'Filter scripts by name',
+  shell: 'Filter shell scripts by name or path',
   chat: 'Search chat',
   pulls: 'Search pull requests',
   branches: 'Search branches'
@@ -481,7 +482,6 @@ function OverflowButton(): JSX.Element {
             )
           ) : null}
           <div className="popover-sep" />
-          {}
           <button
             className="popover-item"
             title="Clone another repository from a URL or from your account"
@@ -696,7 +696,6 @@ function RepoButton({
       </button>
       {open && (
         <div className="popover" ref={popRef}>
-          {}
           <button
             className="popover-item"
             onClick={() => {
@@ -860,7 +859,6 @@ function RepoButton({
                   onClick={() => pick(r)}
                 >
                   <span className="repo-line">
-                    {}
                     {state.terminals[r.id] !== undefined &&
                       (state.terminals[r.id].open ||
                         state.terminals[r.id].strip.tabs.length > 0) && (

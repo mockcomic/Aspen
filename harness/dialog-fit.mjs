@@ -1,14 +1,3 @@
-// Dialog/popup fit harness — measures whether every button/input inside each
-// modal fits its dialog and the window, at the app's minimum window size and
-// its default size.
-//
-// Usage: node harness/dialog-fit.mjs [port] [tag]
-//   port  CDP port of the running app (default 9334; launch with
-//         --remote-debugging-port=9334). tag labels the screenshot dir
-//         (default "before" / pass "after" for the re-measure).
-//
-// Screenshots of failing dialogs land in .qa-work/dialog-fit/<tag>/.
-// A JSONL report of every dialog x viewport is printed to stdout.
 import { mkdirSync, writeFileSync } from 'node:fs'
 
 const port = process.argv[2] ?? '9334'
@@ -19,14 +8,12 @@ mkdirSync(OUT, { recursive: true })
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const CDP = `http://127.0.0.1:${port}`
 
-// ---------------------------------------------------------------- CDP client
 let targets = []
 for (let i = 0; i < 120; i++) {
   try {
     targets = await (await fetch(`${CDP}/json/list`)).json()
     if (targets.some(p => p.type === 'page' && p.webSocketDebuggerUrl)) break
   } catch {
-    /* app not up yet */
   }
   await sleep(500)
 }
@@ -73,10 +60,6 @@ const shot = async name => {
   return file
 }
 
-// ------------------------------------------------------- store discovery
-// Dev mode serves the renderer as ES modules: importing the store module by
-// URL returns the very module instance the app uses, so the singleton is the
-// app's own store. Fiber walk is the fallback (e.g. prod builds).
 const FIND_STORE = `(async () => {
   const isStore = o => !!o && typeof o === 'object' &&
     typeof o.update === 'function' && typeof o.setCloneOpen === 'function' &&
@@ -126,7 +109,6 @@ const FIND_STORE = `(async () => {
   return 'store not found (checked ' + checked + ' fibers)';
 })()`
 
-// ------------------------------------------------------- measurement
 const MEASURE = `(() => {
   const overlays = [...document.querySelectorAll('.dialog-overlay')];
   if (overlays.length === 0) return { opened: false };
@@ -186,13 +168,10 @@ const MEASURE = `(() => {
   return { opened: true, issues, dialog: { w: Math.round(dr.width), h: Math.round(dr.height), top: Math.round(dr.top) }, viewport: [vw, vh] };
 })()`
 
-// ------------------------------------------------------- dialog registry
-// open/close run in the page with `s` = store. sha1/sha2 = first two commit shas.
 const D = (name, open, close, opts = {}) => ({ name, open, close, ...opts })
 const U = (patch) => `s.update(${patch})`
 
 const dialogs = [
-  // --- the user-reported surface: Preferences → Accounts ---
   D('settings-accounts', `
     s.update({ showSettings: true });
     await new Promise(r => setTimeout(r, 350));
@@ -201,7 +180,6 @@ const dialogs = [
     if (acc) acc.click();
     await new Promise(r => setTimeout(r, 250));
   `, U(`{ showSettings: false }`), { wait: 400, shot: true }),
-  // every other preferences section (nav labels: General, AI agent, Appearance, Behavior, Advanced)
   ...['General', 'AI agent', 'Appearance', 'Behavior', 'Advanced'].map(label =>
     D(`settings-${label.toLowerCase().replace(/\s+/g, '-')}`, `
       s.update({ showSettings: true });
@@ -212,7 +190,6 @@ const dialogs = [
       await new Promise(r => setTimeout(r, 250));
     `, U(`{ showSettings: false }`), { wait: 400, shot: true })
   ),
-  // sign-in setup sub-view (GitLab has no id in the dev profile → in-place setup form, no network)
   D('settings-signin-setup', `
     s.update({ showSettings: true });
     await new Promise(r => setTimeout(r, 350));
@@ -224,7 +201,6 @@ const dialogs = [
     if (btn) btn.click();
     await new Promise(r => setTimeout(r, 250));
   `, `s.update({ showSettings: false })`, { wait: 400, shot: true }),
-  // device-code progress sub-view (injected challenge; no network)
   D('settings-signin-progress', `
     s.update({ showSettings: true });
     await new Promise(r => setTimeout(r, 350));
@@ -236,7 +212,6 @@ const dialogs = [
     await new Promise(r => setTimeout(r, 250));
   `, `s.update({ showSettings: false, signIn: null })`, { wait: 400, shot: true }),
 
-  // --- simple flag dialogs ---
   D('clone', `s.setCloneOpen(true)`, `s.setCloneOpen(false)`, { shot: true }),
   D('repo-manager', `s.setRepoManagerOpen(true)`, `s.setRepoManagerOpen(false)`, { shot: true }),
   D('new-repository', `s.setRepoDialog('new')`, `s.setRepoDialog(null)`, { shot: true }),
@@ -260,7 +235,6 @@ const dialogs = [
   D('thank-you', U(`{ thankYouOpen: true }`), U(`{ thankYouOpen: false }`), { shot: true }),
   D('terms', U(`{ firstRun: 'terms' }`), U(`{ firstRun: null }`), { shot: true }),
 
-  // --- GitHub data dialogs (fetch on open; no account → empty/error states) ---
   D('pull-requests', U(`{ pullRequestsOpen: true }`), U(`{ pullRequestsOpen: false }`), { shot: true, wait: 900 }),
   D('issues', U(`{ issuesOpen: true }`), U(`{ issuesOpen: false }`), { shot: true, wait: 900 }),
   D('secret-alerts', U(`{ secretAlertsOpen: true }`), U(`{ secretAlertsOpen: false }`), { shot: true, wait: 900 }),
@@ -269,19 +243,16 @@ const dialogs = [
   D('issue-detail', `s.update({ issueDetail: { number: 123, title: 'A fairly long issue title for layout checking — does the header row wrap nicely?', body: 'Body text with a long unbroken token: https://github.com/mockcomic/Aspen/blob/main/some/deeply/nested/path/file.ts', author: 'mockcomic', state: 'open', htmlUrl: 'https://github.com/mockcomic/Aspen/issues/123', createdAt: '2026-12-01T12:00:00Z', isPullRequest: false, comments: [{ author: 'mockcomic', body: 'A comment.', createdAt: '2026-12-02T12:00:00Z' }] } })`, U(`{ issueDetail: null }`), { shot: true }),
   D('secret-scan-push', `s.update({ secretScanPush: [{ id: 's1', description: 'GitHub Personal Access Token', bypassURL: 'https://github.com/mockcomic/Aspen/security/secrets/bypass', requiresApproval: true, locations: [{ commitSha: 'abc1234', path: 'src/secrets.ts', lineNumber: 12 }] }] })`, U(`{ secretScanPush: null }`), { shot: true }),
 
-  // --- operation dialogs needing a commit sha ---
   D('create-tag', `s.update({ createTagSha: sha1 })`, U(`{ createTagSha: null }`), { shot: true }),
   D('reset-to-commit', `s.update({ resetToCommitSha: sha1 })`, U(`{ resetToCommitSha: null }`), { shot: true }),
   D('checkout-commit', `s.update({ checkoutCommitSha: sha1 })`, U(`{ checkoutCommitSha: null }`), { shot: true }),
   D('squash-commits', `s.update({ squashCommitsOpen: true, squashShas: [sha1, sha2] })`, `s.update({ squashCommitsOpen: false, squashShas: [] })`, { shot: true }),
   D('reorder-commits', `s.update({ reorderCommitsOpen: true, reorderShas: [sha1, sha2] })`, `s.update({ reorderCommitsOpen: false, reorderShas: [] })`, { shot: true }),
 
-  // --- confirm / attention / ai ---
   D('confirm', `s.update({ confirm: { title: 'Discard everything?', message: 'This removes all local changes in the working tree and cannot be undone — are you sure you want to continue with this destructive operation?', confirmLabel: 'Discard changes', altLabel: 'Keep them', tone: 'danger', onConfirm: () => {}, onAlt: () => {} } })`, U(`{ confirm: null }`), { shot: true }),
   D('attention', `s.update({ attention: { kind: 'notice', id: 'push-rejected', title: 'Push rejected — the remote moved ahead', message: 'Someone else pushed commits while you were working. Pull their changes first, or the push will be rejected again.', dismissLabel: 'Dismiss', actions: [{ label: 'Pull & Push', primary: true, onClick: () => {} }, { label: 'Cancel', onClick: () => {} }] } })`, U(`{ attention: null }`), { shot: true }),
   D('ai-merge', `s.update({ aiMerge: { path: 'src/renderer/src/components/Dialogs.tsx', busy: false, error: null, questions: [{ id: 'q1', prompt: 'Keep both hunks or take the incoming change?', options: ['Keep both', 'Take incoming', 'Take mine'] }, { id: 'q2', prompt: 'Anything else about this conflict?' }] } })`, U(`{ aiMerge: null }`), { shot: true }),
 
-  // --- git error dialogs ---
   D('git-missing', U(`{ gitMissing: true }`), U(`{ gitMissing: false }`), { shot: true }),
   D('lfs-missing', U(`{ lfsMissing: true }`), U(`{ lfsMissing: false }`), { shot: true }),
   D('copilot-app-not-found', U(`{ copilotAppNotFound: true }`), U(`{ copilotAppNotFound: true && false }`), { shot: true }),
@@ -294,12 +265,9 @@ const dialogs = [
   D('fork', `s.update({ showFork: true, forkPreflight: { parentFullName: 'mockcomic/Aspen', parentWebUrl: 'https://github.com/mockcomic/Aspen', accounts: [] } })`, U(`{ showFork: false, forkPreflight: null }`), { shot: true })
 ]
 
-// fix the copilot close (typo guard)
 dialogs.find(d => d.name === 'copilot-app-not-found').close = U(`{ copilotAppNotFound: false }`)
 
-// ------------------------------------------------------- run
 console.log('page:', page.url)
-// Start from a fresh renderer so HMR-stale styles can never flatter a fix.
 await send('Page.enable')
 await send('Page.reload', { ignoreCache: true })
 await sleep(2500)
@@ -309,9 +277,6 @@ if (!(await evaluate('!!window.__fitStore'))) {
   process.exit(1)
 }
 
-// Select a repo with history so commit-backed dialogs have data. Wait for
-// init() to finish and the repo scan to fill the list first — a bare repos
-// count can read 0 mid-init and the app may also auto-select one late.
 for (let i = 0; i < 60; i++) {
   const ready = await evaluate(
     'window.__fitStore.inited === true && window.__fitStore.state.repositories.length > 0'
@@ -335,7 +300,6 @@ for (let i = 0; i < 30; i++) {
 console.log('repo:', JSON.stringify(await evaluate(
   '({ selected: window.__fitStore.state.selectedRepo?.name ?? null, repos: window.__fitStore.state.repositories.length })'
 )))
-// Wait for commits to load.
 for (let i = 0; i < 20; i++) {
   const n = await evaluate('window.__fitStore.state.commits.length')
   if (n > 1) break
@@ -347,7 +311,6 @@ const SHAS = await evaluate(`(() => {
 })()`)
 console.log('commits:', JSON.stringify(SHAS))
 
-// Dismiss any dialog already open at startup (e.g. first-run terms).
 await evaluate(`(async () => {
   const s = window.__fitStore;
   s.update({ firstRun: null, confirm: null, attention: null });
@@ -376,7 +339,6 @@ for (const vp of viewports) {
       if (opened && d.shot && measure.issues.length > 0) {
         await shot(`${d.name}--${vp.label}`)
       }
-      // clean screenshot of a passing dialog too (first viewport only, for evidence)
     } catch (err) {
       measure = { opened: false, error: String(err.message ?? err).slice(0, 200) }
     }

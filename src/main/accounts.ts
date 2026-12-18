@@ -282,9 +282,6 @@ export async function accountCoversHost(remoteHost: string): Promise<boolean> {
   )
 }
 
-// The signed-in account whose host covers a git remote — any provider, so the
-// pull-request desk and the "view on …" labels can tell a LAN Gitea instance
-// apart from github.com by host alone.
 export async function coveringAccountForRemote(
   remoteUrl: string | null
 ): Promise<AccountInfo | null> {

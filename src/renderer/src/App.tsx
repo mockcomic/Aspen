@@ -14,6 +14,7 @@ import {
   StashQueue
 } from './components/ChangesSidebar'
 import { ScriptsDetail, ScriptsQueue } from './components/ScriptsSidebar'
+import { ShellScriptsDetail, ShellScriptsQueue } from './components/ShellScriptsSidebar'
 import { ChatView } from './components/ChatView'
 import { BranchesView } from './components/BranchesView'
 import { DiffView } from './components/DiffView'
@@ -121,18 +122,18 @@ function visibleDeskTabs(state: AppState): ReadonlyArray<DeskTab> {
   if (state.stashes.length > 0 || state.view === 'stash') {
     tabs.push({ id: 'stash', label: 'Stash' })
   }
-  // A plain npm/pnpm/yarn/bun project earns its desk tab the same way a
-  // stash does by existing: when there is something to run, something to
-  // install, or something to explain (a malformed/unreadable package.json
-  // must not make the desk silently vanish; ScriptsQueue renders the reason +
-  // retry). A dependency project with no scripts still earns the tab for its
-  // Install row.
   if (
     (state.packageScripts?.scripts.length ?? 0) > 0 ||
     (state.packageScripts?.error ?? null) !== null ||
     (state.packageScripts?.install ?? 'none') !== 'none'
   ) {
     tabs.push({ id: 'scripts', label: 'Scripts' })
+  }
+  if (
+    (state.shellScripts?.scripts.length ?? 0) > 0 ||
+    (state.shellScripts?.error ?? null) !== null
+  ) {
+    tabs.push({ id: 'shell', label: 'Shell' })
   }
   return tabs
 }
@@ -199,7 +200,7 @@ export function App(): JSX.Element {
 
   const deskTabs = useMemo(
     () => visibleDeskTabs(state),
-    [state.status, state.stashes, state.packageScripts, state.commits, state.remoteUrl]
+    [state.status, state.stashes, state.packageScripts, state.shellScripts, state.commits, state.remoteUrl]
   )
   useEffect(() => {
     if (!deskTabs.some(t => t.id === state.view)) store.setView('review')
@@ -212,7 +213,6 @@ export function App(): JSX.Element {
         <Header />
         <EmptyState />
         <Toasts />
-        {}
         <SettingsDialog />
         <RepoManagerDialog />
         <CloneDialog />
@@ -242,7 +242,8 @@ export function App(): JSX.Element {
     view === 'outbox' ||
     view === 'conflicts' ||
     view === 'stash' ||
-    view === 'scripts'
+    view === 'scripts' ||
+    view === 'shell'
 
   return (
     <div className="app" data-view={view} style={appStyle}>
@@ -266,6 +267,7 @@ export function App(): JSX.Element {
           {view === 'conflicts' && <ConflictsQueue />}
           {view === 'stash' && <StashQueue />}
           {view === 'scripts' && <ScriptsQueue />}
+          {view === 'shell' && <ShellScriptsQueue />}
         </aside>
       )}
       {showQueue && (
@@ -344,6 +346,7 @@ export function App(): JSX.Element {
           {(view === 'history' || view === 'outbox') && <HistoryView />}
           {view === 'stash' && <StashDetail />}
           {view === 'scripts' && <ScriptsDetail />}
+          {view === 'shell' && <ShellScriptsDetail />}
           {view === 'chat' && <ChatView />}
           {view === 'pulls' && <PullRequestsView />}
           {view === 'branches' && <BranchesView />}
@@ -383,7 +386,6 @@ export function App(): JSX.Element {
       </div>
       {state.terminals[state.selectedRepo.id]?.open === true && (
         <>
-          {}
           <ResizeHandle
             side="next"
             direction="vertical"
@@ -394,7 +396,6 @@ export function App(): JSX.Element {
             onCommit={store.setTerminalHeight}
             onActivate={() => store.setActiveResizable('terminal')}
           />
-          {}
           <TerminalPanel
             key={state.selectedRepo.id}
             repoId={state.selectedRepo.id}
@@ -469,6 +470,7 @@ function SegmentedSwitch(): JSX.Element {
   const files = state.status?.files.length ?? 0
   const stashes = state.stashes.length
   const scripts = state.packageScripts?.scripts.length ?? 0
+  const shellScripts = state.shellScripts?.scripts.length ?? 0
   const outgoing =
     state.status?.upstream === undefined ? 0 : (state.status?.ahead ?? 0)
 
@@ -484,7 +486,7 @@ function SegmentedSwitch(): JSX.Element {
 
   useLayoutEffect(() => {
     measure()
-  }, [state.view, files, conflicts, stashes, scripts, outgoing])
+  }, [state.view, files, conflicts, stashes, scripts, shellScripts, outgoing])
 
   useEffect(() => {
     const nav = tabsRef.current
@@ -542,7 +544,9 @@ function SegmentedSwitch(): JSX.Element {
                   ? stashes
                   : tab.id === 'scripts'
                     ? scripts
-                    : 0
+                    : tab.id === 'shell'
+                      ? shellScripts
+                      : 0
         return (
           <button
             key={tab.id}
@@ -570,7 +574,9 @@ function SegmentedSwitch(): JSX.Element {
                         : 'No conflicts right now'
                       : tab.id === 'stash'
                         ? 'Restore previously stashed changes'
-                        : 'Run this project\u2019s package.json scripts'
+                        : tab.id === 'shell'
+                          ? "Run this repository's shell scripts (.sh, .bat, .cmd)"
+                          : 'Run this project\u2019s package.json scripts'
             }
           >
             {tab.label}

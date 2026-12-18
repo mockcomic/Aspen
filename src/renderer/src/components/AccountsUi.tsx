@@ -305,7 +305,6 @@ export function SignInPanel({
             setSetupFor('github')
           }}
         />
-          {}
           {notice !== null && <p className="signin-notice">{notice}</p>}
         </>
       )}
@@ -687,8 +686,6 @@ export function RemoteRepoPane({
   account: AccountInfo
   pane: RepoPaneState
   search: string
-  /** True while the loaded page came from a different query than `search`,
-      i.e. the keystroke is debouncing or its request is in flight. */
   pendingSearch: boolean
   onSearch: (value: string) => void
   sort: RemoteRepoSort
@@ -710,28 +707,16 @@ export function RemoteRepoPane({
     )
   })
 
-  // A keystroke is acknowledged where the keystroke happened: the field carries
-  // the spinner through the debounce and the request, so the box is never
-  // silent while the list behind it is about to change.
   const searching = pane.loading || pendingSearch
   const filtering = needle.length > 0 || visibility !== 'all'
-  // …and once the answer is in, it answers with a number. The count is the
-  // proof the query landed, and aria-live carries it out of the visual layer.
   const countLabel = filtering
     ? `${visible.length} of ${pane.items.length} shown`
     : `${visible.length} ${visible.length === 1 ? 'repository' : 'repositories'}`
-  // Only while there is a list to count: a query that found nothing already
-  // says so in the empty state below, and two labels for the same zero would
-  // only make the reader wonder which one is lying.
   const showCount = pane.error === null && pane.items.length > 0
   const firstPage = pane.loading && pane.items.length === 0 && pane.error === null
 
   return (
     <div className="remote-pane" aria-busy={searching}>
-      {/* Finding a repository is this pane's primary verb, so the field owns
-          the whole first row — magnifier at its fore, its own pending / clear
-          slot at the trailing edge. The chips, the ordering and the reload are
-          the secondary band underneath, where until now they crowded it. */}
       <div className="remote-search-row" role="search">
         <svg className="remote-search-icon" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="7" cy="7" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
@@ -746,7 +731,6 @@ export function RemoteRepoPane({
           onChange={e => onSearch(e.target.value)}
           onKeyDown={e => {
             if (e.key === 'Escape' && search.length > 0) {
-              // Clear the query first; a second Escape closes the dialog.
               e.stopPropagation()
               onSearch('')
             }

@@ -1034,10 +1034,6 @@ interface PaneEntry {
   readonly state: RepoPaneState
   readonly search: string
   readonly sort: RemoteRepoSort
-  /** The query the loaded items actually came from. While it differs from
-      `search` the pane sits between the last keystroke and its results — the
-      debounce alone would leave the field silent for the length of a typing
-      pause, so this is what the search field's own spinner reads. */
   readonly loadedSearch: string
 }
 
@@ -1097,9 +1093,6 @@ export function CloneDialog(): JSX.Element | null {
 
   const pane = activeAccount === null ? null : panes[activeAccount.id] ?? null
 
-  // Newest-wins guard: two searches a keystroke apart (or a clear during an
-  // in-flight request) answer in whatever order the network likes, and the pane
-  // must not end up labelled with a query the user has already replaced.
   const paneSeq = useRef<Record<string, number>>({})
 
   const loadPane = async (
@@ -1149,8 +1142,6 @@ export function CloneDialog(): JSX.Element | null {
         [account.id]: {
           search,
           sort,
-          // A failed query is answered too: the field stops spinning and the
-          // error line says what happened, rather than spinning forever.
           loadedSearch: search,
           state: {
             ...(prev[account.id]?.state ?? EMPTY_PANE),
@@ -1178,8 +1169,6 @@ export function CloneDialog(): JSX.Element | null {
       [account.id]: {
         search: value,
         sort,
-        // The items still on screen came from the previous query, so the pane
-        // is by definition between an answer and the next one.
         loadedSearch: prev[account.id]?.loadedSearch ?? '',
         state: prev[account.id]?.state ?? EMPTY_PANE
       }
@@ -2157,7 +2146,7 @@ function UpdateRow({
         >
           <div
             className="update-progress-fill"
-            style={{ width: `${update.percent ?? 0}%` }}
+            style={{ transform: `scaleX(${(update.percent ?? 0) / 100})` }}
           />
         </div>
       )}

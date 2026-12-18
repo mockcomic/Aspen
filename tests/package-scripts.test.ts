@@ -123,7 +123,6 @@ describe('getPackageScripts', () => {
         { name: 'dist', command: 'vite build' }
       ],
       error: null,
-      // No dependency sections, so there is nothing an install would fetch.
       install: 'none'
     })
   })

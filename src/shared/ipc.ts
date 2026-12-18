@@ -55,6 +55,7 @@ import type {
   WorktreeInfo
 } from './models'
 import type { PackageScripts } from './scripts'
+import type { ShellScripts } from './shell-scripts'
 import type { ReflogEntry } from './reflog'
 import type { CliShimResult } from './cli-shim'
 import type { SubmoduleEntry } from './submodule'
@@ -335,18 +336,9 @@ export interface RequestResponseChannels {
   ) => string
   applySelectionPatch: (repoPath: string, patch: string) => string
 
-  /**
-   * The repository root's package.json scripts for the Scripts desk
-   * (src/main/package-scripts.ts). Missing file or no `scripts` map answers
-   * an empty list (the tab stays hidden); a malformed file answers with the
-   * reason in `error` so the section can say why it is empty. `manager` is
-   * the package manager the Run buttons type their command with, taken from a
-   * `packageManager` field or, failing that, the lockfiles present. `install`
-   * says whether the dependencies those scripts need look installed and
-   * current; the desk tints its Install row accordingly but never blocks a
-   * Run press on it.
-   */
   getPackageScripts: (repoPath: string) => PackageScripts
+
+  getShellScripts: (repoPath: string) => ShellScripts
 
   terminalStart: (repoPath: string, cols: number, rows: number) => TerminalSessionInfo
   terminalAttach: (repoPath: string, cols: number, rows: number, slot: number) => TerminalSessionInfo

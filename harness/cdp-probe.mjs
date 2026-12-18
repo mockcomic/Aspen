@@ -1,11 +1,6 @@
-// Evaluates a JS expression against the running app's renderer page over CDP.
-// Usage: node harness/cdp-probe.mjs <port> <expression>
-// Connects to http://127.0.0.1:<port>/json, picks the app's page target, and
-// runs Runtime.evaluate. Prints the returnByValue result as JSON.
 import { readFileSync } from 'node:fs'
 
 const port = process.argv[2] ?? '9222'
-// '@file' reads the expression from a file; otherwise the raw argument.
 const raw = process.argv[3] ?? ''
 const expression = raw.startsWith('@') ? readFileSync(raw.slice(1), 'utf8') : raw
 

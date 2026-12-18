@@ -3,19 +3,14 @@ import { useEffect, useRef, useState } from 'react'
 
 export interface ContextMenuItem {
   readonly label: string
-  /** Omitted for submenu parents (`children` present instead). */
   readonly onSelect?: () => void
   readonly danger?: boolean
   readonly separatorBefore?: boolean
   readonly disabled?: boolean
   readonly title?: string
-  /** Right-aligned shortcut hint (title-band menus; see styles.css). */
   readonly accelerator?: string
-  /** Renders as a separator line only (label unused). */
   readonly separator?: boolean
-  /** Group heading: rendered as a muted, non-clickable label. */
   readonly heading?: boolean
-  /** One level of nesting: opened on hover/click as a side panel. */
   readonly children?: ReadonlyArray<ContextMenuItem>
 }
 
@@ -25,22 +20,16 @@ export interface ContextMenuState {
   readonly items: ReadonlyArray<ContextMenuItem>
 }
 
-/**
- * Escape belongs to the menu while one is on screen: dialogs consult this
- * instead of closing underneath it.
- */
 let openMenus = 0
 
 export function contextMenuIsOpen(): boolean {
   return openMenus > 0
 }
 
-/** Approximate rendered height of a menu list (30px rows + padding). */
 function listHeight(items: ReadonlyArray<ContextMenuItem>): number {
   return items.length * 30 + 12
 }
 
-/** One entry: separator line, muted heading, or an actionable item button. */
 function MenuEntry({
   item,
   showSeparator,
@@ -52,9 +41,7 @@ function MenuEntry({
   item: ContextMenuItem
   showSeparator: boolean
   submenuActive: boolean
-  /** Called for every row hover; the owner opens/closes submenus. */
   onHover?: (item: ContextMenuItem, el: HTMLElement) => void
-  /** Click on a submenu parent; the owner decides open vs. toggle-close. */
   onParentClick?: (item: ContextMenuItem, el: HTMLElement) => void
   onRun: () => void
 }): JSX.Element {
@@ -110,11 +97,6 @@ function MenuEntry({
   )
 }
 
-/**
- * Lightweight right-click menu (GitHub Desktop's context menu for files and
- * commits). Reuses the popover styling and closes on outside click/Escape.
- * Items with `children` open a single-level side panel.
- */
 export function ContextMenu({
   menu,
   onClose
@@ -125,7 +107,6 @@ export function ContextMenu({
   const ref = useRef<HTMLDivElement>(null)
   const [openSubmenu, setOpenSubmenu] = useState<string | null>(null)
   const [submenuPos, setSubmenuPos] = useState<{ left: number; top: number } | null>(null)
-  /** Pending submenu close; cancelled when the pointer reaches the panel. */
   const closeTimer = useRef<number | null>(null)
 
   useEffect(() => {
@@ -142,14 +123,8 @@ export function ContextMenu({
     }
   }
 
-  // Unmount (menu closed, item clicked) must not leave a close pending.
   useEffect(() => cancelSubmenuClose, [])
 
-  /**
-   * Hover-intent: the panel closes only after the pointer has lingered on a
-   * sibling row. Without the grace period, moving diagonally from the parent
-   * crosses an adjacent row and the flyout dies before the cursor reaches it.
-   */
   const scheduleSubmenuClose = (): void => {
     cancelSubmenuClose()
     closeTimer.current = window.setTimeout(() => {
@@ -173,7 +148,6 @@ export function ContextMenu({
     }
   }, [onClose])
 
-  // Keep the menu inside the viewport.
   const width = 240
   const x = Math.max(4, Math.min(menu.x, window.innerWidth - width - 4))
   const y = Math.max(4, Math.min(menu.y, window.innerHeight - listHeight(menu.items) - 4))
@@ -195,11 +169,6 @@ export function ContextMenu({
     setOpenSubmenu(item.label)
   }
 
-  /**
-   * Parent rows open (or re-open) their panel; sibling rows start the grace
-   * period instead of closing it outright, so the diagonal path to an open
-   * flyout stays alive.
-   */
   const handleHover = (item: ContextMenuItem, el: HTMLElement): void => {
     if (item.children !== undefined) {
       openSubmenuFor(item, el)
@@ -208,7 +177,6 @@ export function ContextMenu({
     }
   }
 
-  /** Clicking an open parent toggles its panel closed. */
   const handleParentClick = (item: ContextMenuItem, el: HTMLElement): void => {
     if (openSubmenu === item.label) {
       cancelSubmenuClose()
@@ -273,7 +241,6 @@ export function ContextMenu({
   )
 }
 
-/** Returns a context-menu state from a mouse event, clamped to the window. */
 export function menuStateFromEvent(
   e: { clientX: number; clientY: number },
   items: ReadonlyArray<ContextMenuItem>

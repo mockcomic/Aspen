@@ -331,8 +331,6 @@ export async function deleteRemoteBranch(
   remote: string,
   name: string
 ): Promise<void> {
-  // The named remote's own URL decides which account token fits — deleting a
-  // branch on `upstream` must not authenticate as the origin's account.
   await execGitWithAccountToken(
     ['push', remote, '--delete', name],
     { cwd: repoPath, timeoutMs: 120_000 },

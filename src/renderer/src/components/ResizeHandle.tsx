@@ -68,10 +68,6 @@ export function ResizeHandle({
     return measured ?? width ?? range.def
   }
 
-  // Dragging past the static range is fine; crushing the pane on the other
-  // side of the handle is not. The range alone let a 480+420 pair squeeze the
-  // main pane to a sliver, and a 600px terminal outgrow a 560px window, so
-  // also bound the value by the room the shrinking sibling can actually lose.
   const clampToRoom = (value: number, start: number): number => {
     const el = ref.current
     if (el === null) return clampWidth(value, range)
@@ -81,8 +77,6 @@ export function ResizeHandle({
     const box = shrink.getBoundingClientRect()
     const size = direction === 'vertical' ? box.height : box.width
     const minShrink = direction === 'vertical' ? 160 : 280
-    // Whatever the handle takes, the shrinking sibling may only lose down to
-    // its floor: start + (its size - floor) is the most this pane may grow.
     const room = start + (size - minShrink)
     return clampWidth(Math.min(value, Math.max(room, range.min)), range)
   }

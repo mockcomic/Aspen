@@ -37,6 +37,7 @@ import {
 } from './external-apps'
 import { terminalManager, terminalStart, terminalAttach } from './terminal'
 import { getPackageScripts } from './package-scripts'
+import { getShellScripts } from './shell-scripts'
 import { getStatus } from './git/status'
 import {
   applySelectionPatch,
@@ -224,11 +225,6 @@ type Handlers = {
 
 const generationControllers = new Map<string, AbortController>()
 
-/**
- * Registers the AbortController for a generation run at the very start of the
- * handler — before any git work — so a cancel that arrives during the
- * status/diff phase reaches it instead of hitting an empty map.
- */
 function beginGeneration(repoPath: string): AbortController {
   generationControllers.get(repoPath)?.abort()
   const controller = new AbortController()
@@ -1383,6 +1379,10 @@ const handlers: Handlers = {
 
   async getPackageScripts(repoPath: string) {
     return getPackageScripts(repoPath)
+  },
+
+  async getShellScripts(repoPath: string) {
+    return getShellScripts(repoPath)
   },
 
   async terminalStart(repoPath: string, cols: number, rows: number) {

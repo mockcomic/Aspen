@@ -61,7 +61,9 @@ describe('getPackageScripts — unreadable is not absent', () => {
     await rm(root, { recursive: true, force: true })
   })
 
-  it('reports an EACCES package.json instead of pretending it is absent', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'reports an EACCES package.json instead of pretending it is absent',
+    async () => {
     const dir = join(root, 'locked')
     await mkdir(dir, { recursive: true })
     await writeFile(join(dir, 'package.json'), '{"scripts":{"dev":"vite"}}', 'utf8')

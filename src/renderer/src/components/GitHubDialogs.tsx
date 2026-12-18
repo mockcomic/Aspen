@@ -157,16 +157,12 @@ export function PullRequestsView(): JSX.Element {
   const store = useStore()
 
   useEffect(() => {
-    // Fetch once per mount. Keyed on the loading flag it looped forever while
-    // the fetch kept failing (no account): fail -> loading false -> effect
-    // re-runs -> fail again, toasting an error on every pass.
     if (
       state.pullRequests.length === 0 &&
       !state.pullRequestsLoading
     ) {
       void store.refreshPullRequests()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   return (

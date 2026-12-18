@@ -1,7 +1,3 @@
-// Confirms the installed app.asar carries the context-menu placement fix:
-// the measured-clamp component (transformOrigin flip) in the renderer
-// bundle and the overflow-wrap rule in the stylesheet. Reads the archive
-// directly (extractAll would demand every unpacked node-pty prebuild).
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 
@@ -21,7 +17,6 @@ if (pkgEntry === undefined) {
   console.log('NO package.json in asar')
   process.exit(1)
 }
-// extractFile wants the entry path without listPackage's leading separator.
 const rel = (f) => (f.startsWith(SEP) ? f.slice(1) : f)
 const pkg = JSON.parse(asar.extractFile(asarPath, rel(pkgEntry)).toString())
 console.log('asar version:', pkg.version)

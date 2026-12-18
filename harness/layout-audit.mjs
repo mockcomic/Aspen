@@ -1,13 +1,3 @@
-// Layout audit for the non-dialog surfaces of the Aspen renderer, over CDP.
-// Drives the live dev app (ASPEN_CDP_PORT) through a registry of app states at
-// the minimum content size (960x560) and the default (1280x840) and measures:
-//   - root/viewport overflow
-//   - every named surface's rect vs the viewport and a usable-size floor
-//   - controls escaping the viewport
-//   - horizontal scrollers and clipped text without an ellipsis/tooltip
-//   - context-menu boxes near window edges
-// Writes .qa-work/dialog-fit/<tag>/layout-report.jsonl + PNGs of flagged states.
-// Usage: node harness/layout-audit.mjs <port> <tag>
 import { writeFileSync, mkdirSync } from 'node:fs'
 
 const port = process.argv[2] ?? '9334'
@@ -47,8 +37,6 @@ const connect = async () => {
       msg.error ? rej(new Error(JSON.stringify(msg.error))) : res(msg.result)
     }
   }
-  // A vite restart navigates the page and orphans this socket; reject every
-  // in-flight call so the state loop can reconnect instead of hanging.
   const drop = why => {
     for (const { rej } of pending.values()) rej(new Error(why))
     pending.clear()
@@ -95,8 +83,6 @@ const FIND_STORE = `(async () => {
   } catch (e) { return 'store failed: ' + e.message; }
 })()`
 
-// ---------------------------------------------------------------- states
-// s = window.__fitStore. Each setup returns a note; teardown restores.
 const REPO_PICK = `
   if (s.state.selectedRepo === null && s.state.repositories.length > 0) {
     const pick = s.state.repositories.find(r => /BetterGitHub/i.test(r.path ?? r.name ?? '')) ?? s.state.repositories[0];
@@ -141,9 +127,6 @@ const STATES = [
     teardown: `if (s.state.terminals[s.state.selectedRepo?.id]?.open) s.toggleTerminal();`
   },
   {
-    // Push every resizable pane past its static maximum through the store
-    // (the path a stored preference takes): the window clamp must hold the
-    // main pane and the status bar inside the viewport.
     name: 'pane-extremes',
     setup: `
       ${REPO_PICK}
@@ -184,7 +167,6 @@ const STATES = [
     teardown: REPO_PICK
   },
   {
-    // Context menu right-clicked near the bottom-right corner (worst clamp case).
     name: 'ctx-corner',
     setup: `
       ${REPO_PICK}
@@ -214,7 +196,6 @@ const STATES = [
   }
 ]
 
-// ---------------------------------------------------------------- measure
 const MEASURE = `(() => {
   const vw = window.innerWidth, vh = window.innerHeight;
   const issues = [];
@@ -332,8 +313,6 @@ const MEASURE = `(() => {
   return { issues, rects };
 })()`
 
-// ---------------------------------------------------------------- run
-// Evaluate with one reconnect: a vite restart kills the socket mid-call.
 const evalResilient = async (expr, fallback) => {
   try {
     return await evaluate(expr)
@@ -355,7 +334,6 @@ await send('Page.enable')
 await send('Page.reload', { ignoreCache: true })
 await sleep(2500)
 console.log('store:', await evalResilient(FIND_STORE, 'store probe failed'))
-// Wait for init() (which also auto-selects the last repo) to settle.
 for (let i = 0; i < 60; i++) {
   const ready = await evalResilient(
     'window.__fitStore ? window.__fitStore.inited === true && window.__fitStore.state.repositories.length > 0 : false',
@@ -374,8 +352,6 @@ for (const vp of VIEWPORTS) {
       `(async () => { const s = window.__fitStore; ${st.setup} return 'ok'; })()`,
       'setup-error'
     )
-    // Toasts from state churn are transient; drain them so the audit measures
-    // the surfaces, not the notification backlog.
     await evalResilient(
       `(() => { const s = window.__fitStore; for (const t of s.state.toasts) s.dismissToast(t.id); return 'drained'; })()`,
       ''

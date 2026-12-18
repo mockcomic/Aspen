@@ -32,8 +32,6 @@ export function normalizeGiteaApiBase(raw: string | undefined): string {
   return `${url.origin}${root}`
 }
 
-// Gitea (and its Forgejo/Codeberg forks) accept the same `token` scheme for
-// personal access tokens and OAuth2 access tokens.
 function authHeaders(token: string, _authKind: AccountAuthKind): Record<string, string> {
   return { Authorization: `token ${token}` }
 }
@@ -76,8 +74,6 @@ export function mapGiteaRepo(value: unknown, accountId: string): RemoteRepositor
   }
 }
 
-// Gitea's list endpoints return a bare array with no pagination headers, so the
-// next cursor is inferred: a full page means there is probably more.
 export function mapGiteaRepoPage(
   body: unknown,
   accountId: string,
@@ -108,9 +104,6 @@ export function mapGiteaOwners(body: unknown): ProviderOwner[] {
   return owners
 }
 
-// Gitea and Forgejo serve the same pull refs GitHub does, so the pull-request
-// desk can list and check out PRs from a self-hosted instance. The list shape
-// differs from GitHub's, so it gets its own defensive mapper.
 function giteaHeadBranch(head: Record<string, unknown> | null): string | null {
   if (head === null) return null
   const ref = str(head.ref)
