@@ -11,21 +11,11 @@ import {
 } from '../src/main/package-scripts'
 import { installCommandLine, type InstallNeed } from '../src/shared/scripts'
 
-/**
- * The Scripts desk's install check: which manager the desk types (declared
- * field first, lockfiles after), whether `<manager> install` has to run before
- * a script is worth pressing, and the line the Install row types.
- *
- * detectPackageManager / detectInstallNeed are pure; getPackageScripts runs
- * against real temporary folders whose mtimes are pinned with `utimes`, with
- * the repository guard mocked exactly like package-scripts.test.ts mocks it.
- */
 
 vi.mock('../src/main/git/sync', () => ({
   verifyRepository: vi.fn(async () => {})
 }))
 
-/** Three times a day apart, so which one is newer is never a race. */
 const OLDER = new Date(Date.UTC(2020, 0, 1, 0, 0, 0))
 const MIDDLE = new Date(Date.UTC(2020, 0, 2, 0, 0, 0))
 const NEWER = new Date(Date.UTC(2020, 0, 3, 0, 0, 0))
@@ -53,7 +43,7 @@ describe('declaredPackageManager', () => {
   it('answers null — ask the lockfiles — for anything it cannot run', () => {
     expect(declaredPackageManager(undefined)).toBeNull()
     expect(declaredPackageManager(null)).toBeNull()
-    expect(declaredPackageManager('npm')).toBeNull() // no version to act on
+    expect(declaredPackageManager('npm')).toBeNull() 
     expect(declaredPackageManager('deno@1.43.0')).toBeNull()
     expect(declaredPackageManager('@scope/tool@1.0.0')).toBeNull()
     expect(declaredPackageManager(7)).toBeNull()
@@ -62,10 +52,8 @@ describe('declaredPackageManager', () => {
 
 describe('detectPackageManager', () => {
   it('a declared manager outranks a leftover lockfile', () => {
-    // The repo that moved to pnpm but never deleted yarn.lock.
     expect(detectPackageManager(new Set(['yarn.lock']), 'pnpm')).toBe('pnpm')
     expect(detectPackageManager(new Set(['package-lock.json']), 'bun')).toBe('bun')
-    // Nothing declared, the lockfile order stands exactly as before.
     expect(detectPackageManager(new Set(['yarn.lock']), null)).toBe('yarn')
     expect(detectPackageManager(new Set(['package-lock.json']))).toBe('npm')
   })
@@ -87,8 +75,6 @@ describe('detectInstallNeed', () => {
   })
 
   it('says none — not missing — when the state merely could not be read', () => {
-    // An EACCES, a sharing violation, AV interference: the desk must not nag
-    // about a node_modules it only failed to look at.
     expect(detectInstallNeed(signals({ installedMs: null, installStateMissing: false }))).toBe(
       'none'
     )
@@ -130,11 +116,6 @@ describe('getPackageScripts — the install check', () => {
     await rm(root, { recursive: true, force: true })
   })
 
-  /**
-   * One repository with the given files and the given mtimes (a key naming a
-   * directory sets that directory's own time). Parents come with the file
-   * paths, so `'node_modules/.package-lock.json'` yields the directory too.
-   */
   async function repo(
     files: Readonly<Record<string, string>>,
     times: Readonly<Record<string, Date>> = {}
@@ -188,9 +169,6 @@ describe('getPackageScripts — the install check', () => {
   })
 
   it('trusts the manager’s state file over the directory mtime', async () => {
-    // A node_modules directory's mtime moves for unrelated reasons (a stray
-    // file, an index rebuild); npm's own state file is the honest answer, and
-    // without it this case would read as stale.
     expect(
       await installOf(
         { 'package.json': DEPS, 'package-lock.json': '{}', 'node_modules/.package-lock.json': '{}' },
@@ -205,7 +183,6 @@ describe('getPackageScripts — the install check', () => {
   })
 
   it('falls back to the directory mtime when the manager keeps no state file', async () => {
-    // Yarn classic: yarn.lock and node_modules, nothing inside to ask.
     expect(
       await installOf(
         { 'package.json': DEPS, 'yarn.lock': '' , 'node_modules/.yarn-integrity': '{}' },
@@ -224,7 +201,6 @@ describe('getPackageScripts — the install check', () => {
   })
 
   it('is silent for a manifest with scripts but no dependencies', async () => {
-    // devDependencies present but empty is still nothing to fetch.
     expect(
       await installOf({
         'package.json': '{"scripts":{"dev":"vite"},"devDependencies":{}}',
@@ -234,7 +210,6 @@ describe('getPackageScripts — the install check', () => {
   })
 
   it('counts a workspace root as needing an install', async () => {
-    // No dependencies of its own, but the children are installed from here.
     expect(
       await installOf({
         'package.json': '{"scripts":{"build":"turbo build"},"workspaces":["packages/*"]}',
@@ -247,7 +222,6 @@ describe('getPackageScripts — the install check', () => {
         'package-lock.json': '{}'
       })
     ).toBe('missing')
-    // pnpm keeps the list outside the manifest entirely.
     expect(
       await installOf({
         'package.json': '{"scripts":{"build":"turbo build"}}',
@@ -255,7 +229,6 @@ describe('getPackageScripts — the install check', () => {
         'pnpm-lock.yaml': 'lockfileVersion: 9'
       })
     ).toBe('missing')
-    // An empty list is as empty as an empty dependencies object.
     expect(
       await installOf({ 'package.json': '{"scripts":{"b":"x"},"workspaces":[]}', 'pnpm-lock.yaml': '' })
     ).toBe('none')

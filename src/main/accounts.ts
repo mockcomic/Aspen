@@ -10,10 +10,15 @@ import type {
   AccountSyncReport
 } from '../shared/models'
 import { getAccountsConfig, readSecretFile, writeSecretFile } from './settings'
-import { githubClient, githubRepoHost, githubSiteRoot } from './providers/github'
-import { gitlabClient } from './providers/gitlab'
+import { githubRepoHost, githubSiteRoot } from './providers/github'
+import { clientFor } from './providers/clients'
 import { ProviderHttpError } from './providers/http'
-import { githubRefreshToken, gitlabRefreshToken } from './providers/refresh'
+import {
+  githubRefreshToken,
+  gitlabRefreshToken,
+  giteaRefreshToken,
+  bitbucketRefreshToken
+} from './providers/refresh'
 import { AVATAR_MAX_BYTES } from './providers/config'
 import type { ProviderIdentity } from './providers/types'
 import {
@@ -22,6 +27,7 @@ import {
   type GitTokenCredential,
   type TokenCandidate
 } from './git/auth'
+import { toWebRepository } from './git/github-url'
 
 export interface AccountCredential {
   readonly token: string
@@ -175,12 +181,22 @@ export async function getAccountToken(
     secret.refreshToken !== null &&
     (expiringSoon || opts?.forceRefresh === true)
   if (refreshable) {
-    const { gitlabClientId, githubClientId } = await getAccountsConfig()
+    const {
+      gitlabClientId,
+      githubClientId,
+      giteaClientId,
+      bitbucketClientId,
+      bitbucketClientSecret
+    } = await getAccountsConfig()
     const mintedId = typeof secret.clientId === 'string' && secret.clientId.length > 0 ? secret.clientId : null
     const refreshed =
       account.provider === 'gitlab'
         ? await gitlabRefreshToken(account.apiBase, mintedId ?? gitlabClientId, secret)
-        : await githubRefreshToken(githubSiteRoot(account.apiBase), mintedId ?? githubClientId, secret)
+        : account.provider === 'gitea'
+          ? await giteaRefreshToken(account.apiBase, mintedId ?? giteaClientId, secret)
+          : account.provider === 'bitbucket'
+            ? await bitbucketRefreshToken(bitbucketClientId, bitbucketClientSecret, secret)
+            : await githubRefreshToken(githubSiteRoot(account.apiBase), mintedId ?? githubClientId, secret)
     if (refreshed !== null) {
       await writeSecret(account.id, refreshed)
       return refreshed.token
@@ -198,10 +214,11 @@ export async function syncAccountIdentities(): Promise<AccountSyncReport> {
     const token = await getAccountToken(account)
     if (token === null) continue
     try {
-      const identity =
-        account.provider === 'github'
-          ? await githubClient.validate(account.apiBase, token, account.authKind)
-          : await gitlabClient.validate(account.apiBase, token, account.authKind)
+      const identity = await clientFor(account.provider).validate(
+        account.apiBase,
+        token,
+        account.authKind
+      )
       if (
         identity.displayName !== account.displayName ||
         identity.avatarUrl !== account.avatarUrl ||
@@ -216,7 +233,7 @@ export async function syncAccountIdentities(): Promise<AccountSyncReport> {
         changed = true
       }
     } catch (err) {
-      if (err instanceof ProviderHttpError && (err.status === 401 || err.status === 403)) {
+      if (err instanceof ProviderHttpError && err.status === 401) {
         signedOut.push({ login: account.login, provider: account.provider })
         await removeAccount(account.id)
         changed = true
@@ -255,16 +272,27 @@ export async function accountAvatar(account: AccountInfo): Promise<string | null
 }
 
 export function accountRepoHost(account: AccountInfo): string {
+  if (account.provider === 'bitbucket') return 'bitbucket.org'
   return account.provider === 'github'
     ? githubRepoHost(account.apiBase)
     : new URL(account.apiBase).hostname.toLowerCase()
 }
 
-export async function githubAccountCoversHost(remoteHost: string): Promise<boolean> {
+export async function accountCoversHost(remoteHost: string): Promise<boolean> {
   const wanted = remoteHost.toLowerCase()
   return (await load()).some(
-    a => a.provider === 'github' && accountRepoHost(a) === wanted
+    a => a.provider !== 'gitlab' && accountRepoHost(a) === wanted
   )
+}
+
+export async function coveringAccountForRemote(
+  remoteUrl: string | null
+): Promise<AccountInfo | null> {
+  if (remoteUrl === null) return null
+  const web = toWebRepository(remoteUrl)
+  if (web === null) return null
+  const wanted = web.host.toLowerCase()
+  return (await load()).find(a => accountRepoHost(a) === wanted) ?? null
 }
 
 export async function accountGitCredential(
@@ -273,7 +301,12 @@ export async function accountGitCredential(
   const token = await getAccountToken(account)
   if (token === null) return null
   return {
-    user: account.provider === 'gitlab' ? 'oauth2' : account.login,
+    user:
+      account.provider === 'gitlab'
+        ? 'oauth2'
+        : account.provider === 'bitbucket'
+          ? 'x-token-auth'
+          : account.login,
     token
   }
 }

@@ -8,6 +8,7 @@ import {
   filterMentionables,
   mentionCandidate
 } from '../../../shared/mentions'
+import { hostLabelOf } from '../host-label'
 
 function openExternal(url: string): void {
   void call('openExternal', url)
@@ -96,13 +97,13 @@ export function PullRequestList(): JSX.Element {
               </button>
               <button
                 className="mini"
-                title="Open this pull request on GitHub"
+                title={`Open this pull request on ${hostLabelOf(state.webHostLabel)}`}
                 onClick={e => {
                   e.stopPropagation()
                   openExternal(pr.htmlUrl)
                 }}
               >
-                View on GitHub
+                View on {hostLabelOf(state.webHostLabel)}
               </button>
             </span>
           </div>
@@ -162,7 +163,7 @@ export function PullRequestsView(): JSX.Element {
     ) {
       void store.refreshPullRequests()
     }
-  }, [state.pullRequests.length, state.pullRequestsLoading, store])
+  }, [])
 
   return (
     <div className="desk-pane pulls-pane">
@@ -383,9 +384,12 @@ export function IssueDetailDialog(): JSX.Element | null {
               className="btn primary"
               disabled={state.issueDetailBusy || comment.trim().length === 0}
               onClick={() => {
-                void store.postIssueComment(detail.number, comment)
-                setComment('')
-                setMentionQuery(null)
+                const body = comment
+                void store.postIssueComment(detail.number, body).then(posted => {
+                  if (!posted) return
+                  setComment('')
+                  setMentionQuery(null)
+                })
               }}
             >
               Comment

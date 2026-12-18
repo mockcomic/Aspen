@@ -52,6 +52,7 @@ import type {
 } from '../../shared/models'
 import type { MenuAction } from '../../shared/ipc'
 import { installCommandLine, scriptCommandLine, type PackageScripts } from '../../shared/scripts'
+import type { ShellScripts } from '../../shared/shell-scripts'
 import { appendTrailers, buildCoAuthorTrailers } from '../../shared/trailers'
 import type { ThemeId } from '../../shared/themes'
 import { themeBase } from '../../shared/themes'
@@ -115,7 +116,10 @@ import {
   extractSecretScanningResults,
   type SecretScanResult
 } from '../../shared/secret-scan'
-import { isLocalChangesRejection } from '../../shared/checkout'
+import {
+  checkoutNeedsAsk,
+  isLocalChangesRejection
+} from '../../shared/checkout'
 import type { StashApplyFailure } from '../../shared/stash'
 import {
   buildChatSystemPrompt,
@@ -163,6 +167,7 @@ export type DeskView =
   | 'conflicts'
   | 'stash'
   | 'scripts'
+  | 'shell'
   | 'chat'
   | 'pulls'
   | 'branches'
@@ -300,6 +305,7 @@ export interface AppState {
   readonly stashes: ReadonlyArray<StashEntry>
   readonly identity: GitConfigInfo | null
   readonly remoteUrl: string | null
+  readonly webHostLabel: string | null
   readonly externalApps: ReadonlyArray<ExternalApp>
   readonly openWithOpen: boolean
   readonly findSignal: number
@@ -332,6 +338,8 @@ export interface AppState {
   readonly checkoutStrategy: {
     readonly name: string
     readonly fromRemote?: string
+    readonly refused: boolean
+    readonly fileCount: number
   } | null
   readonly stashApplyBlocked: StashApplyBlockedPlan | null
   readonly issueDetail: IssueDetail | null
@@ -339,6 +347,7 @@ export interface AppState {
   readonly mentionables: ReadonlyArray<string>
   readonly terminals: Readonly<Record<string, RepoTerminalState>>
   readonly packageScripts: PackageScripts | null
+  readonly shellScripts: ShellScripts | null
   readonly terminalRun: TerminalRunRequest | null
   readonly busy: string | null
   readonly pushNeedsPull: boolean
@@ -462,6 +471,7 @@ const initialState: AppState = {
   stashes: [],
   identity: null,
   remoteUrl: null,
+  webHostLabel: null,
   externalApps: [],
   openWithOpen: false,
   findSignal: 0,
@@ -498,6 +508,7 @@ const initialState: AppState = {
   mentionables: [],
   terminals: {},
   packageScripts: null,
+  shellScripts: null,
   terminalRun: null,
   busy: null,
   pushNeedsPull: false,
@@ -643,12 +654,21 @@ function sanitizeStrip(candidate: unknown): TabStrip {
   return { tabs: tabs as ReadonlyArray<TerminalTab>, activeId, nextId }
 }
 
+function sameCommitSha(a: string, b: string): boolean {
+  const left = a.trim().toLowerCase()
+  const right = b.trim().toLowerCase()
+  if (left.length < 7 || right.length < 7) return false
+  return left === right || left.startsWith(right) || right.startsWith(left)
+}
+
 export class AppStore {
   private state: AppState = initialState
   private listeners = new Set<() => void>()
   private inited = false
   private draftSaveTimer: ReturnType<typeof setTimeout> | null = null
   private logDebounce: ReturnType<typeof setTimeout> | null = null
+  private logRequest = 0
+  private chatEpoch = 0
   private autoFetchTimer: ReturnType<typeof setInterval> | null = null
   private autoFetchInFlight: string | null = null
   private refreshing = false
@@ -722,6 +742,14 @@ export class AppStore {
     text: string,
     actions?: ReadonlyArray<ToastAction>
   ): void {
+    const shown = this.state.toasts.some(
+      t =>
+        t.kind === kind &&
+        t.text === text &&
+        t.leaving !== true &&
+        (t.actions?.length ?? 0) === (actions?.length ?? 0)
+    )
+    if (shown) return
     const id = ++toastId
     this.update({ toasts: [...this.state.toasts, { id, kind, text, actions }] })
     const lifetime = actions !== undefined && actions.length > 0 ? 20_000 : kind === 'error' ? 9_000 : 5_000
@@ -866,6 +894,11 @@ export class AppStore {
     window.addEventListener('focus', () => {
       if (this.state.selectedRepo !== null) void this.refresh({ silent: true })
     })
+
+    window.addEventListener('resize', () => {
+      this.clampAllPanes()
+    })
+    this.clampAllPanes()
   }
 
   private applyTheme(theme: ThemeId): void {
@@ -1018,6 +1051,15 @@ export class AppStore {
       case 'view-on-github':
         await this.viewOnGitHub({ kind: 'repo' })
         break
+      case 'view-commit-on-github': {
+        const sha = this.state.selectedCommit?.sha
+        if (sha === undefined || sha.length === 0) {
+          this.toast('error', 'Select a commit to open on GitHub.')
+          break
+        }
+        await this.viewOnGitHub({ kind: 'commit', sha })
+        break
+      }
       case 'preview-pull-request':
         await this.previewPullRequest()
         break
@@ -1055,7 +1097,7 @@ export class AppStore {
         this.openSquashCommits()
         break
       case 'toggle-stashed-changes':
-        this.update({ showStash: !this.state.showStash })
+        this.setView(this.state.view === 'stash' ? 'review' : 'stash')
         break
       case 'remove-repository':
         this.removeCurrentRepository()
@@ -1170,6 +1212,7 @@ export class AppStore {
   }
 
   async selectRepo(repo: Repository): Promise<void> {
+    this.chatEpoch += 1
     localStorage.setItem('aspen.lastRepo', repo.path)
     const drafts = new Map(this.state.drafts)
     drafts.set(repo.path, this.draftFor(repo.path))
@@ -1207,6 +1250,7 @@ export class AppStore {
       aiBatch: null,
       attention: null,
       packageScripts: null,
+      shellScripts: null,
       chatMessages: [],
       chatBusy: false,
       terminalRun: null,
@@ -1273,7 +1317,8 @@ export class AppStore {
       certPrompt: null,
       submodulesOpen: false,
       submodules: [],
-      submodulesLoading: false
+      submodulesLoading: false,
+      webHostLabel: null
     })
     void call('startWatching', repo.path).catch(() => undefined)
     await Promise.all([
@@ -1281,12 +1326,17 @@ export class AppStore {
       this.refreshBranches(),
       this.refreshIdentity(),
       this.refreshStashes(),
-      this.refreshPackageScripts()
+      this.refreshPackageScripts(),
+      this.refreshShellScripts()
     ])
     try {
-      this.update({ remoteUrl: await call('getRemoteUrl', repo.path) })
+      const [remoteUrl, webHostLabel] = await Promise.all([
+        call('getRemoteUrl', repo.path),
+        call('webHostLabel', repo.path)
+      ])
+      this.update({ remoteUrl, webHostLabel })
     } catch {
-      this.update({ remoteUrl: null })
+      this.update({ remoteUrl: null, webHostLabel: null })
     }
     void this.autoFetch()
     this.restartAutoFetchTimer()
@@ -1578,6 +1628,7 @@ export class AppStore {
   }
 
   async clone(url: string, baseDir: string, folderName: string): Promise<void> {
+    if (this.refuseIfBusy()) return
     this.update({ busy: 'clone' })
     let repo: Repository
     try {
@@ -1649,6 +1700,7 @@ export class AppStore {
       this.toast('error', 'Choose an account to publish to — or sign in first.')
       return
     }
+    if (this.refuseIfBusy()) return
     this.update({ busy: 'create' })
     let repo: Repository
     try {
@@ -1698,7 +1750,7 @@ export class AppStore {
     isPrivate: boolean
   }): Promise<void> {
     const repo = this.state.selectedRepo
-    if (repo === null) return
+    if (repo === null || this.refuseIfBusy()) return
     this.update({ busy: 'publish' })
     try {
       const created = await call('publishRepository', repo.path, o.accountId, {
@@ -1717,10 +1769,15 @@ export class AppStore {
   }
 
   private publishSuccessToast(created: RemoteRepository, accountId: string): void {
+    const provider = this.state.accounts.find(a => a.id === accountId)?.provider
     const site =
-      this.state.accounts.find(a => a.id === accountId)?.provider === 'gitlab'
+      provider === 'gitlab'
         ? 'GitLab'
-        : 'GitHub'
+        : provider === 'gitea'
+          ? 'Gitea'
+          : provider === 'bitbucket'
+            ? 'Bitbucket'
+            : 'GitHub'
     this.celebrate('push')
     this.toast('success', `Published to ${created.fullName}.`, [
       {
@@ -1923,6 +1980,7 @@ export class AppStore {
           })
           this.maybePromptPrunedBranch(repo.path, status)
           void this.refreshPackageScripts()
+          void this.refreshShellScripts()
           void this.refreshHeadChecks()
           if (status.conflictCount > 0 && prevConflicts === 0) {
             if (this.state.view === 'review') {
@@ -2038,12 +2096,24 @@ export class AppStore {
     }
   }
 
-  private handToTerminal(line: string): void {
+  async refreshShellScripts(): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) return
+    try {
+      const shellScripts = await call('getShellScripts', repo.path)
+      if (this.state.selectedRepo?.path !== repo.path) return
+      this.update({ shellScripts })
+    } catch {
+      this.update({ shellScripts: null })
+    }
+  }
+
+  private handToTerminal(line: string, label: string = line): void {
     const repo = this.state.selectedRepo
     if (repo === null) return
     if (!this.terminalOf(repo.id).open) this.toggleTerminal()
     this.runNonce += 1
-    this.update({ terminalRun: { command: line, label: line, nonce: this.runNonce } })
+    this.update({ terminalRun: { command: line, label, nonce: this.runNonce } })
   }
 
   runScript(name: string): void {
@@ -2052,6 +2122,14 @@ export class AppStore {
     const command = scriptCommandLine(info, name)
     if (command === null) return
     this.handToTerminal(command)
+  }
+
+  runShellScript(path: string): void {
+    const info = this.state.shellScripts
+    if (info === null) return
+    const entry = info.scripts.find(script => script.path === path)
+    if (entry === undefined || entry.command === null) return
+    this.handToTerminal(entry.command, entry.path)
   }
 
   installDependencies(): void {
@@ -2067,20 +2145,26 @@ export class AppStore {
   private async loadLog(append: boolean): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
+    const request = ++this.logRequest
     const skip = append ? this.state.commits.length : 0
+    const view = this.state.view
+    const search = this.state.logSearch
+    const author = this.state.logAuthor
     this.update({ commitsLoading: true, logError: null })
     try {
       const query: LogQuery = {
         maxCount: PAGE_SIZE,
         skip,
-        search: this.state.logSearch,
-        author: this.state.logAuthor,
-        unpushed: this.state.view === 'outbox' ? 'only' : 'mark'
+        search,
+        author,
+        unpushed: view === 'outbox' ? 'only' : 'mark'
       }
       const page = await call('getLog', repo.path, query)
-      if (this.state.selectedRepo?.path !== repo.path) return
+      if (request !== this.logRequest) return
+      if (this.state.selectedRepo?.path !== repo.path || this.state.view !== view) return
+      const base = append ? this.state.commits.slice(0, skip) : []
       this.update({
-        commits: append ? [...this.state.commits, ...page] : page,
+        commits: [...base, ...page],
         logExhausted: page.length < PAGE_SIZE,
         commitsLoading: false
       })
@@ -2125,11 +2209,20 @@ export class AppStore {
   }
 
   setView(view: DeskView): void {
+    const prev = this.state.view
     const syncLog = this.state.logSearch !== this.state.deskFilter
     this.update({ view })
     if (view === 'history' || view === 'outbox') {
       if (syncLog) this.update({ logSearch: this.state.deskFilter })
-      if (syncLog || (this.state.commits.length === 0 && !this.state.commitsLoading)) {
+      const switched =
+        (prev === 'outbox') !== (view === 'outbox') ||
+        (prev !== 'history' && prev !== 'outbox')
+      if (
+        syncLog ||
+        switched ||
+        (this.state.commits.length === 0 && !this.state.commitsLoading)
+      ) {
+        this.update({ logExhausted: false })
         this.scheduleLogReload()
       }
     }
@@ -2268,15 +2361,18 @@ export class AppStore {
     if (checked.has(path)) checked.delete(path)
     else checked.add(path)
     this.setDraft(repo.path, { checked })
-    void this.selectFile(path)
   }
 
-  setAllChecked(checked: boolean): void {
+  setAllChecked(checked: boolean, paths?: readonly string[]): void {
     const repo = this.state.selectedRepo
     if (repo === null || this.state.status === null) return
-    this.setDraft(repo.path, {
-      checked: checked ? new Set(this.state.status.files.map(f => f.path)) : new Set()
-    })
+    const target = paths ?? this.state.status.files.map(f => f.path)
+    const next = new Set(this.draftFor(repo.path).checked)
+    for (const path of target) {
+      if (checked) next.add(path)
+      else next.delete(path)
+    }
+    this.setDraft(repo.path, { checked: next })
   }
 
   private scopeToken = 0
@@ -2296,7 +2392,7 @@ export class AppStore {
     }
     const token = ++this.scopeToken
     this.update({ scopeLoading: true })
-    const paths = [...scopeSet].slice(0, 40)
+    const paths = [...scopeSet]
     try {
       const diffs = await Promise.all(
         paths.map(p =>
@@ -2590,8 +2686,13 @@ export class AppStore {
     const repo = this.state.selectedRepo
     this.aiMergeSeq++
     this.aiBatchSeq++
-    if (batch !== null && repo !== null) {
-      void call('cancelAiResolve', repo.path, batch.current).catch(() => undefined)
+    if (repo !== null) {
+      void call('cancelGenerateCommitMessage', repo.path).catch(() => undefined)
+      if (batch !== null) {
+        void call('cancelAiResolve', repo.path, batch.current).catch(
+          () => undefined
+        )
+      }
     }
   }
 
@@ -2735,6 +2836,14 @@ export class AppStore {
     this.update({ ackOpen: open })
   }
 
+  dismissTerms(): void {
+    this.update({ firstRun: null })
+  }
+
+  dismissGitMissing(): void {
+    this.update({ gitMissing: false })
+  }
+
   async acceptTerms(): Promise<void> {
     this.update({ firstRun: null })
     try {
@@ -2852,7 +2961,7 @@ export class AppStore {
 
   async updateSubmodulesNow(): Promise<void> {
     const repo = this.state.selectedRepo
-    if (repo === null) return
+    if (repo === null || this.refuseIfBusy()) return
     this.update({ busy: 'submodules' })
     try {
       await call('updateSubmodules', repo.path)
@@ -3048,6 +3157,10 @@ export class AppStore {
     this.update({ deskFilterBarOpen: !this.state.deskFilterBarOpen })
   }
 
+  openDeskFilterBar(): void {
+    if (!this.state.deskFilterBarOpen) this.update({ deskFilterBarOpen: true })
+  }
+
   async ensureRecentSummaries(): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
@@ -3175,6 +3288,7 @@ export class AppStore {
     fn: () => Promise<void>,
     busyKey: string
   ): Promise<void> {
+    if (this.refuseIfBusy()) return
     this.update({ busy: busyKey })
     try {
       await fn()
@@ -3200,10 +3314,12 @@ export class AppStore {
   async commit(): Promise<void> {
     const repo = this.state.selectedRepo
     const status = this.state.status
-    if (repo === null || status === null) return
+    if (repo === null || status === null || this.state.busy !== null) return
     const draft = this.draftFor(repo.path)
+    const summary = draft.summary.trim()
+    const description = draft.description
 
-    if (draft.summary.trim().length === 0) {
+    if (summary.length === 0) {
       this.toast('error', 'Enter a commit summary first.')
       return
     }
@@ -3233,7 +3349,8 @@ export class AppStore {
             this.update({ confirm: null })
             void this.runCommit(
               repo.path,
-              draft.summary.trim(),
+              summary,
+              description,
               selected,
               staged
             )
@@ -3243,11 +3360,17 @@ export class AppStore {
       return
     }
 
+    this.update({ busy: 'commit' })
     const large = await call('getLargeFiles', repo.path).catch(
       () => [] as LargeFile[]
     )
+    if (this.state.selectedRepo?.path !== repo.path) {
+      this.update({ busy: null })
+      return
+    }
     if (large.length > 0) {
       this.update({
+        busy: null,
         confirm: {
           title: 'Some files exceed GitHub\u2019s limit',
           message: `These files are larger than GitHub's ${GITHUB_FILE_LIMIT_MB} MB per-file limit and may be rejected when you push:\n${formatLargeFiles(large)}`,
@@ -3257,7 +3380,8 @@ export class AppStore {
             this.update({ confirm: null })
             void this.runCommit(
               repo.path,
-              draft.summary.trim(),
+              summary,
+              description,
               selected,
               staged
             )
@@ -3267,23 +3391,24 @@ export class AppStore {
       return
     }
 
-    await this.runCommit(repo.path, draft.summary.trim(), selected, staged)
+    await this.runCommit(repo.path, summary, description, selected, staged)
   }
 
   private async runCommit(
     repoPath: string,
     summary: string,
+    descriptionDraft: string,
     selected: ReadonlyArray<string>,
     staged: ReadonlyArray<string>
   ): Promise<void> {
     const repo = this.state.selectedRepo
-    if (repo === null || repo.path !== repoPath) return
+    if (repo === null || repo.path !== repoPath) {
+      if (this.state.busy === 'commit') this.update({ busy: null })
+      return
+    }
     this.update({ busy: 'commit' })
     const trailerBlock = buildCoAuthorTrailers(this.state.coAuthors)
-    const description = appendTrailers(
-      this.draftFor(repoPath).description,
-      trailerBlock
-    )
+    const description = appendTrailers(descriptionDraft, trailerBlock)
     try {
       const sha =
         this.state.amend === null
@@ -3371,8 +3496,7 @@ export class AppStore {
       const files = await call('getCommitFiles', repo.path, latest.sha)
       this.update({
         view: 'review',
-        amend: { sha: latest.sha, summary: latest.summary, description: latest.body },
-        busy: null
+        amend: { sha: latest.sha, summary: latest.summary, description: latest.body }
       })
       this.setDraft(repo.path, {
         summary: latest.summary,
@@ -3404,9 +3528,13 @@ export class AppStore {
       )
       return
     }
-    const tip = this.state.commits[0]
+    const head = this.state.status?.oid ?? ''
+    const tip =
+      head.length > 0
+        ? this.state.commits.find(c => sameCommitSha(c.sha, head))
+        : undefined
     if (tip === undefined) {
-      this.toast('error', 'There is no commit to undo.')
+      void this.undoLoadedHead()
       return
     }
     if (tip.isMerge) {
@@ -3417,6 +3545,37 @@ export class AppStore {
       return
     }
     this.confirmUncommit(tip.sha, tip.summary, tip.body, null, tip.unpushed)
+  }
+
+  private async undoLoadedHead(): Promise<void> {
+    const repo = this.state.selectedRepo
+    if (repo === null) {
+      this.toast('error', 'There is no commit to undo.')
+      return
+    }
+    try {
+      const [latest] = await call('getLog', repo.path, { maxCount: 1 })
+      if (this.state.selectedRepo?.path !== repo.path) return
+      if (latest === undefined) {
+        this.toast('error', 'There is no commit to undo.')
+        return
+      }
+      const head = this.state.status?.oid ?? ''
+      if (head.length > 0 && !sameCommitSha(latest.sha, head)) {
+        this.toast('error', 'There is no commit to undo.')
+        return
+      }
+      if (latest.isMerge) {
+        this.toast(
+          'error',
+          'The latest commit is a merge — revert it instead of undoing it.'
+        )
+        return
+      }
+      this.confirmUncommit(latest.sha, latest.summary, latest.body, null, true)
+    } catch (err) {
+      this.toast('error', err instanceof Error ? err.message : String(err))
+    }
   }
 
   uncommitSelectedCommit(): void {
@@ -3455,12 +3614,33 @@ export class AppStore {
       this.toast('error', 'Open a repository first.')
       return
     }
-    const outgoing = this.state.commits.filter(c => c.unpushed)
+    void this.confirmUncommitAll(repo.path)
+  }
+
+  private async confirmUncommitAll(repoPath: string): Promise<void> {
+    if (this.refuseIfBusy()) return
+    let outgoing: CommitInfo[]
+    try {
+      outgoing = await call('getLog', repoPath, { unpushed: 'only', maxCount: 300 })
+    } catch (err) {
+      this.toast('error', err instanceof Error ? err.message : String(err))
+      return
+    }
+    if (this.state.selectedRepo?.path !== repoPath) return
     if (outgoing.length === 0) {
       this.toast('info', 'Nothing is waiting to be undone.')
       return
     }
-    const [newest] = outgoing
+    const newest = outgoing[0]
+    if (newest === undefined) return
+    const head = this.state.status?.oid ?? ''
+    if (head.length > 0 && !sameCommitSha(newest.sha, head)) {
+      this.toast(
+        'error',
+        'The current commit is not the newest unpushed commit, so they cannot be undone together.'
+      )
+      return
+    }
     const rest = outgoing.slice(1)
     const description =
       rest.length === 0
@@ -3487,10 +3667,12 @@ export class AppStore {
           this.update({ confirm: null })
           void (async () => {
             const ok = await this.runGit(async () => {
-              await call('uncommitAllUnpushed', repo.path, newest.sha)
+              await call('uncommitAllUnpushed', repoPath, newest.sha)
             }, 'undo')
             if (!ok) return
-            this.setDraft(repo.path, {
+            const current = this.state.selectedRepo
+            if (current === null || current.path !== repoPath) return
+            this.setDraft(current.path, {
               summary: newest.summary,
               description,
               checked: new Set()
@@ -3516,7 +3698,8 @@ export class AppStore {
       this.toast('error', 'Open a repository first.')
       return
     }
-    const isTip = this.state.commits[0]?.sha === sha
+    const head = this.state.status?.oid ?? ''
+    const isTip = head.length > 0 && sameCommitSha(head, sha)
     const pushed = !unpushed
     this.update({
       confirm: {
@@ -3652,7 +3835,7 @@ export class AppStore {
 
   async doSync(op: 'fetch' | 'pull' | 'push'): Promise<boolean> {
     const repo = this.state.selectedRepo
-    if (repo === null) return false
+    if (repo === null || this.refuseIfBusy()) return false
     this.update({ busy: op })
     try {
       const output = await call(op, repo.path)
@@ -3780,7 +3963,7 @@ export class AppStore {
   async createFork(accountId: string): Promise<void> {
     const repo = this.state.selectedRepo
     const pre = this.state.forkPreflight
-    if (repo === null || pre === null) return
+    if (repo === null || pre === null || this.refuseIfBusy()) return
     this.update({ busy: 'fork' })
     try {
       const fork = await call('forkRepository', repo.path, accountId)
@@ -3854,11 +4037,24 @@ export class AppStore {
 
   async checkoutBranch(name: string, fromRemote?: string): Promise<void> {
     const repo = this.state.selectedRepo
-    if (repo === null || this.state.busy !== null) return
+    if (repo === null || this.refuseIfBusy()) return
 
     const strategy = this.state.settings?.checkoutStrategy ?? 'ask'
-    const dirty = (this.state.status?.files.length ?? 0) > 0
-    if (strategy === 'stash' && dirty) {
+    const dirtyCount = this.state.status?.files.length ?? 0
+    if (checkoutNeedsAsk(strategy, dirtyCount)) {
+      this.update({
+        checkoutStrategy: {
+          name,
+          ...(fromRemote !== undefined && fromRemote.length > 0
+            ? { fromRemote }
+            : {}),
+          refused: false,
+          fileCount: dirtyCount
+        }
+      })
+      return
+    }
+    if (strategy === 'stash' && dirtyCount > 0) {
       try {
         await call('stashAll', repo.path, `Aspen: before switching to ${name}`)
       } catch (err) {
@@ -3882,7 +4078,41 @@ export class AppStore {
             name,
             ...(fromRemote !== undefined && fromRemote.length > 0
               ? { fromRemote }
-              : {})
+              : {}),
+            refused: true,
+            fileCount: this.state.status?.files.length ?? 0
+          }
+        })
+        return
+      }
+      this.toast('error', message)
+    }
+  }
+
+  async checkoutCarryAndSwitch(): Promise<void> {
+    const plan = this.state.checkoutStrategy
+    const repo = this.state.selectedRepo
+    if (plan === null || repo === null) return
+    this.update({ checkoutStrategy: null, busy: 'checkout' })
+    try {
+      await call('checkoutBranch', repo.path, plan.name, plan.fromRemote)
+      this.update({ busy: null, pushNeedsPull: false })
+      this.toast('success', `Switched to ${plan.name} — local changes carried over.`)
+      await this.refresh()
+      await this.refreshBranches()
+      void this.loadLog(false)
+    } catch (err) {
+      this.update({ busy: null })
+      const message = err instanceof Error ? err.message : String(err)
+      if (isLocalChangesRejection(message)) {
+        this.update({
+          checkoutStrategy: {
+            name: plan.name,
+            ...(plan.fromRemote !== undefined && plan.fromRemote.length > 0
+              ? { fromRemote: plan.fromRemote }
+              : {}),
+            refused: true,
+            fileCount: this.state.status?.files.length ?? 0
           }
         })
         return
@@ -3894,13 +4124,25 @@ export class AppStore {
   async checkoutStashAndSwitch(): Promise<void> {
     const plan = this.state.checkoutStrategy
     const repo = this.state.selectedRepo
-    if (plan === null || repo === null) return
+    if (plan === null || repo === null || this.refuseIfBusy()) return
     this.update({ checkoutStrategy: null, busy: 'checkout' })
     try {
-      await call('stashAll', repo.path, `Aspen: before switching to ${plan.name}`)
+      let stashed = true
+      try {
+        await call('stashAll', repo.path, `Aspen: before switching to ${plan.name}`)
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        if (!/nothing to stash/i.test(message)) throw err
+        stashed = false
+      }
       await call('checkoutBranch', repo.path, plan.name, plan.fromRemote)
       this.update({ busy: null, pushNeedsPull: false })
-      this.toast('success', `Local changes stashed; switched to ${plan.name}.`)
+      this.toast(
+        'success',
+        stashed
+          ? `Local changes stashed; switched to ${plan.name}.`
+          : `Switched to ${plan.name}.`
+      )
       await this.refresh()
       await this.refreshBranches()
       void this.loadLog(false)
@@ -3913,7 +4155,7 @@ export class AppStore {
   async checkoutDiscardAndSwitch(): Promise<void> {
     const plan = this.state.checkoutStrategy
     const repo = this.state.selectedRepo
-    if (plan === null || repo === null) return
+    if (plan === null || repo === null || this.refuseIfBusy()) return
     this.update({ checkoutStrategy: null, busy: 'checkout' })
     try {
       await call('checkoutBranch', repo.path, plan.name, plan.fromRemote, true)
@@ -3928,7 +4170,14 @@ export class AppStore {
     }
   }
 
-  setCheckoutStrategy(plan: { name: string; fromRemote?: string } | null): void {
+  setCheckoutStrategy(
+    plan: {
+      name: string
+      fromRemote?: string
+      refused: boolean
+      fileCount: number
+    } | null
+  ): void {
     this.update({ checkoutStrategy: plan })
   }
 
@@ -3952,18 +4201,20 @@ export class AppStore {
     this.update({ issueDetail: null })
   }
 
-  async postIssueComment(number: number, body: string): Promise<void> {
+  async postIssueComment(number: number, body: string): Promise<boolean> {
     const repo = this.state.selectedRepo
-    if (repo === null || body.trim().length === 0) return
+    if (repo === null || body.trim().length === 0) return false
     this.update({ issueDetailBusy: true })
     try {
       await call('postIssueComment', repo.path, number, body.trim())
       const detail = await call('getIssueDetail', repo.path, number)
       this.update({ issueDetail: detail, issueDetailBusy: false })
       this.toast('success', 'Comment posted.')
+      return true
     } catch (err) {
       this.update({ issueDetailBusy: false })
       this.toast('error', err instanceof Error ? err.message : String(err))
+      return false
     }
   }
 
@@ -3993,7 +4244,7 @@ export class AppStore {
 
   async mergeBranch(name: string, fromRemote?: string): Promise<void> {
     const repo = this.state.selectedRepo
-    if (repo === null) return
+    if (repo === null || this.refuseIfBusy()) return
     const target = this.state.status?.branch ?? '(detached)'
     const source =
       fromRemote !== undefined && fromRemote.length > 0
@@ -4038,7 +4289,7 @@ export class AppStore {
 
   async createBranch(name: string, startPoint?: string): Promise<void> {
     const repo = this.state.selectedRepo
-    if (repo === null) return
+    if (repo === null || this.refuseIfBusy()) return
     try {
       await call('createBranch', repo.path, name, startPoint)
       this.update({ showNewBranch: false, newBranchBase: null })
@@ -4064,11 +4315,15 @@ export class AppStore {
         tone: 'danger',
         onConfirm: async () => {
           this.update({ confirm: null })
+          if (this.refuseIfBusy()) return
+          this.update({ busy: 'delete-branch' })
           try {
             await call('deleteBranch', repo.path, name, force)
+            this.update({ busy: null })
             await this.refreshBranches()
             this.toast('success', `Deleted ${name}`)
           } catch (err) {
+            this.update({ busy: null })
             const message = err instanceof Error ? err.message : String(err)
             this.toast('error', message)
             if (/not fully merged/i.test(message)) {
@@ -4078,15 +4333,20 @@ export class AppStore {
                   message:
                     'git reports this branch has commits that are not merged anywhere yet.\n\nDelete anyway and lose those commits?',
                   confirmLabel: 'Delete anyway',
-        tone: 'danger',
+                  tone: 'danger',
                   onConfirm: () => {
                     this.update({ confirm: null })
+                    if (this.refuseIfBusy()) return
+                    this.update({ busy: 'delete-branch' })
                     void call('deleteBranch', repo.path, name, true)
                       .then(() => this.refreshBranches())
                       .then(() => this.toast('success', `Deleted ${name}`))
                       .catch(e =>
                         this.toast('error', e instanceof Error ? e.message : String(e))
                       )
+                      .finally(() => {
+                        if (this.state.busy === 'delete-branch') this.update({ busy: null })
+                      })
                   }
                 }
               })
@@ -4155,12 +4415,15 @@ export class AppStore {
     this.update({ mergeBranchOpen: open })
   }
 
-  async selectCommit(commit: CommitInfo): Promise<void> {
+  async selectCommit(
+    commit: CommitInfo,
+    keepSelection?: ReadonlyArray<string>
+  ): Promise<void> {
     const repo = this.state.selectedRepo
     if (repo === null) return
     this.update({
       selectedCommit: commit,
-      selectedCommits: [commit.sha],
+      selectedCommits: keepSelection ?? [commit.sha],
       commitFiles: [],
       commitFilesLoading: true,
       commitFilesError: null,
@@ -4302,7 +4565,7 @@ export class AppStore {
     }
     this.update({
       showNewBranch: true,
-      newBranchBase: commit.sha.slice(0, 10)
+      newBranchBase: commit.sha
     })
   }
 
@@ -4464,7 +4727,7 @@ export class AppStore {
 
   async squashMerge(name: string, fromRemote?: string): Promise<void> {
     const repo = this.state.selectedRepo
-    if (repo === null) return
+    if (repo === null || this.refuseIfBusy()) return
     const source = fromRemote !== undefined && fromRemote.length > 0
       ? `${fromRemote}/${name}`
       : name
@@ -4504,7 +4767,7 @@ export class AppStore {
 
   async rebaseOnto(name: string, fromRemote?: string): Promise<void> {
     const repo = this.state.selectedRepo
-    if (repo === null) return
+    if (repo === null || this.refuseIfBusy()) return
     const source = fromRemote !== undefined && fromRemote.length > 0
       ? `${fromRemote}/${name}`
       : name
@@ -4789,7 +5052,7 @@ export class AppStore {
 
   async checkoutPullRequest(pr: PullRequestInfo): Promise<void> {
     const repo = this.state.selectedRepo
-    if (repo === null) return
+    if (repo === null || this.refuseIfBusy()) return
     this.update({ pullRequestsOpen: false, busy: 'pr-checkout' })
     try {
       const result = await call('checkoutPullRequest', repo.path, pr)
@@ -4877,18 +5140,58 @@ export class AppStore {
   }
 
   setQueueWidth(value: number | null): void {
-    this.update({ queueWidth: value })
-    writeStoredWidth(QUEUE_KEY, value)
+    const next = this.clampPaneWidth('queue', value)
+    this.update({ queueWidth: next })
+    writeStoredWidth(QUEUE_KEY, next)
   }
 
   setTrayWidth(value: number | null): void {
-    this.update({ trayWidth: value })
-    writeStoredWidth(TRAY_KEY, value)
+    const next = this.clampPaneWidth('tray', value)
+    this.update({ trayWidth: next })
+    writeStoredWidth(TRAY_KEY, next)
   }
 
   setTerminalHeight(value: number | null): void {
-    this.update({ terminalHeight: value })
-    writeStoredWidth(PANE_TERMINAL_KEY, value)
+    const next = this.clampPaneWidth('terminal', value)
+    this.update({ terminalHeight: next })
+    writeStoredWidth(PANE_TERMINAL_KEY, next)
+  }
+
+  private clampPaneWidth(
+    pane: ResizablePane,
+    value: number | null
+  ): number | null {
+    if (value === null) return null
+    const range = rangeFor(pane)
+    const bounded = (v: number): number =>
+      Math.min(range.max, Math.max(range.min, v))
+    if (pane === 'terminal') {
+      const chrome = 170 
+      const workMin = 160 
+      return bounded(Math.min(value, window.innerHeight - chrome - workMin))
+    }
+    if (window.innerWidth <= 980) return value 
+    const other =
+      pane === 'queue'
+        ? (this.state.trayWidth ?? TRAY_RANGE.def)
+        : (this.state.queueWidth ?? QUEUE_RANGE.def)
+    const resizers = 12 
+    const mainMin = 280
+    return bounded(Math.min(value, window.innerWidth - other - resizers - mainMin))
+  }
+
+  private clampAllPanes(): void {
+    const queueWidth = this.clampPaneWidth('queue', this.state.queueWidth)
+    const trayWidth = this.clampPaneWidth('tray', this.state.trayWidth)
+    const terminalHeight = this.clampPaneWidth('terminal', this.state.terminalHeight)
+    if (
+      queueWidth === this.state.queueWidth &&
+      trayWidth === this.state.trayWidth &&
+      terminalHeight === this.state.terminalHeight
+    ) {
+      return
+    }
+    this.update({ queueWidth, trayWidth, terminalHeight })
   }
 
   setActiveResizable(pane: ResizablePane | null): void {
@@ -4932,7 +5235,7 @@ export class AppStore {
 
   async stageSelectedLines(patch: string): Promise<void> {
     const repo = this.state.selectedRepo
-    if (repo === null) return
+    if (repo === null || this.refuseIfBusy()) return
     this.update({ busy: 'stage-selection' })
     try {
       await call('applySelectionPatch', repo.path, patch)
@@ -4963,6 +5266,8 @@ export class AppStore {
   async chatSend(text: string): Promise<void> {
     const trimmed = text.trim()
     if (trimmed.length === 0 || this.state.chatBusy) return
+    const epoch = this.chatEpoch
+    const repoPath = this.state.selectedRepo?.path ?? null
     const history: ChatMessage[] = [
       ...this.state.chatMessages,
       { role: 'user', content: trimmed }
@@ -4973,18 +5278,21 @@ export class AppStore {
         { role: 'system', content: buildChatSystemPrompt(this.chatContext()) },
         ...trimChatHistory(history, 20)
       ])
+      if (epoch !== this.chatEpoch || this.state.selectedRepo?.path !== repoPath) return
       this.update({
         chatMessages: [...this.state.chatMessages, { role: 'assistant', content: reply }],
         chatBusy: false
       })
     } catch (err) {
+      if (epoch !== this.chatEpoch) return
       this.update({ chatBusy: false })
       this.toast('error', err instanceof Error ? err.message : String(err))
     }
   }
 
   clearChat(): void {
-    this.update({ chatMessages: [] })
+    this.chatEpoch += 1
+    this.update({ chatMessages: [], chatBusy: false })
   }
 
   async previewPullRequest(): Promise<void> {
@@ -5133,10 +5441,38 @@ export class AppStore {
 
   toggleCommitSelection(commit: CommitInfo): void {
     const current = this.state.selectedCommits
-    const next = current.includes(commit.sha)
+    const removing = current.includes(commit.sha)
+    const next = removing
       ? current.filter(sha => sha !== commit.sha)
       : [...current, commit.sha]
-    this.update({ selectedCommits: next })
+    if (!removing) {
+      void this.selectCommit(commit, next)
+      return
+    }
+    if (this.state.selectedCommit?.sha !== commit.sha) {
+      this.update({ selectedCommits: next })
+      return
+    }
+    const fallbackSha = next[next.length - 1]
+    const fallback =
+      fallbackSha === undefined
+        ? null
+        : (this.state.commits.find(c => c.sha === fallbackSha) ?? null)
+    if (fallback === null) {
+      this.update({
+        selectedCommits: next,
+        selectedCommit: null,
+        commitFiles: [],
+        commitFilesLoading: false,
+        commitFilesError: null,
+        selectedCommitFilePath: null,
+        selectedCommitFileDiff: null,
+        selectedCommitFileError: null,
+        selectedCommitFilePreview: null
+      })
+      return
+    }
+    void this.selectCommit(fallback, next)
   }
 
   cherryPickSelectedCommits(): void {
@@ -5455,7 +5791,7 @@ export class AppStore {
   ): Promise<void> {
     const plan = this.state.stashApplyBlocked
     const repo = this.state.selectedRepo
-    if (plan === null || repo === null || repo.path !== plan.repoPath) return
+    if (plan === null || repo === null || repo.path !== plan.repoPath || this.refuseIfBusy()) return
     this.update({ busy: 'stash-resolve' })
     const outcome: { failure: StashApplyFailure | null; moved: string[] } = {
       failure: null,
@@ -5833,10 +6169,17 @@ export class AppStore {
     }
   }
 
+  private refuseIfBusy(): boolean {
+    if (this.state.busy === null) return false
+    this.toast('info', 'Wait for the current Git command to finish.')
+    return true
+  }
+
   private async runGit(
     fn: () => Promise<void>,
     busyKey: string
   ): Promise<boolean> {
+    if (this.state.busy !== null) return false
     this.update({ busy: busyKey })
     try {
       await fn()
@@ -5863,6 +6206,8 @@ export class AppStore {
 }
 
 export const store = new AppStore()
+
+;(globalThis as unknown as Record<string, unknown>).__aspenStore = store
 
 const StoreContext = createContext(store)
 

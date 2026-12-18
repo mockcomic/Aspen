@@ -12,7 +12,10 @@ import {
   type PorcelainHeader
 } from './porcelain'
 
-export async function getStatus(repoPath: string): Promise<RepositoryStatus> {
+export async function getStatus(
+  repoPath: string,
+  signal?: AbortSignal
+): Promise<RepositoryStatus> {
   const result = await execGit(
     [
       '--no-optional-locks',
@@ -22,7 +25,7 @@ export async function getStatus(repoPath: string): Promise<RepositoryStatus> {
       '-z',
       '--untracked-files=all'
     ],
-    { cwd: repoPath, successExitCodes: new Set([0, 128]), timeoutMs: 20_000 }
+    { cwd: repoPath, successExitCodes: new Set([0, 128]), timeoutMs: 20_000, signal }
   )
 
   if (result.exitCode === 128 && result.stdout.trim().length === 0 && result.stderr.trim().length > 0) {
@@ -39,17 +42,18 @@ export async function getStatus(repoPath: string): Promise<RepositoryStatus> {
     upstream: header.upstream,
     ahead: header.ahead,
     behind: header.behind,
-    upstreamGone: await upstreamGone(repoPath, header),
+    upstreamGone: await upstreamGone(repoPath, header, signal),
     detached: header.detached,
     files,
     conflictCount,
-    inProgress: await detectInProgress(repoPath)
+    inProgress: await detectInProgress(repoPath, signal)
   }
 }
 
 async function upstreamGone(
   repoPath: string,
-  header: PorcelainHeader
+  header: PorcelainHeader,
+  signal?: AbortSignal
 ): Promise<boolean> {
   if (header.upstream === undefined || header.upstream.length === 0) return false
   if (header.ahead !== 0 || header.behind !== 0) return false
@@ -58,7 +62,8 @@ async function upstreamGone(
     {
       cwd: repoPath,
       successExitCodes: new Set([0, 1]),
-      timeoutMs: 10_000
+      timeoutMs: 10_000,
+      signal
     }
   )
   return probe.exitCode !== 0
@@ -103,8 +108,11 @@ export function detectWorkflows(present: ReadonlySet<string>): WorkflowState {
   }
 }
 
-async function detectInProgress(repoPath: string): Promise<WorkflowState> {
-  const gitDir = await resolveGitDir(repoPath)
+async function detectInProgress(
+  repoPath: string,
+  signal?: AbortSignal
+): Promise<WorkflowState> {
+  const gitDir = await resolveGitDir(repoPath, signal)
   const present = new Set<string>()
   for (const probe of [
     'MERGE_HEAD',
@@ -118,11 +126,15 @@ async function detectInProgress(repoPath: string): Promise<WorkflowState> {
   return detectWorkflows(present)
 }
 
-async function resolveGitDir(repoPath: string): Promise<string> {
+async function resolveGitDir(
+  repoPath: string,
+  signal?: AbortSignal
+): Promise<string> {
   try {
     const result = await execGit(['rev-parse', '--absolute-git-dir'], {
       cwd: repoPath,
-      timeoutMs: 10_000
+      timeoutMs: 10_000,
+      signal
     })
     const dir = result.stdout.trim()
     if (dir.length > 0) return dir.replace(/\\/g, '/').replace(/\/+$/, '')

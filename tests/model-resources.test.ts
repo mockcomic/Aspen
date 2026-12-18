@@ -20,7 +20,7 @@ function glb(json: unknown): Uint8Array {
   view.setUint32(0, 0x46546c67, true)
   view.setUint32(4, 2, true)
   view.setUint32(8, bytes.length, true)
-  view.setUint32(12, padded.length + 8, true)
+  view.setUint32(12, padded.length, true)
   view.setUint32(16, 0x4e4f534a, true)
   bytes.set(padded, 20)
   return bytes
@@ -133,6 +133,12 @@ describe('modelSidecarRefs', () => {
       'art/body.png',
       'art/textures/body.png'
     ])
+  })
+
+  it('keeps an FBX texture when an earlier quoted field is longer', () => {
+    const ascii =
+      'Property: "RelativeFilename", "this comment is longer than the file name please ignore it", "a.png"'
+    expect(modelSidecarRefs('art/robot.fbx', encode(ascii))).toEqual(['art/a.png'])
   })
 
   it('ignores formats that carry everything themselves', () => {

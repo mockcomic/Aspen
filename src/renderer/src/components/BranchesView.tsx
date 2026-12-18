@@ -28,17 +28,19 @@ export function BranchesView(): JSX.Element {
         onChange={e => setFilter(e.target.value)}
       />
       <div className="dialog-branch-list gh-list branches-list">
-        {state.branches.length === 0 && (
+        {branches.length === 0 && (
           <div className="popover-empty">
             {state.selectedRepo === null
               ? 'Select a repository to list its branches.'
-              : 'No local branches.'}
+              : state.branches.length === 0
+                ? 'No local branches.'
+                : `Nothing matches "${filter.trim()}".`}
           </div>
         )}
         {branches.map(branch => (
           <div className="popover-item gh-row" key={branch.name}>
             <span className="branch-line">
-              <span className="branch-name">
+              <span className="branch-name" title={branch.name}>
                 {branch.current ? '● ' : ''}
                 {branch.name}
               </span>
@@ -88,6 +90,7 @@ export function BranchesView(): JSX.Element {
                 <button
                   className="mini danger"
                   title="Delete this local branch"
+                  disabled={state.busy !== null}
                   onClick={() => store.deleteBranch(branch.name)}
                 >
                   Delete

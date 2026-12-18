@@ -47,6 +47,17 @@ describe('classifyStashApplyError', () => {
     expect(failure?.paths).toEqual(['build.bat', 'scripts/run.sh'])
   })
 
+  it('reads the error: prefix git actually prints on untracked collisions', () => {
+    const stderr = [
+      'error: build.bat already exists, no checkout',
+      'error: scripts/run.sh already exists, no checkout',
+      'error: could not restore untracked files from stash'
+    ].join('\n')
+    const failure = classifyStashApplyError(stderr, '')
+    expect(failure?.kind).toBe('untracked-collision')
+    expect(failure?.paths).toEqual(['build.bat', 'scripts/run.sh'])
+  })
+
   it('recognizes local changes left behind by a partial apply', () => {
     const stderr = [
       'error: Your local changes to the following files would be overwritten by merge:',

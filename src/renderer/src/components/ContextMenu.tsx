@@ -33,18 +33,8 @@ export function contextMenuIsOpen(): boolean {
   return openMenus > 0
 }
 
-/** The menu and its submenu panel share this minimum face. */
 const MENU_MIN_WIDTH = 240
 
-/**
- * First-pass height for the viewport clamp, before the menu is measured:
- * 31px action rows (7px padding top and bottom plus the 13px text line),
- * 9px separators (the 1px line plus its 4px margins), 22px headings, plus
- * the box's own 4px padding and 1px border. The layout effect replaces it
- * with the measured box before the first paint; this only keeps the very
- * first frame sane — wrapped labels and long paths make the real box taller
- * than any row count can know.
- */
 function estimateHeight(items: ReadonlyArray<ContextMenuItem>): number {
   let height = 10
   items.forEach((item, i) => {
@@ -132,31 +122,6 @@ function MenuEntry({
   )
 }
 
-/**
- * Lightweight right-click menu (GitHub Desktop's context menu for files and
- * commits). Reuses the popover styling and closes on outside click/Escape.
- * Items with `children` open a single-level side panel.
- *
- * Both surfaces are pinned inside the viewport from their measured boxes —
- * the row-count estimate misses separators, headings, wrapped labels and the
- * menu's real width, and a menu right-clicked near a window edge used to run
- * off it with its last rows cut away.
- *
- * Both ride a portal on `<body>`, so the menu always competes in the root
- * stacking context at the top of the app's z-order — above every panel,
- * dialog, and toast — wherever it is mounted. Mounted inside a dialog it
- * would otherwise inherit the panel's transform flag (the filled entry
- * animation never releases it): a containing block that offsets the fixed
- * menu and paints the whole thing inside the dialog's layer.
- *
- * The submenu rides as a sibling of the menu rather than a child, so neither
- * fixed surface sits inside the other's scrollable box — a fixed element
- * nested in a scroll container picks up stale hit regions.
- *
- * The menu also owns the keyboard: focus lands on it when it opens, arrows
- * walk the rows, Right/Left move between a parent row and its flyout, and
- * Escape closes the flyout before it closes the menu.
- */
 export function ContextMenu({
   menu,
   onClose
@@ -168,9 +133,7 @@ export function ContextMenu({
   const submenuRef = useRef<HTMLDivElement>(null)
   const pendingFlyoutFocus = useRef(false)
   const [openSubmenu, setOpenSubmenu] = useState<string | null>(null)
-  /** The parent row's rect while a submenu is open; the panel is placed from it. */
   const [submenuAnchor, setSubmenuAnchor] = useState<SubmenuAnchor | null>(null)
-  /** Pending submenu close; cancelled when the pointer reaches the panel. */
   const closeTimer = useRef<number | null>(null)
 
   useEffect(() => {
@@ -219,12 +182,6 @@ export function ContextMenu({
     }, 250)
   }
 
-  /**
-   * Pin every floated surface inside the viewport from its measured box.
-   * Runs after every render, before paint, and again on window resize, so
-   * the corrected position — never the first-pass estimate — is what reaches
-   * the screen, and a window resized under an open menu stays honest.
-   */
   const place = (): void => {
     const el = ref.current
     if (el !== null) {
@@ -232,7 +189,6 @@ export function ContextMenu({
       const top = clampToViewport(menu.y, el.offsetHeight, window.innerHeight)
       el.style.left = `${left}px`
       el.style.top = `${top}px`
-      // The entrance animation grows from the point the menu was opened at.
       el.style.setProperty('--menu-origin-x', `${menu.x - left}px`)
       el.style.setProperty('--menu-origin-y', `${menu.y - top}px`)
     }
@@ -245,8 +201,6 @@ export function ContextMenu({
       )
       sub.style.left = `${placement.left}px`
       sub.style.top = `${placement.top}px`
-      // The entrance animation grows from the attached edge: the row side
-      // when the panel had to flip left of its parent.
       sub.style.transformOrigin = placement.flipped ? 'top right' : 'top left'
     }
   }
@@ -261,8 +215,6 @@ export function ContextMenu({
   useEffect(() => {
     const closeOnClick = (e: MouseEvent): void => {
       const t = e.target as Node
-      // The submenu is a sibling of the menu (see the portal below), so an
-      // inside click has to test both surfaces.
       const inside =
         (ref.current !== null && ref.current.contains(t)) ||
         (submenuRef.current !== null && submenuRef.current.contains(t))
@@ -416,11 +368,6 @@ export function ContextMenu({
         ))}
       </div>
 
-      {/* Sibling, not child: the menu scrolls its own box when it is taller
-          than 80vh, and a fixed element nested inside a scroll container
-          picks up stale hit regions — the flyout painted but unclickable and
-          covered by whatever panel overlapped it. Both surfaces stay direct
-          portal children of <body>. */}
       {submenu !== undefined && submenu !== null && submenuAnchor !== null && (
         <div
           className="context-menu context-submenu"
@@ -436,6 +383,8 @@ export function ContextMenu({
             minWidth: MENU_MIN_WIDTH
           }}
           onMouseEnter={cancelSubmenuClose}
+          tabIndex={-1}
+          onKeyDown={onKeyDown}
         >
           {submenu.children?.map((child, i) => (
             <MenuEntry
@@ -456,7 +405,6 @@ export function ContextMenu({
   )
 }
 
-/** Returns a context-menu state from a mouse event; the layout pass pins it. */
 export function menuStateFromEvent(
   e: { clientX: number; clientY: number },
   items: ReadonlyArray<ContextMenuItem>

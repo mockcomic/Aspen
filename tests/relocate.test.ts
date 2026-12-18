@@ -102,7 +102,7 @@ describe('getLargeFiles', () => {
 
     const tiny = await getLargeFiles(dir, 0.0001) 
     expect(tiny.map(f => f.path)).toContain('video.mp4')
-    expect(tiny[0]?.sizeMb).toBe(0)
+    expect(tiny[0]?.sizeMb).toBeGreaterThan(0)
 
     const real = await getLargeFiles(dir) 
     expect(real).toEqual([])

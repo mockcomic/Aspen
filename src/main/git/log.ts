@@ -17,7 +17,7 @@ export async function getLog(
   let outgoing: ReadonlySet<string> | null = null
   if (mode === 'mark') {
     const set = await outgoingShas(repoPath, range)
-    if (set.complete) outgoing = set.shas
+    if (set.complete || set.shas.size > 0) outgoing = set.shas
   }
 
   const result = await execGit(

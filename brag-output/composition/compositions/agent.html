@@ -7,7 +7,6 @@
       background: #f4f1e8;
       font-family: Inter, sans-serif;
     }
-    /* the commit box, rebuilt at push-in scale (light desk) */
     #agent-panel {
       position: absolute;
       left: 300px;
@@ -149,7 +148,6 @@
       border: 2px solid #8a6514;
       opacity: 0;
     }
-    /* 0.2.0 story: your agent, your endpoint — the pill row rotates */
     #agent-eps {
       position: absolute;
       left: 96px;
@@ -288,9 +286,6 @@
           <span data-hf-id="hf-0739" id="agent-caret" data-layout-allow-overlap="true" data-layout-allow-occlusion="true"></span>
         </div>
         <div data-hf-id="hf-nnuz" class="fld" id="agent-desc">
-          <!-- the old cut left this placeholder up while the text faded in over
-               it: "Renames carry a second path." collided with "Description".
-               The placeholder now leaves with the text. -->
           <span data-hf-id="hf-7th5" class="ph" id="agent-desc-ph">Description</span>
           <span data-hf-id="hf-blgg" class="txt" id="agent-desc-text">Renames carry a second path.</span>
         </div>
@@ -307,7 +302,6 @@
       </div>
     </div>
 
-    <!-- any endpoint: the highlighted pill rotates through real options -->
     <div data-hf-id="hf-eps0" id="agent-eps" class="clip" data-start="0" data-duration="5.95">
       <span>Your agent:</span>
       <span class="pill" id="ep-0">OpenAI</span>
@@ -337,11 +331,9 @@
   <script>
     const tl = gsap.timeline({ paused: true });
 
-    // the summary the agent writes (stand-in content, 19 chars)
     const text = "Fix rename handling";
     const target = document.getElementById("agent-text");
     const chars = text.split("");
-    // mono 42px JetBrains Mono advance = 0.6em
     const ADV = 25.2;
     target.innerHTML = chars.map((c) => `<span class="c">${c === " " ? "&nbsp;" : c}</span>`).join("");
 
@@ -352,7 +344,6 @@
       0,
     );
 
-    // cursor arrives and presses the deep-green button
     tl.fromTo(
       "#agent-cursor .cur",
       { opacity: 0, x: 1520, y: 900 },
@@ -360,7 +351,6 @@
       0.04,
     );
     tl.to("#agent-cursor .cur", { x: 560, y: 700, duration: 0.3, ease: "power2.inOut" }, 0.05);
-    // beat-locked: 8.85 (bed beat) — the click on Generate (scene-local 0.45)
     tl.to("#agent-cursor .cur", { scale: 0.9, duration: 0.07, ease: "power2.in" }, 0.45);
     tl.to("#agent-cursor .cur", { scale: 1, duration: 0.12, ease: "back.out(2)" }, 0.53);
     tl.to("#agent-gen-lbl", { opacity: 0, duration: 0.1 }, 0.47);
@@ -368,7 +358,6 @@
     tl.fromTo("#agent-cancel .spin", { rotation: 0 }, { rotation: 720, duration: 0.62, ease: "none" }, 0.51);
     tl.fromTo("#agent-ring", { opacity: 0 }, { opacity: 0.9, duration: 0.12 }, 0.51);
     tl.to("#agent-ring", { opacity: 0, duration: 0.3 }, 1.05);
-    // one gold sweep while the agent thinks
     tl.fromTo(
       "#agent-panel .sheen",
       { x: -560, opacity: 0 },
@@ -379,28 +368,22 @@
     tl.to("#agent-gen-lbl", { opacity: 1, duration: 0.1 }, 1.15);
     tl.to("#agent-cancel", { opacity: 0, duration: 0.1 }, 1.13);
 
-    // the placeholder leaves and the field types itself
     tl.to("#agent-ph", { opacity: 0, duration: 0.1 }, 1.14);
     tl.fromTo("#agent-caret", { opacity: 0, x: 0 }, { opacity: 1, duration: 0.08 }, 1.16);
     let t = 1.18;
     chars.forEach((_, i) => {
       tl.to(target.children[i], { opacity: 1, duration: 0.02 }, t);
       tl.set("#agent-caret", { x: ADV * (i + 1) }, t + 0.01);
-      // slightly irregular keystroke rhythm, deterministic
       t += 0.052 + ((i * 37) % 11) * 0.002;
     });
 
-    // the description fills once the title is done — placeholder leaves WITH the
-    // text (the collision fix) — and the caret rests where the typing stopped
     tl.to("#agent-desc-ph", { opacity: 0, duration: 0.12 }, t + 0.12);
     tl.to("#agent-desc-text", { clipPath: "inset(0 0% 0 0)", duration: 0.34, ease: "power2.out" }, t + 0.18);
     tl.to("#agent-caret", { opacity: 0, duration: 0.16 }, t + 0.5);
 
-    // the trust-boundary insert reads, then gets out of the way
     tl.fromTo("#agent-trust", { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.3 }, 0.5);
     tl.to("#agent-trust", { opacity: 0, duration: 0.3 }, 3.25);
 
-    // 0.2.0 story: the highlighted endpoint rotates — any agent writes your message
     const eps = ["#ep-0", "#ep-1", "#ep-2", "#ep-3"];
     tl.set(eps[0], { className: "pill hot" }, 3.2);
     eps.slice(1).forEach((p, i) => {

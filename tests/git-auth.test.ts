@@ -24,6 +24,8 @@ describe('isAuthFailure', () => {
     expect(isAuthFailure('error: failed to push some refs')).toBe(false)
     expect(isAuthFailure('Nothing to commit')).toBe(false)
     expect(isAuthFailure('')).toBe(false)
+    expect(isAuthFailure('fatal: bad object abc403def')).toBe(false)
+    expect(isAuthFailure('error: file size 14030')).toBe(false)
   })
 })
 
@@ -40,6 +42,8 @@ describe('parseGitHost', () => {
     expect(parseGitHost('owner/repo')).toBeNull()
     expect(parseGitHost('')).toBeNull()
     expect(parseGitHost('   ')).toBeNull()
+    expect(parseGitHost('C:/Users/dev/repo.git')).toBeNull()
+    expect(parseGitHost('C:\\Users\\dev\\repo.git')).toBeNull()
   })
 })
 
@@ -48,5 +52,11 @@ describe('credentialApproveInput', () => {
     expect(
       credentialApproveInput('github.com', 'octocat', 's3cret')
     ).toBe('protocol=https\nhost=github.com\nusername=octocat\npassword=s3cret\n')
+  })
+
+  it('refuses a password that would add another credential record', () => {
+    expect(() =>
+      credentialApproveInput('github.com', 'octocat', 'sec\nhost=evil.com')
+    ).toThrow(/newline/)
   })
 })

@@ -35,8 +35,9 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   })
 }
 
-function drawScaled(
+function drawPlaced(
   img: HTMLImageElement,
+  scale: number,
   width: number,
   height: number
 ): ImageData | null {
@@ -45,7 +46,13 @@ function drawScaled(
   canvas.height = height
   const ctx = canvas.getContext('2d')
   if (ctx === null) return null
-  ctx.drawImage(img, 0, 0, width, height)
+  ctx.drawImage(
+    img,
+    0,
+    0,
+    Math.max(1, Math.round(img.naturalWidth * scale)),
+    Math.max(1, Math.round(img.naturalHeight * scale))
+  )
   return ctx.getImageData(0, 0, width, height)
 }
 
@@ -71,13 +78,23 @@ function DifferenceCanvas({
           loadImage(newUrl)
         ])
         if (cancelled) return
+        const maxDim = Math.max(
+          oldImg.naturalWidth,
+          oldImg.naturalHeight,
+          newImg.naturalWidth,
+          newImg.naturalHeight,
+          1
+        )
+        const scale = Math.min(1, 1600 / maxDim)
         const width = Math.max(
           1,
-          Math.min(oldImg.naturalWidth, newImg.naturalWidth, 1600)
+          Math.round(Math.max(oldImg.naturalWidth, newImg.naturalWidth) * scale)
         )
         const height = Math.max(
           1,
-          Math.min(oldImg.naturalHeight, newImg.naturalHeight, 1600)
+          Math.round(
+            Math.max(oldImg.naturalHeight, newImg.naturalHeight) * scale
+          )
         )
         const canvas = canvasRef.current
         if (canvas === null) return
@@ -88,8 +105,8 @@ function DifferenceCanvas({
           setStatus('error')
           return
         }
-        const oldData = drawScaled(oldImg, width, height)
-        const newData = drawScaled(newImg, width, height)
+        const oldData = drawPlaced(oldImg, scale, width, height)
+        const newData = drawPlaced(newImg, scale, width, height)
         if (oldData === null || newData === null) {
           setStatus('error')
           return
@@ -100,7 +117,8 @@ function DifferenceCanvas({
           const delta = Math.max(
             Math.abs(oldData.data[i]! - newData.data[i]!),
             Math.abs(oldData.data[i + 1]! - newData.data[i + 1]!),
-            Math.abs(oldData.data[i + 2]! - newData.data[i + 2]!)
+            Math.abs(oldData.data[i + 2]! - newData.data[i + 2]!),
+            Math.abs(oldData.data[i + 3]! - newData.data[i + 3]!)
           )
           if (delta > DIFF_THRESHOLD) {
             differing += 1

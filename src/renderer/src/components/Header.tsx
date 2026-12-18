@@ -11,8 +11,10 @@ import {
 } from './BranchBadges'
 import { branchAriaLabel, commits, divergenceSentence } from '../divergence'
 import { useJustArmed } from '../motion'
+import { isPlainEnter } from '../keys'
 import { syncVerb } from '../progressive'
 import type { SyncVerb } from '../progressive'
+import { hostLabelOf } from '../host-label'
 
 const FILTER_LABELS: Record<DeskView, string> = {
   review: 'Filter files by path',
@@ -21,6 +23,7 @@ const FILTER_LABELS: Record<DeskView, string> = {
   conflicts: 'Filter conflicted files',
   stash: 'Filter stashes',
   scripts: 'Filter scripts by name',
+  shell: 'Filter shell scripts by name or path',
   chat: 'Search chat',
   pulls: 'Search pull requests',
   branches: 'Search branches'
@@ -49,13 +52,16 @@ export function Header(): JSX.Element {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         if (state.selectedRepo === null) return
         e.preventDefault()
-        deskFilterRef.current?.focus()
-        deskFilterRef.current?.select()
+        store.openDeskFilterBar()
+        requestAnimationFrame(() => {
+          deskFilterRef.current?.focus()
+          deskFilterRef.current?.select()
+        })
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [state.selectedRepo])
+  }, [state.selectedRepo, store])
 
   const busy = state.busy
 
@@ -265,7 +271,7 @@ function SyncButton(): JSX.Element {
         <div className="popover strip-menu" role="menu">
           {item('fetch', 'Fetch', 'Ctrl+Shift+F', busy === null)}
           {item('pull', 'Pull', 'Ctrl+Shift+P', busy === null)}
-          {item('push', 'Push', 'Ctrl+Shift+U', pushEnabled)}
+          {item('push', 'Push', 'Ctrl+Shift+U', pushEnabled && busy === null)}
         </div>
       )}
     </div>
@@ -377,7 +383,7 @@ function OverflowButton(): JSX.Element {
                   void store.viewOnGitHub({ kind: 'repo' })
                 }}
               >
-                View repository on GitHub
+                View repository on {hostLabelOf(state.webHostLabel)}
                 <span className="menu-accel">Ctrl+Shift+G</span>
               </button>
               {editingRemote ? (
@@ -389,7 +395,7 @@ function OverflowButton(): JSX.Element {
                     value={url}
                     onChange={e => setUrl(e.target.value)}
                     onKeyDown={e => {
-                      if (e.key === 'Enter') saveEdit()
+                      if (isPlainEnter(e)) saveEdit()
                       if (e.key === 'Escape') setEditingRemote(false)
                     }}
                   />
@@ -434,7 +440,7 @@ function OverflowButton(): JSX.Element {
                   value={url}
                   onChange={e => setUrl(e.target.value)}
                   onKeyDown={e => {
-                    if (e.key === 'Enter') save()
+                    if (isPlainEnter(e)) save()
                     if (e.key === 'Escape') setAddingRemote(false)
                   }}
                 />
@@ -476,7 +482,6 @@ function OverflowButton(): JSX.Element {
             )
           ) : null}
           <div className="popover-sep" />
-          {}
           <button
             className="popover-item"
             title="Clone another repository from a URL or from your account"
@@ -578,7 +583,7 @@ function RouteReadout(): JSX.Element | null {
       <span className="route-readout" title={title} aria-label={title}>
         <span className="route-branch">{status.branch}</span>
         <span className="route-arrow">⇄</span>
-        <span>not published</span>
+        <span className="route-remote">not published</span>
       </span>
     )
   }
@@ -691,7 +696,6 @@ function RepoButton({
       </button>
       {open && (
         <div className="popover" ref={popRef}>
-          {}
           <button
             className="popover-item"
             onClick={() => {
@@ -855,7 +859,6 @@ function RepoButton({
                   onClick={() => pick(r)}
                 >
                   <span className="repo-line">
-                    {}
                     {state.terminals[r.id] !== undefined &&
                       (state.terminals[r.id].open ||
                         state.terminals[r.id].strip.tabs.length > 0) && (
@@ -1119,7 +1122,7 @@ function BranchButton({
                 void store.viewOnGitHub({ kind: 'branch', branch })
               }}
             >
-              View branch on GitHub
+              View branch on {hostLabelOf(state.webHostLabel)}
             </button>
           )}
           {state.remoteUrl !== null && (

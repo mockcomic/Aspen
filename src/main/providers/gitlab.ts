@@ -105,6 +105,25 @@ export function mapGitLabOwners(body: unknown): ProviderOwner[] {
   return owners
 }
 
+export async function fetchGitLabNamespaces(
+  apiBase: string,
+  token: string,
+  authKind: AccountAuthKind
+): Promise<unknown[]> {
+  const all: unknown[] = []
+  for (let page = 1; page <= 10; page += 1) {
+    const res = await apiFetch(
+      `${apiBase}/api/v4/namespaces?per_page=100&page=${page}`,
+      { headers: authHeaders(token, authKind) }
+    )
+    if (!res.ok) fail(res)
+    if (!Array.isArray(res.json) || res.json.length === 0) break
+    all.push(...res.json)
+    if (res.json.length < 100) break
+  }
+  return all
+}
+
 export function gitLabNamespaceIdFor(
   login: string,
   body: unknown,
@@ -167,23 +186,17 @@ export const gitlabClient: ProviderClient = {
     return mapGitLabRepoPage(res.json, account.id, res.headers)
   },
 
-  async listOwners(apiBase, account, token, authKind) {
-    const res = await apiFetch(`${apiBase}/api/v4/namespaces`, {
-      headers: authHeaders(token, authKind)
-    })
-    if (!res.ok) fail(res)
-    return mapGitLabOwners(res.json)
+  async listOwners(apiBase, _account, token, authKind) {
+    const namespaces = await fetchGitLabNamespaces(apiBase, token, authKind)
+    return mapGitLabOwners(namespaces)
   },
 
   async createRepo(apiBase, account, token, authKind, request) {
     let namespaceId: number | null = null
     const owner = request.owner.trim()
     if (owner.length > 0 && owner.toLowerCase() !== account.login.toLowerCase()) {
-      const nsRes = await apiFetch(`${apiBase}/api/v4/namespaces`, {
-        headers: authHeaders(token, authKind)
-      })
-      if (!nsRes.ok) fail(nsRes)
-      namespaceId = gitLabNamespaceIdFor(account.login, nsRes.json, owner)
+      const namespaces = await fetchGitLabNamespaces(apiBase, token, authKind)
+      namespaceId = gitLabNamespaceIdFor(account.login, namespaces, owner)
       if (namespaceId === null) {
         throw new Error(
           `GitLab will not let ${account.login} create a repository in ${owner} — pick another owner, or an account that is a member of that group.`

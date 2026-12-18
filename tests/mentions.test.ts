@@ -10,6 +10,8 @@ describe('mentionCandidate', () => {
     expect(mentionCandidate('thanks @octocat!', 15)).toBe('octocat')
     expect(mentionCandidate('no mention here', 5)).toBeNull()
     expect(mentionCandidate('@', 1)).toBe('')
+    expect(mentionCandidate('cc @alice_bob', 14)).toBe('alice_bob')
+    expect(mentionCandidate('cc @ada.lovelace', 16)).toBe('ada.lovelace')
   })
 })
 

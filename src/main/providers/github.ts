@@ -183,14 +183,15 @@ export function buildGitHubSearchQuery(
   text: string
 ): string {
   const cleaned = sanitizeSearch(text)
-  const parts = [cleaned.length > 0 ? cleaned : '']
+  const orgs: string[] = []
   for (const owner of owners) {
     if (owner === login) continue
-    if (parts.length >= 6) break
-    parts.push(`org:${owner}`)
+    if (orgs.length >= 5) break
+    orgs.push(`org:${owner}`)
   }
-  parts.push(`user:${login}`, 'fork:true')
-  return parts.filter(p => p.length > 0).join(' ')
+  const scope = [`user:${login}`, ...orgs].join(' OR ')
+  const wrapped = orgs.length > 0 ? `(${scope})` : scope
+  return [cleaned, wrapped, 'fork:true'].filter(part => part.length > 0).join(' ')
 }
 
 export function githubListSortParams(sort: RemoteRepoSort | undefined): string {
@@ -215,7 +216,7 @@ function authHeaders(token: string): Record<string, string> {
 }
 
 export function buildGitHubCreateRepoBody(
-  login: string,
+  _login: string,
   request: CreateRepoRequest
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {
@@ -223,8 +224,14 @@ export function buildGitHubCreateRepoBody(
     description: request.description,
     private: request.isPrivate
   }
-  if (ownerIsDifferent(login, request.owner)) body.organization = request.owner
   return body
+}
+
+export function githubCreateRepoUrl(apiBase: string, login: string, owner: string): string {
+  if (ownerIsDifferent(login, owner)) {
+    return `${apiBase}/orgs/${encodeURIComponent(owner.trim())}/repos`
+  }
+  return `${apiBase}/user/repos`
 }
 
 export function githubForkUrl(apiBase: string, parentFullName: string): string {
@@ -377,15 +384,21 @@ export const githubClient: ProviderClient = {
   },
 
   async listOwners(apiBase, account, token) {
-    const res = await apiFetch(`${apiBase}/user/orgs?per_page=100`, {
-      headers: authHeaders(token)
-    })
-    if (!res.ok) fail(res)
-    return buildGitHubOwners(account.login, res.json)
+    const orgs: unknown[] = []
+    for (let page = 1; page <= 10; page += 1) {
+      const res = await apiFetch(`${apiBase}/user/orgs?per_page=100&page=${page}`, {
+        headers: authHeaders(token)
+      })
+      if (!res.ok) fail(res)
+      const batch = Array.isArray(res.json) ? res.json : []
+      orgs.push(...batch)
+      if (batch.length < 100) break
+    }
+    return buildGitHubOwners(account.login, orgs)
   },
 
   async createRepo(apiBase, account, token, _authKind, request) {
-    const res = await apiFetch(`${apiBase}/user/repos`, {
+    const res = await apiFetch(githubCreateRepoUrl(apiBase, account.login, request.owner), {
       method: 'POST',
       headers: { ...authHeaders(token), 'Content-Type': 'application/json' },
       body: JSON.stringify(buildGitHubCreateRepoBody(account.login, request))

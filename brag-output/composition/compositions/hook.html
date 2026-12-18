@@ -6,7 +6,6 @@
       overflow: hidden;
       font-family: Inter, sans-serif;
     }
-    /* Warm-white film ground: the leaf prints dark, not light. */
     #hook-ground {
       position: absolute;
       inset: 0;
@@ -45,8 +44,6 @@
       height: 260px;
       overflow: visible;
     }
-    /* The leaf descends under a top-down mask — the re-cut's new opening move.
-       Veins still draw by dash, pathLength="1". */
     #hook-mark .leaf-clip {
       clip-path: inset(0 0 100% 0);
     }
@@ -99,7 +96,6 @@
     <div data-hf-id="hf-ym8n" id="hook-ground" data-layout-ignore="true"></div>
     <div data-hf-id="hf-bwno" id="hook-halo" data-layout-ignore="true"></div>
 
-    <!-- resources/aspen-icon.svg: the leaf descends, veins branch, gold node sprouts -->
     <div data-hf-id="hf-g4p8" id="hook-mark" class="clip" data-start="0" data-duration="3.4">
       <div data-hf-id="hf-2s7n" class="glow"></div>
       <svg data-hf-id="hf-we78" viewBox="0 0 512 512" aria-hidden="true">
@@ -133,7 +129,6 @@
   <script>
     const tl = gsap.timeline({ paused: true });
 
-    // the mark settles, then the leaf descends under its mask
     tl.fromTo(
       "#hook-mark svg",
       { y: -30, opacity: 0.6 },
@@ -142,7 +137,6 @@
     );
     tl.to("#hook-mark .leaf-clip", { clipPath: "inset(0 0 0% 0)", duration: 0.62, ease: "power2.inOut" }, 0.1);
     tl.fromTo("#hook-stem", { opacity: 1, scaleY: 0, svgOrigin: "256 444" }, { scaleY: 1, duration: 0.2, ease: "power2.out" }, 0.5);
-    // veins branch along the graph
     tl.to(
       "#hook-mark .vein",
       { strokeDashoffset: 0, duration: 0.5, ease: "power2.inOut", stagger: 0.07 },
@@ -160,7 +154,6 @@
       { scale: 1, duration: 0.22, ease: "back.out(1.7)" },
       1.0,
     );
-    // beat-locked: 1.64 (bed beat) — the head commit sprouts gold, the one accent
     tl.fromTo(
       "#hook-node-3",
       { opacity: 1, scale: 0, svgOrigin: "374 256" },
@@ -169,7 +162,6 @@
     );
     tl.to("#hook-node-3", { scale: 1, duration: 0.16, ease: "power2.out" }, 1.88);
     tl.fromTo("#hook-mark .glow", { opacity: 0.95 }, { opacity: 0.3, duration: 0.5 }, 1.66);
-    // the claim: slides in from the sides (new move), then a long hold
     tl.fromTo(
       "#hook-title .l1",
       { opacity: 0, x: -46 },
@@ -188,7 +180,6 @@
       { opacity: 1, y: 0, duration: 0.3, ease: "power2.out" },
       1.1,
     );
-    // beat-grid: the gold glow breathes on the bed (2.74 / 3.30)
     tl.to("#hook-mark .glow", { opacity: 0.44, duration: 0.14, ease: "sine.inOut" }, 2.74);
     tl.to("#hook-mark .glow", { opacity: 0.26, duration: 0.2, ease: "sine.inOut" }, 2.92);
     tl.to("#hook-mark .glow", { opacity: 0.42, duration: 0.14, ease: "sine.inOut" }, 3.3);

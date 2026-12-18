@@ -148,15 +148,21 @@ async function loadRange(
 
   const oldest = relevant[relevant.length - 1]
   const oldestIndexInLog = log.indexOf(oldest)
+  return rewriteRange(
+    log.map(c => ({ sha: c.sha, summary: c.summary })),
+    oldestIndexInLog
+  )
+}
+
+export function rewriteRange(
+  logNewestFirst: ReadonlyArray<TodoCommit>,
+  oldestIndexInLog: number
+): RangeResult {
   const lastRetained =
-    oldestIndexInLog + 1 < log.length ? log[oldestIndexInLog + 1].sha : null
-
-  const commits: TodoCommit[] = lastRetained === null
-    ? log.map(c => ({ sha: c.sha, summary: c.summary }))
-    : log
-        .slice(oldestIndexInLog)
-        .map(c => ({ sha: c.sha, summary: c.summary }))
-
+    oldestIndexInLog >= 0 && oldestIndexInLog + 1 < logNewestFirst.length
+      ? logNewestFirst[oldestIndexInLog + 1]?.sha ?? null
+      : null
+  const commits = logNewestFirst.slice(0, Math.max(0, oldestIndexInLog + 1))
   return { commits, lastRetained }
 }
 

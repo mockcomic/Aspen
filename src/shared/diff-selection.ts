@@ -11,6 +11,7 @@ export function effectiveNewNumbers(
 ): Array<number | null> {
   const out: Array<number | null> = []
   let newCounter = 0
+  let deletionId = 0
   for (const line of lines) {
     if (line.kind === 'hunk') {
       const m = line.text.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/)
@@ -20,7 +21,8 @@ export function effectiveNewNumbers(
       newCounter += 1
       out.push(newCounter)
     } else if (line.kind === 'del') {
-      out.push(newCounter)
+      deletionId += 1
+      out.push(-deletionId)
     } else if (line.kind === 'ctx') {
       newCounter += 1
       out.push(newCounter)
@@ -72,11 +74,11 @@ export function buildSelectionPatch(
     if (line.kind === 'add' || line.kind === 'del' || line.kind === 'ctx') {
       if (current === null) continue
       const effNo = eff[i]
-      const keep =
-        line.kind === 'ctx' || (effNo !== null && selected.has(effNo))
-      if (keep) {
+      const selectedChange = effNo !== null && selected.has(effNo)
+      if (line.kind === 'add' && !selectedChange) continue
+      if (line.kind === 'ctx' || line.kind === 'del' || selectedChange) {
         current.kept.push({
-          sign: line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' ',
+          sign: line.kind === 'del' && selectedChange ? '-' : line.kind === 'add' ? '+' : ' ',
           text: line.text
         })
       }

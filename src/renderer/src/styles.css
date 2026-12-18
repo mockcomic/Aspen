@@ -13,20 +13,20 @@ html[data-theme-base='light'] {
   --border: #d0d7de;
   --border-subtle: #eaeef2;
   --text: #1f2328;
-  --text-muted: #656d76;
+  --text-muted: #646b74;
   --accent: #0969da;
   --accent-emphasis: #0969da;
   --accent-hover: #0860ca;
   --accent-active: #0550ae;
   --primary: #0969da;
   --primary-hover: #0860ca;
-  --success: #1a7f37;
+  --success: #197b35;
   --danger: #cf222e;
   --danger-face: #cf222e;
   --danger-face-hover: #a40e26;
   --danger-hover: #a40e26;
-  --caution: #9a6700;
-  --ai: #8250df;
+  --caution: #916100;
+  --ai: #7d4dd7;
   --ai-face: #8250df;
   --ai-face-hover: #6639ba;
   --pull-face: #9a6700;
@@ -161,10 +161,10 @@ html[data-theme='gruvbox-dark'] {
   --accent-emphasis: #458588;
   --accent-hover: #93b3a7;
   --accent-active: #458588;
-  --primary: #458588;
+  --primary: #3d7578;
   --primary-hover: #83a598;
   --success: #b8bb26;
-  --danger: #fb4934;
+  --danger: #fb5744;
   --danger-face: #cc241d;
   --danger-face-hover: #9d0006;
   --danger-hover: #cc241d;
@@ -172,9 +172,9 @@ html[data-theme='gruvbox-dark'] {
   --ai: #d3869b;
   --ai-face: #8f3f71;
   --ai-face-hover: #723059;
-  --pull-face: #b57614;
+  --pull-face: #966111;
   --pull-face-hover: #9d6610;
-  --push-face: #79740e;
+  --push-face: #736f0e;
   --push-face-hover: #65610b;
   --chip-face: #32302f;
   --bg-selected-hover: #076678;
@@ -227,25 +227,25 @@ html[data-theme='gruvbox-light'] {
   --border: #d5c4a1;
   --border-subtle: #ece2c9;
   --text: #3c3836;
-  --text-muted: #7c6f64;
+  --text-muted: #5a5048;
   --accent: #076678;
   --accent-emphasis: #076678;
   --accent-hover: #065a6a;
   --accent-active: #044d59;
   --primary: #076678;
   --primary-hover: #065a6a;
-  --success: #79740e;
+  --success: #57530a;
   --danger: #9d0006;
   --danger-face: #9d0006;
   --danger-face-hover: #7c0005;
   --danger-hover: #7c0005;
-  --caution: #b57614;
-  --ai: #8f3f71;
+  --caution: #704a0d;
+  --ai: #7f3865;
   --ai-face: #8f3f71;
   --ai-face-hover: #723059;
-  --pull-face: #b57614;
+  --pull-face: #966111;
   --pull-face-hover: #9d6610;
-  --push-face: #79740e;
+  --push-face: #736f0e;
   --push-face-hover: #65610b;
   --chip-face: #f9f5d7;
   --bg-selected-hover: #065a6a;
@@ -298,25 +298,25 @@ html[data-theme='nord'] {
   --border: #434c5e;
   --border-subtle: #363d4a;
   --text: #d8dee9;
-  --text-muted: #8793a7;
+  --text-muted: #a7b0bf;
   --accent: #88c0d0;
   --accent-emphasis: #5e81ac;
   --accent-hover: #98cadd;
   --accent-active: #5e81ac;
-  --primary: #5e81ac;
+  --primary: #506d92;
   --primary-hover: #6f8fb8;
   --success: #a3be8c;
-  --danger: #bf616a;
-  --danger-face: #bf616a;
+  --danger: #d9a1a6;
+  --danger-face: #a6545c;
   --danger-face-hover: #a54f56;
   --danger-hover: #a54f56;
   --caution: #ebcb8b;
-  --ai: #b48ead;
+  --ai: #c5a6bf;
   --ai-face: #8a5c82;
   --ai-face-hover: #7b5273;
-  --pull-face: #c7a76a;
+  --pull-face: #7f6a43;
   --pull-face-hover: #b4945c;
-  --push-face: #8ba473;
+  --push-face: #617250;
   --push-face-hover: #7c9566;
   --chip-face: #434c5e;
   --bg-selected-hover: #4c566a;
@@ -369,7 +369,7 @@ html[data-theme='one-dark'] {
   --border: #3e4451;
   --border-subtle: #333842;
   --text: #abb2bf;
-  --text-muted: #7f848e;
+  --text-muted: #90949d;
   --accent: #61afef;
   --accent-emphasis: #4d9fdc;
   --accent-hover: #74bbf3;
@@ -377,8 +377,8 @@ html[data-theme='one-dark'] {
   --primary: #4d9fdc;
   --primary-hover: #61afef;
   --success: #98c379;
-  --danger: #e06c75;
-  --danger-face: #be5046;
+  --danger: #e2727b;
+  --danger-face: #c86a61;
   --danger-face-hover: #a54242;
   --danger-hover: #be5046;
   --caution: #e5c07b;
@@ -436,29 +436,29 @@ html[data-theme='one-light'] {
   --bg-header: #f0f0f1;
   --bg-inset: #e8e8e9;
   --bg-hover: rgba(56, 58, 66, 0.08);
-  --bg-selected: #4078f2;
+  --bg-selected: #3a6ddb;
   --border: #d9d9db;
   --border-subtle: #e8e8e9;
   --text: #383a42;
-  --text-muted: #6f7179;
+  --text-muted: #65676e;
   --accent: #4078f2;
   --accent-emphasis: #4078f2;
   --accent-hover: #3668da;
   --accent-active: #2c56b8;
-  --primary: #4078f2;
+  --primary: #3b6fe1;
   --primary-hover: #3668da;
-  --success: #50a14f;
-  --danger: #e45649;
-  --danger-face: #e45649;
+  --success: #397439;
+  --danger: #b14338;
+  --danger-face: #c84c40;
   --danger-face-hover: #c94034;
   --danger-hover: #c94034;
-  --caution: #c18401;
+  --caution: #8b5f01;
   --ai: #a626a4;
   --ai-face: #a626a4;
   --ai-face-hover: #8b1f89;
-  --pull-face: #c18401;
+  --pull-face: #9f6d01;
   --pull-face-hover: #a87301;
-  --push-face: #4a9a49;
+  --push-face: #40853f;
   --push-face-hover: #3e8a3d;
   --chip-face: #ffffff;
   --bg-selected-hover: #3668da;
@@ -511,7 +511,7 @@ html[data-theme='everforest-dark'] {
   --border: #475258;
   --border-subtle: #3d484d;
   --text: #d3c6aa;
-  --text-muted: #93a297;
+  --text-muted: #9faca3;
   --accent: #7fbbb3;
   --accent-emphasis: #5f9a92;
   --accent-hover: #8cc4bc;
@@ -519,8 +519,8 @@ html[data-theme='everforest-dark'] {
   --primary: #7fbbb3;
   --primary-hover: #8cc4bc;
   --success: #a7c080;
-  --danger: #e67e80;
-  --danger-face: #dd6f71;
+  --danger: #ea9193;
+  --danger-face: #e38789;
   --danger-face-hover: #c1585c;
   --danger-hover: #c1585c;
   --caution: #dbbc7f;
@@ -578,29 +578,29 @@ html[data-theme='everforest-light'] {
   --bg-header: #e6e2d0;
   --bg-inset: #ddd9c5;
   --bg-hover: rgba(92, 106, 114, 0.1);
-  --bg-selected: #2f7fa9;
+  --bg-selected: #2b759c;
   --border: #d1cdb8;
   --border-subtle: #e2dfcc;
-  --text: #5c6a72;
-  --text-muted: #829181;
+  --text: #536067;
+  --text-muted: #576056;
   --accent: #3a94c5;
   --accent-emphasis: #2f7fa9;
   --accent-hover: #3490be;
   --accent-active: #2f7fa9;
-  --primary: #2f7fa9;
+  --primary: #2b759c;
   --primary-hover: #2a739a;
-  --success: #8da101;
-  --danger: #e04e4a;
-  --danger-face: #e04e4a;
+  --success: #586401;
+  --danger: #a43936;
+  --danger-face: #c14340;
   --danger-face-hover: #c43e3b;
   --danger-hover: #c43e3b;
-  --caution: #dfa000;
-  --ai: #df69ba;
+  --caution: #7a5800;
+  --ai: #8e4376;
   --ai-face: #8f3f71;
   --ai-face-hover: #7d3763;
-  --pull-face: #b38100;
+  --pull-face: #8e6600;
   --pull-face-hover: #9c7100;
-  --push-face: #6f8001;
+  --push-face: #657401;
   --push-face-hover: #5f6e01;
   --chip-face: #f5f2e3;
   --bg-selected-hover: #2a739a;
@@ -661,8 +661,8 @@ html[data-theme='dracula'] {
   --primary: #bd93f9;
   --primary-hover: #ca9ffa;
   --success: #50fa7b;
-  --danger: #ff5555;
-  --danger-face: #e04949;
+  --danger: #ff5858;
+  --danger-face: #e66d6d;
   --danger-face-hover: #c53f3f;
   --danger-hover: #e04949;
   --caution: #f1fa8c;
@@ -724,25 +724,25 @@ html[data-theme='solarized-dark'] {
   --border: #0a4a5c;
   --border-subtle: #063540;
   --text: #93a1a1;
-  --text-muted: #657b83;
+  --text-muted: #8c9da2;
   --accent: #268bd2;
   --accent-emphasis: #1a6fac;
   --accent-hover: #3595db;
   --accent-active: #1a6fac;
   --primary: #1a6fac;
   --primary-hover: #268bd2;
-  --success: #859900;
-  --danger: #dc322f;
-  --danger-face: #d3362f;
+  --success: #91a318;
+  --danger: #e87977;
+  --danger-face: #d0352e;
   --danger-face-hover: #b52a27;
   --danger-hover: #b52a27;
-  --caution: #b58900;
-  --ai: #d33682;
+  --caution: #bc9519;
+  --ai: #e277ab;
   --ai-face: #b52d6f;
   --ai-face-hover: #9c2763;
-  --pull-face: #b58900;
+  --pull-face: #8f6c00;
   --pull-face-hover: #9a7400;
-  --push-face: #6d7e00;
+  --push-face: #677700;
   --push-face-hover: #5c6b00;
   --chip-face: #0a4252;
   --bg-selected-hover: #0e5569;
@@ -794,26 +794,26 @@ html[data-theme='solarized-light'] {
   --bg-selected: #1a6fac;
   --border: #dbd4bf;
   --border-subtle: #eee8d5;
-  --text: #586e75;
-  --text-muted: #657b83;
+  --text: #51666d;
+  --text-muted: #53656b;
   --accent: #1a6fac;
   --accent-emphasis: #1a6fac;
   --accent-hover: #17619a;
   --accent-active: #134f7f;
   --primary: #1a6fac;
   --primary-hover: #17619a;
-  --success: #859900;
-  --danger: #dc322f;
-  --danger-face: #dc322f;
+  --success: #5b6900;
+  --danger: #ba2a27;
+  --danger-face: #d3302d;
   --danger-face-hover: #c42a28;
   --danger-hover: #c42a28;
-  --caution: #b58900;
-  --ai: #d33682;
+  --caution: #7c5e00;
+  --ai: #b02d6c;
   --ai-face: #bd2f76;
   --ai-face-hover: #a02762;
-  --pull-face: #b58900;
+  --pull-face: #8f6c00;
   --pull-face-hover: #9a7400;
-  --push-face: #6d7e00;
+  --push-face: #677700;
   --push-face-hover: #5c6b00;
   --chip-face: #fdf6e3;
   --bg-selected-hover: #17619a;
@@ -875,7 +875,7 @@ html[data-theme='tokyo-night'] {
   --primary-hover: #7aa2f7;
   --success: #9ece6a;
   --danger: #f7768e;
-  --danger-face: #db4b4b;
+  --danger-face: #dd5656;
   --danger-face-hover: #c04343;
   --danger-hover: #db4b4b;
   --caution: #e0af68;
@@ -1036,6 +1036,11 @@ select {
   border-radius: 6px;
   padding: 5px 8px;
   width: 100%;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  width: auto;
 }
 
 input:focus,
@@ -1287,7 +1292,7 @@ html[data-wco] .titlebar {
 }
 
 .titlebar-item[aria-expanded='true'] {
-  background: var(--bg-active, var(--bg-hover));
+  background: var(--bg-hover);
   color: var(--accent);
 }
 
@@ -1352,9 +1357,11 @@ html[data-wco] .titlebar {
   white-space: nowrap;
   padding: 0 4px;
   cursor: default;
+  overflow: hidden;
 }
 
-.route-branch {
+.route-branch,
+.route-remote {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1409,7 +1416,7 @@ html[data-wco] .titlebar {
   left: 0;
   z-index: 50;
   min-width: 320px;
-  max-height: 480px;
+  max-height: min(480px, calc(100vh - 100px));
   overflow-y: auto;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -1556,6 +1563,14 @@ html[data-wco] .titlebar {
   border-right: 1px solid var(--border);
   background: var(--bg-panel);
   min-height: 0;
+}
+
+.queue-col:empty {
+  display: none;
+}
+
+.queue-col:empty + .resizer {
+  display: none;
 }
 
 .main-pane {
@@ -1903,10 +1918,6 @@ body.desk-resizing .main-pane {
   padding: 0 6px;
 }
 
-/* The Install row above the script list: the same two-line row idiom as a
-   script, plus the desk's one caution state. The check is advisory, so the
-   tint colours the row rather than disabling the ▶ beside it or the Run
-   buttons below it. */
 .script-install {
   display: flex;
   flex-direction: column;
@@ -1926,7 +1937,6 @@ body.desk-resizing .main-pane {
   min-width: 26px;
 }
 
-/* 26px of button plus the 8px gap: the note lines up under the script name. */
 .script-install-note {
   margin: 0 0 0 34px;
   font-size: 11px;
@@ -2083,6 +2093,12 @@ body.desk-resizing .main-pane {
   justify-content: center;
 }
 
+.commit-tray .commit-actions .btn {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.3;
+}
+
 .commit-field {
   position: relative;
 }
@@ -2092,13 +2108,11 @@ body.desk-resizing .main-pane {
 }
 
 .length-warning {
-  position: absolute;
-  right: 8px;
-  top: -18px;
+  display: block;
+  text-align: right;
   font-size: 11px;
   color: var(--caution);
-  background: var(--bg-panel);
-  padding: 0 4px;
+  margin-top: 2px;
 }
 
 .description {
@@ -2605,7 +2619,7 @@ select {
 .content {
   padding: 0 10px;
   white-space: pre-wrap;
-  word-break: break-all;
+  overflow-wrap: anywhere;
   user-select: text;
   vertical-align: top;
 }
@@ -2651,6 +2665,7 @@ select {
 
 
 .commit-row {
+  position: relative;
   display: flex;
   gap: 8px;
   padding: 8px 10px;
@@ -2690,6 +2705,9 @@ select {
 .commit-row .commit-row-actions {
   opacity: 0;
   transition: opacity var(--motion-instant) ease-out;
+  position: absolute;
+  right: 10px;
+  top: 8px;
 }
 
 .commit-row:hover .commit-row-actions,
@@ -2782,7 +2800,7 @@ select {
 }
 
 .commit-files {
-  flex: 0 0 280px;
+  flex: 0 0 min(280px, 40%);
   border-right: 1px solid var(--border);
   overflow-y: auto;
   background: var(--bg-panel);
@@ -2850,6 +2868,10 @@ body.desk-resizing.desk-resizing-row {
 .terminal-repo {
   font-weight: 400;
   color: var(--text-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .terminal-exit,
@@ -2861,6 +2883,12 @@ body.desk-resizing.desk-resizing-row {
 
 .terminal-error {
   color: var(--danger);
+  display: inline-block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
 }
 
 .terminal-actions {
@@ -2968,6 +2996,13 @@ body.desk-resizing.desk-resizing-row {
   color: var(--text-muted);
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
+}
+
+.status-bar > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .status-item.busy {
@@ -3090,6 +3125,7 @@ body.desk-resizing.desk-resizing-row {
 
 .dialog-foot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   padding: 12px 16px;
@@ -3146,6 +3182,7 @@ body.desk-resizing.desk-resizing-row {
 
 .row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -3175,9 +3212,11 @@ body.desk-resizing.desk-resizing-row {
 
 .clone-tabs {
   display: flex;
-  gap: 2px;
+  gap: 4px;
   border-bottom: 1px solid var(--border);
   margin-bottom: 12px;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .clone-tab {
@@ -3187,15 +3226,20 @@ body.desk-resizing.desk-resizing-row {
   color: var(--text-muted);
   cursor: pointer;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
-  padding: 6px 10px 5px;
+  padding: 8px 12px 7px;
   margin-bottom: -1px;
   white-space: nowrap;
 }
 
 .clone-tab:hover {
   color: var(--text);
+}
+
+.clone-tab:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .clone-tab.active {
@@ -3206,15 +3250,10 @@ body.desk-resizing.desk-resizing-row {
 .remote-pane {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   margin-bottom: 12px;
 }
 
-/* The pane is two bands: finding a repository, then arranging the answer.
-   The field used to share one line with the chips, the ordering and the
-   reload — and a `width: 100%` select on that line (every input in the app
-   takes it from the base rule) left the query a sliver at the corner. Now
-   the query owns the whole first row. */
 .remote-search-row {
   position: relative;
   display: flex;
@@ -3228,8 +3267,6 @@ body.desk-resizing.desk-resizing-row {
   padding: 6px 34px 6px 28px;
 }
 
-/* The field carries its own clear button; the engine’s decoration would put
-   a second one in the same place. */
 .remote-search::-webkit-search-cancel-button,
 .remote-search::-webkit-search-decoration {
   -webkit-appearance: none;
@@ -3251,15 +3288,10 @@ body.desk-resizing.desk-resizing-row {
   transition: color var(--motion-instant) ease-out;
 }
 
-/* The magnifier takes the accent with the caret: the field says it is the one
-   thing listening, and nothing else has to move to say so. */
 .remote-search-row:focus-within .remote-search-icon {
   color: var(--accent);
 }
 
-/* One fixed slot at the trailing edge — the spinner while a query is in the
-   air, the clear button once the field has text — that never changes size
-   going from one to the other. */
 .remote-search-status {
   position: absolute;
   right: 4px;
@@ -3279,11 +3311,11 @@ body.desk-resizing.desk-resizing-row {
   height: 24px;
   padding: 0;
   border: none;
-  border-radius: 5px;
+  border-radius: 6px;
   background: none;
   color: var(--text-muted);
   font: inherit;
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1;
   cursor: pointer;
   transition:
@@ -3296,7 +3328,6 @@ body.desk-resizing.desk-resizing-row {
   color: var(--text);
 }
 
-/* Press answers in color, never position: the row’s geometry holds. */
 .remote-search-clear:active {
   background: var(--bg-hover);
 }
@@ -3309,12 +3340,10 @@ body.desk-resizing.desk-resizing-row {
 
 .remote-filter-row {
   display: flex;
-  gap: 8px;
-  align-items: center;
+  flex-direction: column;
+  gap: 6px;
 }
 
-/* Ordering and reload arrange the answer rather than widen it, so they keep
-   the far edge of the secondary band. */
 .remote-filter-actions {
   flex: 0 0 auto;
   margin-left: auto;
@@ -3323,8 +3352,25 @@ body.desk-resizing.desk-resizing-row {
   align-items: center;
 }
 
-/* What the query found. Tabular digits so the label does not resize itself
-   as the count moves, and it is aria-live so the answer is not only paint. */
+.remote-search {
+  width: 100%;
+  min-width: 0;
+}
+
+.remote-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.remote-controls-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .remote-count {
   color: var(--text-muted);
   font-size: 11.5px;
@@ -3332,16 +3378,15 @@ body.desk-resizing.desk-resizing-row {
   white-space: nowrap;
 }
 
-/* All / Public / Private visibility chips in the pane’s secondary band. */
 .repo-filter-chips {
   flex: 0 0 auto;
   display: flex;
-  gap: 4px;
+  gap: 6px;
 }
 
 .chip-toggle {
   font: inherit;
-  font-size: 11px;
+  font-size: 11.5px;
   display: inline-flex;
   align-items: center;
   min-height: 24px;
@@ -3350,7 +3395,7 @@ body.desk-resizing.desk-resizing-row {
   background: var(--bg);
   color: var(--text-muted);
   cursor: pointer;
-  padding: 2px 10px;
+  padding: 4px 12px;
   transition:
     background-color var(--motion-instant) ease-out,
     border-color var(--motion-instant) ease-out,
@@ -3362,8 +3407,6 @@ body.desk-resizing.desk-resizing-row {
   color: var(--text);
 }
 
-/* A selected chip wears the app’s one selection surface and its ink, exactly
-   like a picked row: dark ink on the accent blue fails contrast at 11px. */
 .chip-toggle.active {
   background: var(--bg-selected);
   border-color: var(--bg-selected);
@@ -3390,9 +3433,7 @@ body.desk-resizing.desk-resizing-row {
 }
 
 .remote-list {
-  /* A couple more rows of browsing than the old single-line toolbar allowed;
-     the dialog body scrolls if the window is short. */
-  max-height: 300px;
+  max-height: 340px;
   overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -3400,10 +3441,6 @@ body.desk-resizing.desk-resizing-row {
   background: var(--bg);
 }
 
-/* The first page of a pane has nowhere to put its rows yet, and an empty box
-   reads as "no repositories" where the truth is "not yet" — three quiet bars
-   hold the shape of the list while the field spins. Static, like the rest of
-   this dialog: the pending state belongs to the field, not to a shimmer. */
 .remote-skeleton {
   height: 14px;
   margin: 6px 8px;
@@ -3431,11 +3468,16 @@ body.desk-resizing.desk-resizing-row {
   cursor: pointer;
   font: inherit;
   text-align: left;
-  padding: 5px 8px;
+  padding: 7px 10px;
 }
 
 .remote-repo:hover {
   background: var(--bg-hover);
+}
+
+.remote-repo:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .remote-repo.picked {
@@ -3445,6 +3487,10 @@ body.desk-resizing.desk-resizing-row {
 
 .remote-repo.picked:hover {
   background: var(--bg-selected-hover);
+}
+
+.remote-repo.picked:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--row-on-accent);
 }
 
 .remote-repo.picked .remote-repo-owner,
@@ -3571,8 +3617,13 @@ img.account-avatar {
 }
 
 .signin-browser {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+.signin-browser .btn {
+  justify-content: center;
 }
 
 .signin-setup {
@@ -3885,6 +3936,12 @@ img.account-avatar {
 .empty-state {
   flex: 1 1 auto;
   display: flex;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.empty-state > :first-child {
+  margin: auto;
 }
 
 .onboarding {
@@ -3909,6 +3966,7 @@ img.account-avatar {
   gap: 10px;
   justify-content: center;
   margin: 18px 0 14px;
+  flex-wrap: wrap;
 }
 
 .toasts {
@@ -3919,6 +3977,9 @@ img.account-avatar {
   flex-direction: column;
   gap: 8px;
   z-index: 200;
+  max-height: calc(100vh - 60px);
+  overflow-y: auto;
+  overflow-x: hidden;
   max-width: 420px;
 }
 
@@ -3934,19 +3995,22 @@ img.account-avatar {
 }
 
 .toast.error {
-  background: var(--del-bg);
+  background-color: var(--bg-panel);
+  background-image: linear-gradient(var(--del-bg), var(--del-bg));
   border-color: color-mix(in srgb, var(--danger) 35%, var(--border));
   color: var(--del-text);
 }
 
 .toast.success {
-  background: var(--add-bg);
+  background-color: var(--bg-panel);
+  background-image: linear-gradient(var(--add-bg), var(--add-bg));
   border-color: color-mix(in srgb, var(--success) 35%, var(--border));
   color: var(--add-text);
 }
 
 .toast.info {
-  background: var(--hunk-bg);
+  background-color: var(--bg-panel);
+  background-image: linear-gradient(var(--hunk-bg), var(--hunk-bg));
   border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
   color: var(--hunk-text);
 }
@@ -3997,8 +4061,8 @@ img.account-avatar {
 }
 
 .diff-table.split .content.side {
-  width: calc(50% - 48px);
-  max-width: calc(50% - 48px);
+  width: calc(50% - 54px);
+  max-width: calc(50% - 54px);
   overflow-wrap: anywhere;
 }
 
@@ -4103,7 +4167,7 @@ img.account-avatar {
 .model-stage {
   position: relative;
   flex: 1 1 auto;
-  min-height: 320px;
+  min-height: min(320px, 100%);
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -4176,10 +4240,6 @@ img.account-avatar {
 .context-menu {
   position: fixed;
   -webkit-app-region: no-drag;
-  /* The app's top layer: above the popovers (50), dialog scrims (100), the
-     toast stack (200) and everything else — the menu rides a portal on
-     <body> (see ContextMenu.tsx), so this z-index competes in the root
-     stacking context and always wins. */
   z-index: 1000;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -4206,17 +4266,11 @@ img.account-avatar {
   overflow-y: auto;
 }
 
-/* Menu labels carry repository paths (the Ignore submenu's folder and
-   extension rules); a long unbroken token must wrap inside the menu's
-   max-width instead of spilling past it and getting clipped. `anywhere`
-   also lets such a token break where plain word-wrap would not. The
-   shortcut-hint span keeps its nowrap: it never carries a path. */
 .context-menu .popover-item > span:not(.menu-accel),
 .context-menu .menu-heading {
   overflow-wrap: anywhere;
 }
 
-/* Group heading inside a context menu — a label, not an action. */
 .menu-heading {
   color: var(--text-muted);
   font-size: 11px;
@@ -4703,7 +4757,7 @@ img.account-avatar {
 }
 
 .repo-dirty.clean {
-  color: var(--text-muted, #57606a);
+  color: var(--text-muted);
 }
 
 .app-banner {
@@ -4834,7 +4888,7 @@ img.account-avatar {
 
 .update-progress {
   height: 6px;
-  border-radius: 3px;
+  border-radius: 999px;
   background: var(--bg-header);
   border: 1px solid var(--border);
   overflow: hidden;
@@ -4843,9 +4897,11 @@ img.account-avatar {
 
 .update-progress-fill {
   height: 100%;
+  width: 100%;
   background: var(--success);
-  border-radius: 3px;
-  transition: width 0.4s ease;
+  border-radius: 999px;
+  transform-origin: left center;
+  transition: transform 0.4s ease;
 }
 
 .diff-line.split-row td {
@@ -4870,6 +4926,10 @@ img.account-avatar {
   gap: 6px;
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.toast-text {
+  overflow-wrap: anywhere;
 }
 
 .toast-buttons {
@@ -5019,9 +5079,9 @@ img.account-avatar {
 .repo-manager-row,
 .repo-group-row {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) 150px 92px 58px 96px 46px;
+  grid-template-columns: 24px minmax(0, 1fr) 118px 78px 56px 84px 40px;
   align-items: center;
-  column-gap: 12px;
+  column-gap: 10px;
   padding: 0 10px;
 }
 
@@ -5360,6 +5420,10 @@ img.account-avatar {
     --queue-w: 290px;
     --tray-w: 260px;
   }
+
+  .kbd-hint {
+    display: none;
+  }
 }
 
 @media (max-width: 980px) {
@@ -5371,22 +5435,31 @@ img.account-avatar {
     display: none;
   }
 
+  .body {
+    overflow-y: auto;
+  }
+
   .queue-col {
     flex: 0 0 auto;
-    max-height: 38%;
+    max-height: min(38%, 200px);
     border-right: none;
     border-bottom: 1px solid var(--border);
   }
 
+  .main-pane {
+    flex: 1 1 0;
+    min-height: 200px;
+  }
+
   .commit-tray {
     flex: 0 0 auto;
-    max-height: 46%;
+    max-height: min(46%, 240px);
     border-left: none;
     border-top: 1px solid var(--border);
     overflow-y: auto;
   }
 
-  .commit-field .description {
+  .commit-field + .description {
     min-height: 54px;
     flex-shrink: 1;
     resize: vertical;
@@ -5698,18 +5771,19 @@ img.account-avatar {
 
 .emoji-popover {
   position: absolute;
-  bottom: calc(100% + 6px);
+  top: calc(100% + 6px);
+  bottom: auto;
   left: 0;
   z-index: 40;
   display: grid;
   grid-template-columns: repeat(8, 1fr);
   gap: 2px;
   padding: 6px;
-  background: var(--bg-popover, var(--bg-header));
+  background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
-  width: 264px;
+  box-shadow: var(--shadow);
+  width: min(264px, calc(var(--tray-w, 300px) - 40px));
 }
 
 .emoji-cell {
@@ -5723,7 +5797,7 @@ img.account-avatar {
 }
 
 .emoji-cell:hover {
-  background: var(--bg-hover, rgb(255 255 255 / 10%));
+  background: var(--bg-hover);
 }
 
 .coauthor-add {
@@ -5752,8 +5826,8 @@ img.account-avatar {
 
 .chip.active {
   color: var(--text);
-  border-color: var(--accent, var(--border));
-  background: color-mix(in srgb, var(--accent, #888) 18%, var(--bg-header));
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg-header));
 }
 
 .check-mark {
@@ -5790,7 +5864,7 @@ img.account-avatar {
 }
 
 .diff-view mark {
-  background: color-mix(in srgb, var(--accent, #fc0) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
   color: inherit;
   border-radius: 2px;
 }
@@ -5802,7 +5876,7 @@ img.account-avatar {
   border-radius: 6px;
   margin-top: 4px;
   overflow: hidden;
-  background: var(--bg-popover, var(--bg-header));
+  background: var(--bg);
 }
 
 .summary-suggest-item {
@@ -5819,7 +5893,7 @@ img.account-avatar {
 
 .summary-suggest-item.active,
 .summary-suggest-item:hover {
-  background: color-mix(in srgb, var(--accent, #888) 20%, transparent);
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
 .shortcuts-grid {
@@ -5848,7 +5922,7 @@ img.account-avatar {
 }
 
 .shortcut-row kbd {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--mono);
   font-size: 11px;
   border: 1px solid var(--border);
   border-bottom-width: 2px;
@@ -5925,12 +5999,12 @@ img.account-avatar {
 }
 
 .reflog-sha {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--mono);
   color: var(--text-muted);
 }
 
 .reflog-ref {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--mono);
   font-size: 11px;
   color: var(--text-muted);
   white-space: nowrap;
@@ -5966,7 +6040,7 @@ img.account-avatar {
 }
 
 .submodule-sha {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--mono);
   color: var(--text-muted);
 }
 
@@ -5976,7 +6050,7 @@ img.account-avatar {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-mono, monospace);
+  font-family: var(--mono);
 }
 
 .submodule-describe {
@@ -6035,7 +6109,7 @@ img.account-avatar {
   gap: 4px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: var(--bg-input);
+  background: var(--bg);
   color: var(--text);
   font-size: 11.5px;
   padding: 2px 10px;
@@ -6044,15 +6118,15 @@ img.account-avatar {
 }
 
 .head-checks-chip.ok {
-  color: var(--green, #2da44e);
+  color: var(--success);
 }
 
 .head-checks-chip.warn {
-  color: var(--yellow, #bf8700);
+  color: var(--caution);
 }
 
 .head-checks-chip.bad {
-  color: var(--red, #cf222e);
+  color: var(--danger);
 }
 
 .secret-scan-item {
@@ -6132,7 +6206,7 @@ img.account-avatar {
   word-break: break-word;
   border-radius: 8px;
   padding: 6px 10px;
-  background: var(--bg-input);
+  background: var(--bg-inset);
   border: 1px solid var(--border);
 }
 
@@ -6234,11 +6308,11 @@ img.account-avatar {
 .image-onion-stack img {
   grid-area: 1 / 1;
   width: 100%;
-  max-height: 65vh;
+  height: 65vh;
   object-fit: contain;
   border: 1px solid var(--border);
   border-radius: 4px;
-  background: var(--bg-input);
+  background: var(--bg-inset);
 }
 
 .image-swipe input[type='range'],
@@ -6281,7 +6355,7 @@ img.account-avatar {
 }
 
 .gh-row-clickable:hover {
-  background: var(--bg-hover, rgba(255, 255, 255, 0.06));
+  background: var(--bg-hover);
 }
 
 .issue-detail {
@@ -6293,6 +6367,7 @@ img.account-avatar {
 .issue-detail-title {
   margin: 0;
   font-size: 15px;
+  font-weight: 600;
 }
 
 .issue-detail-meta {
@@ -6307,7 +6382,7 @@ img.account-avatar {
   border: 1px solid var(--border);
   border-radius: 4px;
   padding: 10px 12px;
-  background: var(--bg-input, rgba(0, 0, 0, 0.15));
+  background: var(--bg-inset);
 }
 
 .md-body {
@@ -6328,23 +6403,24 @@ img.account-avatar {
 .md-body .md-quote {
   margin: 6px 0;
   padding: 4px 10px;
-  border-left: 3px solid var(--border);
-  opacity: 0.85;
+  border-radius: 4px;
+  background: var(--bg-inset);
+  opacity: 0.9;
 }
 
 .md-body .md-code {
   margin: 6px 0;
   padding: 8px 10px;
   border-radius: 4px;
-  background: var(--bg-code, rgba(0, 0, 0, 0.3));
+  background: var(--bg-panel);
   overflow-x: auto;
   font-size: 12px;
 }
 
 .md-body code {
   padding: 1px 4px;
-  border-radius: 3px;
-  background: var(--bg-code, rgba(0, 0, 0, 0.3));
+  border-radius: 4px;
+  background: var(--bg-panel);
   font-size: 11.5px;
 }
 
@@ -6399,7 +6475,6 @@ img.account-avatar {
   padding: 8px 10px;
   border-radius: 4px;
   border: 1px solid var(--border);
-  background: var(--bg-input, rgba(0, 0, 0, 0.15));
   color: inherit;
 }
 
@@ -6410,7 +6485,7 @@ img.account-avatar {
   border-radius: 4px;
   max-height: 160px;
   overflow-y: auto;
-  background: var(--bg-panel, #222);
+  background: var(--bg-panel);
 }
 
 .mention-item {
@@ -6424,7 +6499,7 @@ img.account-avatar {
 }
 
 .mention-item:hover {
-  background: var(--bg-hover, rgba(255, 255, 255, 0.08));
+  background: var(--bg-hover);
 }
 
 .issue-comment-actions {
@@ -6474,7 +6549,6 @@ img.account-avatar {
   padding: 4px 8px;
   border-radius: 4px;
   border: 1px solid var(--border);
-  background: var(--bg-input, rgba(0, 0, 0, 0.15));
   color: inherit;
 }
 

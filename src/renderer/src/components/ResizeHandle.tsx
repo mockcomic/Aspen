@@ -68,6 +68,19 @@ export function ResizeHandle({
     return measured ?? width ?? range.def
   }
 
+  const clampToRoom = (value: number, start: number): number => {
+    const el = ref.current
+    if (el === null) return clampWidth(value, range)
+    const shrink =
+      side === 'prev' ? el.nextElementSibling : el.previousElementSibling
+    if (!(shrink instanceof HTMLElement)) return clampWidth(value, range)
+    const box = shrink.getBoundingClientRect()
+    const size = direction === 'vertical' ? box.height : box.width
+    const minShrink = direction === 'vertical' ? 160 : 280
+    const room = start + (size - minShrink)
+    return clampWidth(Math.min(value, Math.max(room, range.min)), range)
+  }
+
   useEffect(() => {
     return () => {
       document.body.classList.remove('desk-resizing', 'desk-resizing-row')
@@ -91,7 +104,7 @@ export function ResizeHandle({
     const now = direction === 'vertical' ? e.clientY : e.clientX
     const delta = now - d.startCoord
     const raw = side === 'prev' ? d.startWidth + delta : d.startWidth - delta
-    d.lastWidth = clampWidth(raw, range)
+    d.lastWidth = clampToRoom(raw, d.startWidth)
     apply(d.lastWidth)
   }
 
@@ -118,8 +131,9 @@ export function ResizeHandle({
     if (!increase && !decrease) return
     e.preventDefault()
     const step = (increase ? 1 : -1) * (e.shiftKey ? KEY_STEP_FAST : KEY_STEP)
-    const raw = side === 'prev' ? currentWidth() + step : currentWidth() - step
-    const next = clampWidth(raw, range)
+    const start = currentWidth()
+    const raw = side === 'prev' ? start + step : start - step
+    const next = clampToRoom(raw, start)
     apply(next)
     onCommit(next)
   }

@@ -118,7 +118,7 @@ export async function updateFromDefaultBranch(repoPath: string): Promise<string>
   if (target === current) {
     throw new Error(`"${current}" is already the default branch you are on.`)
   }
-  return await mergeBranch(repoPath, target)
+  return await mergeBranch(repoPath, target, 'origin')
 }
 
 export async function squashMergeBranch(
@@ -169,7 +169,7 @@ export async function rebaseBranch(
     throw new Error(`"${trimmed}" is already the branch you are on.`)
   }
   try {
-    const r = await execGit(['rebase', ref], {
+    const r = await execGit(['rebase', '--', ref], {
       cwd: repoPath,
       timeoutMs: 300_000
     })
@@ -225,7 +225,7 @@ export async function checkoutCommit(
 
   if (dirty && strategy === 'move-to-new-branch') {
     try {
-      const r = await execGit(['checkout', commit], {
+      const r = await execGit(['checkout', '--end-of-options', commit], {
         cwd: repoPath,
         timeoutMs: 60_000
       })
@@ -237,7 +237,7 @@ export async function checkoutCommit(
         cwd: repoPath,
         timeoutMs: 60_000
       })
-      const r = await execGit(['checkout', commit], {
+      const r = await execGit(['checkout', '--end-of-options', commit], {
         cwd: repoPath,
         timeoutMs: 60_000
       })
@@ -246,7 +246,7 @@ export async function checkoutCommit(
     }
   }
 
-  const r = await execGit(['checkout', commit], {
+  const r = await execGit(['checkout', '--end-of-options', commit], {
     cwd: repoPath,
     timeoutMs: 60_000
   })
@@ -261,10 +261,10 @@ export async function resetToCommit(
   const commit = await verifyCommit(repoPath, sha)
   const args =
     mode === 'hard'
-      ? ['reset', '--hard', commit]
+      ? ['reset', '--hard', '--end-of-options', commit]
       : mode === 'soft'
-        ? ['reset', '--soft', commit]
-        : ['reset', commit]
+        ? ['reset', '--soft', '--end-of-options', commit]
+        : ['reset', '--mixed', '--end-of-options', commit]
   await execGit(args, { cwd: repoPath, timeoutMs: 60_000 })
 }
 
@@ -293,7 +293,7 @@ export async function cherryPickCommits(
   }
 
   try {
-    const r = await execGit(['cherry-pick', ...verified], {
+    const r = await execGit(['cherry-pick', '--end-of-options', ...verified], {
       cwd: repoPath,
       timeoutMs: 300_000
     })

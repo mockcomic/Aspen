@@ -17,7 +17,7 @@ parsing → cancellable request).
 ## Features
 
 - **Repository manager** — add local repos, clone from URL or **from your
-  GitHub/GitLab account** (sign in, browse and search your repositories, pick
+  GitHub, GitLab, Gitea or Bitbucket account** (sign in, browse and search your repositories, pick
   one and clone; folder name and destination suggested by main), recent list,
   remove from the app.
 - **Watch folder** — point the manager at the folder that holds your repos
@@ -28,8 +28,10 @@ parsing → cancellable request).
   on folder changes, and on window focus.
 - **Hosted accounts** — press **Sign in with GitHub** for a one-time device code
   to paste at github.com/login/device (no app registration and no local port
-  needed; a personal access token works too), and sign in to **GitLab** with
-  OAuth PKCE for gitlab.com or a token for self-hosted instances; the Clone
+  needed; a personal access token works too), sign in to **GitLab** with
+  OAuth PKCE for gitlab.com or a token for self-hosted instances, sign in to
+  **Gitea** (gitea.com, Forgejo, Codeberg or your own instance) with OAuth
+  PKCE, and sign in to **Bitbucket** with an OAuth consumer; the Clone
   dialog grows a tab per
   account listing every repository you own, collaborate on, or see through an
   organization, with provider-side search (GitHub's Search API, GitLab's
@@ -257,7 +259,7 @@ is simply never consulted.
    validated strictly; a typed message triggers a replace confirmation first.
 5. The request is cancellable (the button turns into **Cancel**).
 
-## Signing in to GitHub/GitLab
+## Signing in to GitHub, GitLab, Gitea and Bitbucket
 
 Open **Clone a repository → Accounts** (or Preferences → Accounts).
 
@@ -277,20 +279,39 @@ Open **Clone a repository → Accounts** (or Preferences → Accounts).
   `http://127.0.0.1:8765/callback` (authorization code + PKCE — a public
   client, so no secret travels). Access tokens expire after GitLab's
   two hours — Aspen refreshes them silently.
+- **Gitea — browser sign-in (OAuth + PKCE).** The browser opens your instance's
+  authorize page — gitea.com, Forgejo, Codeberg or a self-hosted Gitea — and
+  Aspen catches the redirect on the same loopback callback with a public PKCE
+  client, so no secret travels. The instance must have its built-in OAuth2
+  provider enabled. A Gitea or Forgejo on your own network works the same way:
+  put its address in the instance field — `http://192.168.1.50:3000` is fine,
+  and plain HTTP needs no certificate on a trusted LAN — then sign in with a
+  token (the simplest route, no OAuth app to register) or through the browser.
+  The pull-request desk and the web links (view repository, view branch, new
+  pull request) all follow the instance's own host instead of GitHub's.
+- **Bitbucket — browser sign-in (OAuth consumer).** Bitbucket has no device
+  flow, so you register an OAuth consumer (a Key and a Secret) under your
+  workspace; Aspen runs the authorize redirect on the same loopback callback
+  and exchanges the code with HTTP Basic auth. Bitbucket access tokens are
+  confidential and expire after about two hours — Aspen refreshes them
+  silently.
 - **Token sign-in — works for everything.** A GitHub classic PAT with the
   `repo` scope (or a fine-grained token with repository contents: read —
   enough to browse and clone; publishing needs the `repo` classic scope or
   a fine-grained token with contents: write), or a GitLab PAT with
   `read_api` + `read_user` (`api` to publish). Fill in the optional instance
-  URL to sign a **GitHub Enterprise** or **self-hosted GitLab** server; that
-  is the only way to use a server whose OAuth app you cannot register from
+  URL to sign a **GitHub Enterprise**, **self-hosted GitLab** or **Gitea**
+  server; that is the only way to use a server whose OAuth app you cannot
+  register from
   the app. The token is validated against `/user` before anything is stored,
   then kept encrypted next to the settings file.
 
 GitLab's browser sign-in is the one that needs an application you register
 once: an application, confidential **off**, redirect URI exactly
 `http://127.0.0.1:8765/callback`, scope `api` (that loopback port serves GitLab
-alone). GitHub's device flow needs an OAuth App with *Enable Device Flow* ticked
+alone). Gitea registers an OAuth2 application the same way — with the
+instance's built-in provider enabled — and Bitbucket registers an OAuth
+consumer that hands Aspen a Key and a Secret. GitHub's device flow needs an OAuth App with *Enable Device Flow* ticked
 too, but it ships one — see `src/main/providers/config.ts` — so registering your
 own is optional: do it to have the approval page name Aspen, to keep your
 approvals off the shared app, or to sign in to GitHub Enterprise. Any homepage
@@ -310,7 +331,7 @@ sorting and paging (GitHub's Search API covers your own and your
 organizations' repositories; typed text is also filtered client-side for
 instant feedback). The create/publish dialog grows the same per-account
 tabs plus an **owner** dropdown — your user, plus the organizations
-(GitLab: groups) the token can create repositories in. Every launch
+(GitLab: groups, Gitea: organizations, Bitbucket: workspaces) the token can create repositories in. Every launch
 re-checks stored tokens against the provider: names and avatars refresh,
 and a revoked token signs that account out with a toast. Clones, fetches,
 pulls, pushes and remote branch deletes answer with that stored token by
@@ -384,7 +405,7 @@ src/main/        Electron main process
                  needs-install check (mtime comparison over root-level
                  stats only)
   ai/            commit-agent (system prompt, tags, parser, fetch call)
-  providers/     GitHub & GitLab REST clients (pure mappers), device flow /
+  providers/     GitHub, GitLab, Gitea & Bitbucket REST clients (pure mappers), device flow /
                  PKCE sign-in, token refresh, client-id config
   accounts.ts    signed-account store (encrypted per-account token sidecars)
   settings.ts    JSON settings + safeStorage-encrypted API key

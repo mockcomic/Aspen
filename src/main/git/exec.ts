@@ -13,6 +13,7 @@ export interface GitExecOptions {
   readonly env?: Readonly<Record<string, string>>
   readonly maxOutputBytes?: number
   readonly noDefaults?: boolean
+  readonly signal?: AbortSignal
 }
 
 export interface GitExecResult {
@@ -65,6 +66,11 @@ async function runGitDirect(
   env: NodeJS.ProcessEnv
 ): Promise<GitExecResult> {
   return new Promise<GitExecResult>((resolve, reject) => {
+    if (options.signal?.aborted === true) {
+      reject(new Error(`git ${command} aborted`))
+      return
+    }
+
     const child = spawn('git', [...finalArgs], {
       cwd: options.cwd,
       env,
@@ -85,6 +91,17 @@ async function runGitDirect(
             child.kill()
           }, options.timeoutMs)
         : undefined
+
+    const onAbort =
+      options.signal !== undefined
+        ? () => {
+            killed = 'aborted'
+            child.kill()
+          }
+        : undefined
+    if (onAbort !== undefined && options.signal !== undefined) {
+      options.signal.addEventListener('abort', onAbort, { once: true })
+    }
 
     child.stdout?.on('data', (d: Buffer) => {
       outBytes += d.length
@@ -114,11 +131,17 @@ async function runGitDirect(
 
     child.on('error', err => {
       if (timer !== undefined) clearTimeout(timer)
+      if (onAbort !== undefined && options.signal !== undefined) {
+        options.signal.removeEventListener('abort', onAbort)
+      }
       reject(new Error(`Failed to start git (${command}): ${err.message}`))
     })
 
     child.on('close', code => {
       if (timer !== undefined) clearTimeout(timer)
+      if (onAbort !== undefined && options.signal !== undefined) {
+        options.signal.removeEventListener('abort', onAbort)
+      }
       if (killed !== undefined) {
         reject(new Error(`git ${command} ${killed}`))
         return

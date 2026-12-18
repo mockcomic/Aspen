@@ -94,10 +94,23 @@ typography:
   glyph:
     fontSize: "16px"
     fontWeight: 400
+  heading:
+    fontFamily: "-apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif"
+    fontSize: "15px"
+    fontWeight: 600
+  hero:
+    fontFamily: "-apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif"
+    fontSize: "22px"
+    fontWeight: 600
+  display:
+    fontFamily: "'Cascadia Code', 'Consolas', 'SFMono-Regular', Menlo, monospace"
+    fontSize: "20px"
+    fontWeight: 700
 rounded:
   xxs: "2px"
   xs: "4px"
   sm: "6px"
+  md: "8px"
   overlay: "12px"
   pill: "999px"
 spacing:
@@ -367,6 +380,11 @@ What moves: buttons change face color on hover and press without moving a pixel,
 - **Advisory, never a gate:** the tint colours the Install row and nothing else. ▶ on a script below stays enabled and stays exactly that script, because the user pressed it deliberately; the desk's job is to explain the failure they are about to see, not to intercept it. The check re-runs on every watcher push, so a finished install clears the wash by itself.
 - **Honest about what it can see:** "needs an install" means a dependency section with content, a `workspaces` list, or a `pnpm-workspace.yaml` — an empty `{}` is empty, and a project of only scripts is never tinted. "Current" comes from the manager's own state file, falling back to the `node_modules` directory's mtime, and only against the lockfile of the manager actually in charge; a state file the desk cannot read answers *none*, not *missing*. The comparison is the whole cost: a handful of root-level stats, never a walk of the install tree.
 
+### Shell Desk
+- **Style:** the Scripts desk's file-row idiom, minus the Install row: a 26px `.mini` ▶, the bold script basename over its 11px mono command line, and the chosen terminal's label wearing the counter pill in the section head — the same honesty move the Scripts desk's manager pill makes, because the typed line's quoting belongs to the shell that will actually run it.
+- **Earned, never parked:** the tab joins the rail the moment git sees a `.sh`, `.bat`, or `.cmd` file in the working tree — tracked or untracked, ignored paths excluded — and retires with the last one, exactly like the Scripts desk's package.json rule. A failed listing keeps the tab and explains itself with the retry the package.json error uses.
+- **Honest about the interpreter:** `.sh` files run through `bash` — `./path` when the executable bit is set (the shebang decides), `bash path` when it is not — and `.bat`/`.cmd` files run in the terminal's own shell, quoted for that shell's dialect (PowerShell's call operator, cmd's quoted path). Windows without bash says so on the row, and the press still tries: the terminal explains the failure, the desk never intercepts it. Batch files on macOS/Linux answer the run-by-hand dot instead of a ▶, and a path the shell cannot be told to quote safely answers the same dot.
+
 ### Commit Tray (signature)
 - **Style:** docked panel on `--bg-panel` — 300px default, drag-resizable like the queue — held off the main pane by a 1px hairline; 10px padding, 8px gaps: summary input, description textarea, then the **scope line** — mono, muted, `N of M files · +A −D`, add count in green and delete count in red (git truth colored as git truth) — then Generate (violet) and the full-width Commit Blue verb. With nothing selected the tray reads `0 of N · +0 −0` and the commit button takes its disabled face: the verb never promises what it will not do. Before this install's first commit, while nothing is checked, a single muted hint line sits under the scope line ("Tick a file in the list to include it in this commit."). The tray's **Push joins the desk when it can act** (ahead > 0, or a branch ready to publish) instead of sitting permanently disabled beside Commit.
 
@@ -388,8 +406,9 @@ What moves: buttons change face color on hover and press without moving a pixel,
 - **Keyboard cursors:** the strip's pickers (the repository switcher) keep focus in their inline filter and drive the list with the combobox pattern — `↑`/`↓` step (clamped at the ends), `Home`/`End` jump once the caret is already at the text boundary, `Enter` opens the ringed row, `Esc` closes. The cursor is drawn with the same inset accent border the repository hub uses, never a ground fill, so hover and the keys remain two distinct answers and the ring can sit on the already-active row.
 
 ### Dialogs
-- **Style:** canvas face, hairline border, 12px radius, Float shadow, unblurred scrim; capped at `min(92vw, 640px)` × 88vh, with one documented wide variant — the repository hub at `min(92vw, 720px)`. Anatomy: head on `--bg-panel` with a 14px/600 title, 12×16px padding and a ghost close; scrollable body at 14×16px; foot of right-aligned buttons at 8px gaps, destructive confirmations painting their verb `.btn.primary.destructive`.
-- **Account tabs.** Every dialog that touches hosted accounts (Clone; Create/Publish) reuses one tab strip — a tab per signed-in account spelled `GitHub · login` / `GitLab · login`, an `Accounts` sign-in tab only while none exist, and inline sign-in completion in place. The tab list refreshes on open so sign-ups from inside the dialog appear without a close.
+- **Style:** canvas face, hairline border, 12px radius, Float shadow, unblurred scrim; capped at `min(92vw, 640px)` × 88vh, with two documented wide variants — the repository hub and the Clone dialog at `min(92vw, 720px)`. Anatomy: head on `--bg-panel` with a 14px/600 title, 12×16px padding and a ghost close; scrollable body at 14×16px; foot of right-aligned buttons at 8px gaps, destructive confirmations painting their verb `.btn.primary.destructive`.
+- **Account tabs.** Every dialog that touches hosted accounts (Clone; Create/Publish) reuses one tab strip — a tab per signed-in account spelled `GitHub · login` / `GitLab · login` / `Gitea · login` / `Bitbucket · login`, an `Accounts` sign-in tab only while none exist, and inline sign-in completion in place. The tab list refreshes on open so sign-ups from inside the dialog appear without a close.
+- **Clone pane toolbar.** Inside Clone's account panes the search field takes a full-width row of its own above a controls row — visibility chips left, sort and Refresh right, wrapping as one unit at narrow widths — and the repository list opens at 340px so a picked source reads as a list, not a thicket.
 
 ### Attention dialogs
 - **Style:** the needs-attention surface: a centered `Dialog` (the Dialogs anatomy, nothing new) for states that wait on the user — conflicts that just appeared, a rejected push, a revoked account, an update. Where a ConfirmDialog approves an action about to happen, this one reports a state that already stands, so it always answers with a quiet **Later** alongside the verbs: the desk keeps showing the state (banner, tab badge, status bar) whether or not the prompt is open, and dismissing only defers the question. A conflicts prompt replaces a standing notice — a paused repo outranks an update banner; a notice arriving while conflicts are open falls back to the toast channel.

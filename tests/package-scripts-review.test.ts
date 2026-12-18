@@ -40,6 +40,8 @@ describe('scriptCommandLine — inert quoting only', () => {
     expect(scriptCommandLine({ manager: 'npm' }, 'build: win')).toBe('npm run "build: win"')
     expect(scriptCommandLine({ manager: 'npm' }, 'dev; server')).toBe('npm run "dev; server"')
     expect(scriptCommandLine({ manager: 'npm' }, 'smoke-test_2')).toBe('npm run smoke-test_2')
+    expect(scriptCommandLine({ manager: 'npm' }, '--help')).toBe('npm run -- --help')
+    expect(scriptCommandLine({ manager: 'npm' }, 'ok\ncalc')).toBeNull()
   })
 })
 
@@ -98,7 +100,9 @@ describe('getPackageScripts — unreadable is not absent', () => {
     await rm(root, { recursive: true, force: true })
   })
 
-  it('reports an EACCES package.json instead of pretending it is absent', async () => {
+  it.skipIf(process.platform === 'win32')(
+    'reports an EACCES package.json instead of pretending it is absent',
+    async () => {
     const dir = join(root, 'locked')
     await mkdir(dir, { recursive: true })
     await writeFile(join(dir, 'package.json'), '{"scripts":{"dev":"vite"}}', 'utf8')

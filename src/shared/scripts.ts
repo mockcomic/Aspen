@@ -1,13 +1,6 @@
 
 export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun'
 
-/**
- * Why the Scripts desk wants `manager install` run before any script:
- * `missing` — neither `node_modules` nor any install-state marker exists;
- * `stale` — package.json or the detected lockfile is newer than the last
- * install. Both are advisory: the desk tints its Install row and says why,
- * and ▶ keeps typing the script the user asked for either way.
- */
 export type InstallNeed = 'none' | 'missing' | 'stale'
 
 export interface PackageScript {
@@ -37,15 +30,12 @@ export function scriptCommandLine(
   name: string
 ): string | null {
   const quoted = quoteScriptName(name)
-  return quoted === null ? null : `${info.manager} run ${quoted}`
+  if (quoted === null) return null
+  return name.startsWith('-')
+    ? `${info.manager} run -- ${quoted}`
+    : `${info.manager} run ${quoted}`
 }
 
-/**
- * The exact line the desk's Install row types, e.g. `npm install`,
- * `pnpm install`. The manager is one of the four closed names rather than
- * data from the repository, so this line is inert by construction and never
- * passes through {@link quoteScriptName}.
- */
 export function installCommandLine(manager: PackageManager): string {
   return `${manager} install`
 }

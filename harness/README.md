@@ -64,6 +64,56 @@ They caught the covered-menu bug: elementFromPoint probes at the menu's
 overlap with the terminal panel and the main pane, where the hits used to
 return `span.`/`div.diff-view` and now return `menu`/`submenu`.
 
+## Dialog / popup fit harness
+
+```
+ASPEN_CDP_PORT=9334 node scripts/launch.mjs dev   # app opens its own debug port
+node harness/dialog-fit.mjs 9334 <tag>
+```
+
+Opens every dialog in the app (55 surfaces: preferences sections, clone,
+repo manager, new/publish repository, branch/tag/stash/merge/rebase, compare,
+worktrees, GitHub panels, first-run, confirm, attention, auth/cert/hook
+prompts…) through the live store over CDP, at the window's minimum content size
+(960×560) and the default (1280×840), and measures each one: dialog outside the
+viewport, horizontal scroll in head/body/foot, controls escaping the dialog's
+edges, footer buttons outside the dialog, and deep clipped/overflowing content.
+Writes `.qa-work/dialog-fit/<tag>/report.jsonl` plus a PNG per failing dialog.
+Used for the modal-fit pass: baseline 12 issue clusters → after the fixes
+(`input[type=checkbox/radio] { width: auto }`, the 2×2 `.signin-browser` grid,
+`.row`/`.dialog-foot`/`.remote-filter-row` wrapping, the InfoTip bubble clamp,
+the `.popover` max-height cap) only the repo-manager's by-design ellipsized
+name/path cells remain (they carry full-path `title` tooltips).
+
+Companion scratch probes (gitignored `.qa-work/`): `diag-wide.mjs` dumps every
+element wider than its box, `diag-popovers.mjs` measures the floating header
+menus, `diag-toast.mjs` a two-action toast, `diag-evidence.mjs` the after-fix
+screenshots.
+
+## Layout audit harness (non-dialog surfaces)
+
+```
+ASPEN_CDP_PORT=9334 node scripts/launch.mjs dev
+node harness/layout-audit.mjs 9334 <tag>
+```
+
+Drives the main app — titlebar, header, desk tabs, queue column, main pane,
+commit tray, terminal dock, status bar, toasts, busy overlay, init banner,
+empty state, corner-clamped context menus — through 13 app states at
+960×560 (minimum), 1000×700 (narrow row mode) and 1280×840 (default), and
+measures per state: root/viewport overflow, named surface rects vs the
+viewport and usable-size floors (main-pane slivers, collapsed panes), controls
+escaping the viewport (scroll-aware: a control below the fold of a pane that
+scrolls vertically is reachable), horizontal scrollers, clipped text without
+an ellipsis/tooltip affordance, and context-menu boxes. Writes
+`.qa-work/dialog-fit/<tag>/layout-report.jsonl` plus a PNG per flagged state.
+Used for the whole-project UI audit: the pane resize clamps (store +
+ResizeHandle), the ≤980px stacked-mode caps, the `:empty` queue column, the
+empty-state self-scroll, the header route-readout clip, the split-diff 12px
+table overflow, tray button wrapping, the commit-row hover-action overlay, the
+emoji popover re-anchor, the toast-stack cap, status/terminal bar ellipses and
+title tooltips on truncated names.
+
 ## Sandbox-only runners
 
 - `run-tests.mjs` + `sandbox-patches.mjs` — run vitest inside the DSH session

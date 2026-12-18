@@ -8,20 +8,6 @@ import {
 } from '../../../shared/scripts'
 import { useStore, useStoreState } from '../store'
 
-/**
- * The Scripts desk: every entry of the repository root's package.json,
- * each with one ▶ Run button, above an Install row for the package manager
- * the repository actually uses. Pressing either docks the integrated
- * terminal, opens a tab labelled with the command, and *types* the line into
- * a fresh shell (store.runScript / store.installDependencies →
- * TerminalPanel) — so streaming output, colours, Ctrl+C, and the live prompt
- * after the command exits are the terminal's existing behaviour, not new
- * machinery.
- *
- * The tab itself only appears when the repository has something to say:
- * scripts to run, an install to do, or a package.json that cannot be read
- * (App.tsx's visibleDeskTabs).
- */
 
 function ScriptRow({ script, manager }: { script: PackageScript; manager: PackageManager }): JSX.Element {
   const store = useStore()
@@ -45,7 +31,9 @@ function ScriptRow({ script, manager }: { script: PackageScript; manager: Packag
         </span>
       )}
       <span className="script-info">
-        <span className="script-name">{script.name}</span>
+        <span className="script-name" title={script.name}>
+          {script.name}
+        </span>
         <span className="script-command" title={script.command}>
           {script.command}
         </span>
@@ -54,13 +42,6 @@ function ScriptRow({ script, manager }: { script: PackageScript; manager: Packag
   )
 }
 
-/**
- * The one row that is not a script: `<manager> install`, always offered, in
- * the same two-line idiom. It takes the desk's caution face when the
- * dependencies the manifest declares are missing or older than the manifest —
- * an advisory tint, not a gate: ▶ on a script below still runs just that
- * script, because the user knows what they asked for.
- */
 function InstallRow({
   manager,
   need
@@ -123,10 +104,6 @@ export function ScriptsQueue(): JSX.Element {
       </div>
     )
   }
-  // The desk's own filter narrows the script list like it does the review
-  // queue — one habit for every column on the desk. The Install row is a
-  // section action rather than an entry, so it stays (like the queue label
-  // and the hint below) whatever the filter says.
   const needle = state.deskFilter.trim().toLowerCase()
   const shown =
     needle.length === 0
@@ -144,8 +121,6 @@ export function ScriptsQueue(): JSX.Element {
       <InstallRow manager={info.manager} need={info.install} />
       {shown.length === 0 &&
         (needle.length === 0 ? (
-          // Reachable now that a dependency project earns the tab for its
-          // Install row even with nothing in its scripts map.
           <div className="sidebar-message">
             <strong>No package scripts</strong>
             <p>package.json has no scripts to run.</p>

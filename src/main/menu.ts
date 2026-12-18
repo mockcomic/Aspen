@@ -1,4 +1,5 @@
 import { Menu, app } from 'electron'
+import { quitAccelerator, redoAccelerator } from '../shared/accelerators'
 import type { MenuAction, MenuBarSpec, MenuEntrySpec, MenuRole } from '../shared/ipc'
 import { MENU_ACTION_CHANNEL } from '../shared/ipc'
 import { getMainWindow } from './windows'
@@ -43,19 +44,19 @@ const MENUS: ReadonlyArray<TopMenu> = [
         accelerator: 'CmdOrCtrl+,',
         action: 'show-preferences'
       },
-      { label: 'Quit Aspen', role: 'quit', accelerator: 'Alt+F4', noBand: false }
+      { label: 'Quit Aspen', role: 'quit', accelerator: quitAccelerator(process.platform), noBand: false }
     ]
   },
   {
     label: 'Edit',
     items: [
-      { label: 'Undo', role: 'undo', accelerator: 'Ctrl+Z' },
-      { label: 'Redo', role: 'redo', accelerator: 'Ctrl+Y' },
+      { label: 'Undo', role: 'undo', accelerator: 'CmdOrCtrl+Z' },
+      { label: 'Redo', role: 'redo', accelerator: redoAccelerator(process.platform) },
       { separator: true },
-      { label: 'Cut', role: 'cut', accelerator: 'Ctrl+X' },
-      { label: 'Copy', role: 'copy', accelerator: 'Ctrl+C' },
-      { label: 'Paste', role: 'paste', accelerator: 'Ctrl+V' },
-      { label: 'Select All', role: 'selectAll', accelerator: 'Ctrl+A' },
+      { label: 'Cut', role: 'cut', accelerator: 'CmdOrCtrl+X' },
+      { label: 'Copy', role: 'copy', accelerator: 'CmdOrCtrl+C' },
+      { label: 'Paste', role: 'paste', accelerator: 'CmdOrCtrl+V' },
+      { label: 'Select All', role: 'selectAll', accelerator: 'CmdOrCtrl+A' },
       { separator: true },
       {
         label: 'Find in diff',
@@ -94,12 +95,12 @@ const MENUS: ReadonlyArray<TopMenu> = [
         action: 'decrease-active-resizable-width'
       },
       { separator: true },
-      { label: 'Reload', role: 'reload', accelerator: 'Ctrl+R' },
+      { label: 'Reload', role: 'reload', accelerator: 'CmdOrCtrl+Alt+R' },
       { label: 'Toggle Developer Tools', role: 'toggleDevTools', accelerator: 'F12' },
       { separator: true },
-      { label: 'Actual Size', role: 'resetZoom', accelerator: 'Ctrl+0' },
-      { label: 'Zoom In', role: 'zoomIn', accelerator: 'Ctrl+Plus' },
-      { label: 'Zoom Out', role: 'zoomOut', accelerator: 'Ctrl+-' },
+      { label: 'Actual Size', role: 'resetZoom', accelerator: 'CmdOrCtrl+0' },
+      { label: 'Zoom In', role: 'zoomIn', accelerator: 'CmdOrCtrl+Plus' },
+      { label: 'Zoom Out', role: 'zoomOut', accelerator: 'CmdOrCtrl+-' },
       { separator: true },
       { label: 'Toggle Full Screen', role: 'togglefullscreen', accelerator: 'F11' }
     ]
@@ -219,17 +220,12 @@ const MENUS: ReadonlyArray<TopMenu> = [
       { label: 'View unpushed commits', action: 'show-unpushed-commits' },
       { separator: true },
       {
-        label: 'View on GitHub',
+        label: 'View in browser',
         accelerator: 'CmdOrCtrl+Shift+G',
         action: 'view-on-github'
       },
-      { label: 'View branch on GitHub', action: 'view-branch-on-github' },
-      { label: 'Compare on GitHub', action: 'compare-on-github' },
-      {
-        label: 'Preview pull request',
-        accelerator: 'CmdOrCtrl+Alt+P',
-        action: 'preview-pull-request'
-      },
+      { label: 'View branch in browser', action: 'view-branch-on-github' },
+      { label: 'Compare in browser', action: 'compare-on-github' },
       {
         label: 'Create issue on GitHub',
         accelerator: 'CmdOrCtrl+I',
@@ -277,8 +273,8 @@ const MENUS: ReadonlyArray<TopMenu> = [
       { label: 'Reset selected commit to…', action: 'reset-to-commit' },
       { separator: true },
       {
-        label: 'View selected commit on GitHub',
-        action: 'view-on-github'
+        label: 'View selected commit in browser',
+        action: 'view-commit-on-github'
       }
     ]
   },

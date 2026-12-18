@@ -82,7 +82,7 @@ const PALETTES: Record<ResolvedThemeId, Palette> = {
   'everforest-light': {
     label: 'Everforest Light',
     base: 'light',
-    frame: { ground: '#f5f2e3', frame: '#e6e2d0', symbols: '#5c6a72' }
+    frame: { ground: '#f5f2e3', frame: '#e6e2d0', symbols: '#536067' }
   },
   dracula: {
     label: 'Dracula',
@@ -97,7 +97,7 @@ const PALETTES: Record<ResolvedThemeId, Palette> = {
   'solarized-light': {
     label: 'Solarized Light',
     base: 'light',
-    frame: { ground: '#fdf6e3', frame: '#eee8d5', symbols: '#586e75' }
+    frame: { ground: '#fdf6e3', frame: '#eee8d5', symbols: '#51666d' }
   },
   'tokyo-night': {
     label: 'Tokyo Night',

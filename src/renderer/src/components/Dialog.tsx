@@ -9,27 +9,63 @@ function focusableWithin(root: HTMLElement): HTMLElement[] {
   return Array.from(nodes).filter(el => el.getClientRects().length > 0)
 }
 
-const openOverlays = new Set<HTMLElement>()
+const overlayStack: HTMLElement[] = []
 
 function syncInert(): void {
   const root = document.querySelector<HTMLElement>('.app') ?? document.body
-  if (openOverlays.size === 0) {
+  if (overlayStack.length === 0) {
     for (const c of Array.from(root.children)) (c as HTMLElement).removeAttribute('inert')
     return
   }
   for (const child of Array.from(root.children)) {
     const el = child as HTMLElement
-    const holdsDialog =
-      openOverlays.has(el) || Array.from(openOverlays).some(o => el.contains(o))
+    const holdsDialog = overlayStack.includes(el) || overlayStack.some(o => el.contains(o))
     if (holdsDialog || el.classList.contains('toasts')) el.removeAttribute('inert')
     else el.setAttribute('inert', '')
   }
 }
 
+function topOverlay(): HTMLElement | undefined {
+  return overlayStack[overlayStack.length - 1]
+}
+
+function nearestOverflowBox(el: HTMLElement): HTMLElement | null {
+  let node = el.parentElement
+  while (node !== null && node !== document.body) {
+    const ox = getComputedStyle(node).overflowX
+    if (ox === 'hidden' || ox === 'clip' || ox === 'auto' || ox === 'scroll') return node
+    node = node.parentElement
+  }
+  return null
+}
+
 export function InfoTip({ text }: { text: string }): JSX.Element {
   const id = useId()
+  const tipRef = useRef<HTMLSpanElement>(null)
+  const bubbleRef = useRef<HTMLSpanElement>(null)
+
+  const place = (): void => {
+    const tip = tipRef.current
+    const bubble = bubbleRef.current
+    if (tip === null || bubble === null) return
+    bubble.style.left = '-8px'
+    const pad = 8
+    const tr = tip.getBoundingClientRect()
+    const bw = bubble.offsetWidth
+    const box = nearestOverflowBox(tip)
+    const br = box !== null ? box.getBoundingClientRect() : null
+    const right = (br !== null ? br.right : window.innerWidth) - pad
+    const leftEdge = (br !== null ? br.left : 0) + pad
+    let left = -8
+    if (tr.left + left + bw > right) left = right - bw - tr.left
+    if (tr.left + left < leftEdge) left = leftEdge - tr.left
+    bubble.style.left = `${left}px`
+  }
+
+  useLayoutEffect(place, [])
+
   return (
-    <span className="info-tip">
+    <span className="info-tip" ref={tipRef} onMouseEnter={place} onFocus={place}>
       <button
         type="button"
         className="info-dot"
@@ -43,7 +79,7 @@ export function InfoTip({ text }: { text: string }): JSX.Element {
           <rect x="7.25" y="7.2" width="1.5" height="4.4" rx="0.75" fill="currentColor" />
         </svg>
       </button>
-      <span role="tooltip" id={id} className="tip-bubble">
+      <span role="tooltip" id={id} ref={bubbleRef} className="tip-bubble">
         {text}
       </span>
     </span>
@@ -77,7 +113,9 @@ export function Dialog({
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !contextMenuIsOpen()) onClose()
+      if (e.key === 'Escape' && !contextMenuIsOpen() && topOverlay() === overlayRef.current) {
+        onClose()
+      }
     }
     document.addEventListener('keydown', handler)
     return () => document.removeEventListener('keydown', handler)
@@ -88,7 +126,7 @@ export function Dialog({
     const panel = panelRef.current
     if (overlay === null || panel === null) return
 
-    openOverlays.add(overlay)
+    overlayStack.push(overlay)
     syncInert()
 
     if (!panel.contains(document.activeElement)) {
@@ -108,7 +146,7 @@ export function Dialog({
     document.addEventListener('focusin', claim)
 
     const contain = (e: KeyboardEvent): void => {
-      if (e.key !== 'Tab') return
+      if (e.key !== 'Tab' || topOverlay() !== overlay) return
       const stops = focusableWithin(panel)
       if (stops.length === 0) {
         e.preventDefault()
@@ -132,7 +170,8 @@ export function Dialog({
     return () => {
       document.removeEventListener('keydown', contain)
       document.removeEventListener('focusin', claim)
-      openOverlays.delete(overlay)
+      const at = overlayStack.lastIndexOf(overlay)
+      if (at >= 0) overlayStack.splice(at, 1)
       syncInert()
       const held = panel.contains(document.activeElement) || document.activeElement === document.body
       const back = openerRef.current

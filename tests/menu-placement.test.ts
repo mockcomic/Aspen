@@ -14,7 +14,6 @@ describe('clampToViewport', () => {
   })
 
   it('pulls a value back to the largest far-edge position', () => {
-    // 1280 - 300 - 4 = 976 is the largest left that keeps the box inside.
     expect(clampToViewport(1200, 300, 1280)).toBe(976)
   })
 
@@ -23,7 +22,6 @@ describe('clampToViewport', () => {
   })
 
   it('settles a box larger than the viewport at the margin', () => {
-    // A menu taller than the window rides the top edge and scrolls inside.
     expect(clampToViewport(600, 900, 800)).toBe(MENU_MARGIN)
   })
 })
@@ -39,8 +37,6 @@ describe('placeSubmenu', () => {
   })
 
   it('pins the top to the row and the bottom to the window', () => {
-    // 700 - 4 = 696 would run 430px tall past the 800px window, so the top
-    // rides up to keep the panel's last row on screen.
     const p = placeSubmenu(anchor, size, viewport)
     expect(p.top).toBe(800 - 430 - MENU_MARGIN)
   })
@@ -49,7 +45,6 @@ describe('placeSubmenu', () => {
     const tight = { left: 900, top: 100, right: 1240 }
     const p = placeSubmenu(tight, size, viewport)
     expect(p.flipped).toBe(true)
-    // 900 - 320 - 2 = 578, clear of the left margin.
     expect(p.left).toBe(578)
   })
 
@@ -57,7 +52,6 @@ describe('placeSubmenu', () => {
     const tight = { left: 300, top: 100, right: 960 }
     const p = placeSubmenu(tight, size, viewport)
     expect(p.flipped).toBe(true)
-    // 300 - 320 - 2 = -22 → the near-edge margin wins.
     expect(p.left).toBe(MENU_MARGIN)
   })
 

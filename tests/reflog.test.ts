@@ -35,4 +35,12 @@ describe('parseReflog', () => {
     expect(parseReflog('')).toEqual([])
     expect(parseReflog('\n\n')).toEqual([])
   })
+
+  it('keeps SHA-256 entries and Windows line endings', () => {
+    const sha = 'a'.repeat(64)
+    const stdout = `${sha} HEAD@{0}: commit: sha256\r\n`
+    expect(parseReflog(stdout)).toEqual([
+      { sha, ref: 'HEAD@{0}', message: 'commit: sha256' }
+    ])
+  })
 })

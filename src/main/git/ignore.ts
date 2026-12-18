@@ -6,7 +6,7 @@ import type { IgnoreRequest } from '../../shared/models'
 export function escapeGitignoreSegment(segment: string): string {
   let out = segment.replace(/[[\]*?\\]/g, '\\$&')
   if (out.startsWith('!') || out.startsWith('#')) out = '\\' + out
-  out = out.replace(/ +$/, '\\ ')
+  out = out.replace(/ +$/, spaces => spaces.replace(/ /g, '\\ '))
   return out
 }
 

@@ -8,6 +8,7 @@ import { findCommand, type CommandRules, type ExternalPlatform } from './externa
 import { getPublicSettings } from './settings'
 import { verifyRepository } from './git/sync'
 import { getMainWindow } from './windows'
+import type { TerminalShellDialect } from '../shared/shell-scripts'
 
 export interface ShellDeps {
   readonly platform: ExternalPlatform
@@ -65,6 +66,18 @@ export async function selectShell(deps: ShellDeps): Promise<ChosenShell> {
   }
   const last = ordered[ordered.length - 1]
   return { file: last, label: last.slice(last.lastIndexOf('/') + 1) }
+}
+
+export async function chosenTerminalShell(): Promise<ChosenShell> {
+  return selectShell(await nodeShellDeps())
+}
+
+export function shellDialectOf(shell: ChosenShell): TerminalShellDialect {
+  const normalized = shell.file.replace(/\\/g, '/')
+  const name = normalized.slice(normalized.lastIndexOf('/') + 1).toLowerCase()
+  if (name === 'cmd.exe') return 'cmd'
+  if (name === 'pwsh.exe' || name === 'powershell.exe') return 'powershell'
+  return 'posix'
 }
 
 export interface PtyProcess {

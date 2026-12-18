@@ -3,7 +3,7 @@ export const GITHUB_FILE_LIMIT_MB = 100
 
 export function isHookFailure(message: string): boolean {
   return (
-    /hook/i.test(message) ||
+    /\bhooks?\b/i.test(message) ||
     /\b(pre-commit|post-commit|post-checkout|post-merge|commit-msg|pre-push|pre-rebase|prepare-commit-msg)\b/i.test(
       message
     )

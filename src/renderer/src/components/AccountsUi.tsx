@@ -14,23 +14,44 @@ import {
 } from '../../../shared/oauth-setup'
 import { call } from '../api'
 import { useStore, useStoreState } from '../store'
+import { isPlainEnter } from '../keys'
 import { relativeTime } from '../time'
 
 const TOKEN_PAGES: Record<AccountProvider, string> = {
   github: 'https://github.com/settings/tokens',
-  gitlab: 'https://gitlab.com/-/user_settings/personal_access_tokens'
+  gitlab: 'https://gitlab.com/-/user_settings/personal_access_tokens',
+  gitea: 'https://gitea.com/user/settings/applications',
+  bitbucket: 'https://id.atlassian.com/manage-profile/security/app-passwords'
 }
 
 function providerLabel(account: Pick<AccountInfo, 'provider' | 'apiBase'>): string {
-  if (account.provider === 'github') return 'GitHub'
-  return 'GitLab'
+  switch (account.provider) {
+    case 'github':
+      return 'GitHub'
+    case 'gitlab':
+      return 'GitLab'
+    case 'gitea':
+      return 'Gitea'
+    case 'bitbucket':
+      return 'Bitbucket'
+  }
+}
+
+function cloudHostsFor(provider: AccountProvider): string[] {
+  switch (provider) {
+    case 'github':
+      return ['api.github.com', 'github.com', 'www.github.com']
+    case 'gitlab':
+      return ['gitlab.com']
+    case 'gitea':
+      return ['gitea.com', 'codeberg.org', 'www.codeberg.org']
+    case 'bitbucket':
+      return ['api.bitbucket.org', 'bitbucket.org', 'www.bitbucket.org']
+  }
 }
 
 function instanceLabel(account: AccountInfo): string | null {
-  const cloud =
-    account.provider === 'github'
-      ? ['api.github.com', 'github.com', 'www.github.com']
-      : ['gitlab.com']
+  const cloud = cloudHostsFor(account.provider)
   try {
     const host = new URL(account.apiBase).hostname.toLowerCase()
     return cloud.includes(host) ? null : host
@@ -47,6 +68,14 @@ function profileUrl(account: AccountInfo): string | null {
         return `https://github.com/${encodeURIComponent(account.login)}`
       }
       const root = url.origin + url.pathname.replace(/\/+$/, '').replace(/\/api\/v3$/i, '')
+      return `${root}/${encodeURIComponent(account.login)}`
+    }
+    if (account.provider === 'bitbucket') {
+      return `https://bitbucket.org/${encodeURIComponent(account.login)}`
+    }
+    if (account.provider === 'gitea') {
+      const root =
+        url.origin + url.pathname.replace(/\/+$/, '').replace(/\/api\/v1$/i, '')
       return `${root}/${encodeURIComponent(account.login)}`
     }
     return `${url.origin}/${encodeURIComponent(account.login)}`
@@ -168,7 +197,13 @@ export function SignInPanel({
     setNotice(null)
     const configured =
       support != null &&
-      (which === 'github' ? support.hasGitHubClientId : support.hasGitLabClientId)
+      (which === 'github'
+        ? support.hasGitHubClientId
+        : which === 'gitlab'
+          ? support.hasGitLabClientId
+          : which === 'gitea'
+            ? support.hasGiteaClientId
+            : support.hasBitbucketClientId && support.hasBitbucketClientSecret)
     if (!configured) {
       setSetupFor(which)
       return
@@ -221,6 +256,28 @@ export function SignInPanel({
               >
                 Sign in with GitLab
               </button>
+              <button
+                className="btn"
+                onClick={() => startBrowser('gitea')}
+                title={
+                  support && !support.hasGiteaClientId
+                    ? 'Gitea OAuth with PKCE — needs a free OAuth2 application client id first, which the next step asks for.'
+                    : 'Gitea OAuth with PKCE; the instance is the URL below when you fill it in.'
+                }
+              >
+                Sign in with Gitea
+              </button>
+              <button
+                className="btn"
+                onClick={() => startBrowser('bitbucket')}
+                title={
+                  support && !(support.hasBitbucketClientId && support.hasBitbucketClientSecret)
+                    ? 'Bitbucket OAuth — needs a free OAuth consumer Key and Secret first, which the next step asks for.'
+                    : 'Bitbucket OAuth; Bitbucket Cloud only.'
+                }
+              >
+                Sign in with Bitbucket
+              </button>
             </div>
           ) : (
             <SignInAppSetup
@@ -248,7 +305,6 @@ export function SignInPanel({
             setSetupFor('github')
           }}
         />
-          {}
           {notice !== null && <p className="signin-notice">{notice}</p>}
         </>
       )}
@@ -259,11 +315,13 @@ export function SignInPanel({
             <select
               className="signin-provider"
               value={provider}
-              onChange={e => setProvider(e.target.value === 'gitlab' ? 'gitlab' : 'github')}
+              onChange={e => setProvider(e.target.value as AccountProvider)}
               aria-label="Provider"
             >
               <option value="github">GitHub</option>
               <option value="gitlab">GitLab</option>
+              <option value="gitea">Gitea</option>
+              <option value="bitbucket">Bitbucket</option>
             </select>
             <input
               className="signin-token-input"
@@ -272,7 +330,7 @@ export function SignInPanel({
               value={token}
               onChange={e => setToken(e.target.value)}
               onKeyDown={e => {
-                if (e.key === 'Enter') submitToken()
+                if (isPlainEnter(e)) submitToken()
               }}
             />
             <button
@@ -288,14 +346,33 @@ export function SignInPanel({
             placeholder={
               provider === 'github'
                 ? 'Enterprise base URL (optional) — e.g. github.corp.example.com'
-                : 'Self-hosted instance (optional) — e.g. gitlab.example.com'
+                : provider === 'gitlab'
+                  ? 'Self-hosted instance (optional) — e.g. gitlab.example.com'
+                  : provider === 'gitea'
+                    ? 'Instance URL (optional) — e.g. codeberg.org, or your Gitea/Forgejo host'
+                    : 'Bitbucket Cloud only — the instance field is not used'
             }
             value={instance}
             onChange={e => setInstance(e.target.value)}
           />
           <span className="field-hint">
-            Scopes: GitHub classic needs <code>repo</code> (fine-grained: contents read);{' '}
-            GitLab needs <code>read_api</code> + <code>read_user</code>.{' '}
+            {provider === 'github' ? (
+              <>
+                Scopes: GitHub classic needs <code>repo</code> (fine-grained:
+                contents read).
+              </>
+            ) : provider === 'gitlab' ? (
+              <>
+                Scopes: GitLab needs <code>read_api</code> + <code>read_user</code>.
+              </>
+            ) : provider === 'gitea' ? (
+              <>
+                Scopes: Gitea needs <code>read:repository</code> +{' '}
+                <code>write:repository</code>.
+              </>
+            ) : (
+              <>Bitbucket uses an app password with repository read/write.</>
+            )}{' '}
             <button
               className="mini link"
               onClick={() => void call('openExternal', TOKEN_PAGES[provider])}
@@ -322,12 +399,18 @@ function SignInAppSetup({
 }): JSX.Element {
   const store = useStore()
   const [id, setId] = useState('')
+  const [secret, setSecret] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
   const save = (): void => {
     const trimmed = id.trim()
+    const trimmedSecret = secret.trim()
     if (trimmed.length === 0 || busy) return
+    if (provider === 'bitbucket' && trimmedSecret.length === 0) {
+      setNotice('Bitbucket needs both the consumer Key and its Secret.')
+      return
+    }
     setBusy(true)
     setNotice(null)
     void store
@@ -335,7 +418,11 @@ function SignInAppSetup({
         accounts:
           provider === 'github'
             ? { githubClientId: trimmed }
-            : { gitlabClientId: trimmed }
+            : provider === 'gitlab'
+              ? { gitlabClientId: trimmed }
+              : provider === 'gitea'
+                ? { giteaClientId: trimmed }
+                : { bitbucketClientId: trimmed, bitbucketClientSecret: trimmedSecret }
       })
       .then(saved => {
         if (saved === null) {
@@ -360,15 +447,29 @@ function SignInAppSetup({
             you in with the one-time code, never a browser redirect, and never
             needs the secret.
           </>
-        ) : (
+        ) : provider === 'gitlab' ? (
           <>
             GitLab sign-in needs one free OAuth application on{' '}
             <strong>{oauthInstanceLabel(provider, instance)}</strong> — about a
             minute, once, and Aspen never needs the secret.
           </>
+        ) : provider === 'gitea' ? (
+          <>
+            Gitea sign-in needs one free OAuth2 application on{' '}
+            <strong>{oauthInstanceLabel(provider, instance)}</strong> — about a
+            minute, once. Aspen is a public PKCE client, so it never needs the
+            secret.
+          </>
+        ) : (
+          <>
+            Bitbucket sign-in needs one free OAuth consumer on{' '}
+            <strong>bitbucket.org</strong> — about a minute, once. Paste both
+            the Key and the Secret; Bitbucket access tokens last about two
+            hours, so Aspen refreshes them.
+          </>
         )}
       </p>
-      {provider === 'gitlab' && (
+      {provider !== 'github' && (
         <div className="signin-setup-callback">
           <code>{OAUTH_CALLBACK_URL}</code>
           <button
@@ -412,21 +513,50 @@ function SignInAppSetup({
       <div className="row">
         <input
           className="signin-setup-id"
-          placeholder={provider === 'github' ? 'Iv23li…' : 'app id…'}
+          placeholder={
+            provider === 'github'
+              ? 'Iv23li…'
+              : provider === 'gitlab'
+                ? 'app id…'
+                : provider === 'gitea'
+                  ? 'OAuth2 client id…'
+                  : 'Consumer key…'
+          }
           aria-label={
             provider === 'github'
               ? 'GitHub OAuth App client id'
-              : 'GitLab application id'
+              : provider === 'gitlab'
+                ? 'GitLab application id'
+                : provider === 'gitea'
+                  ? 'Gitea OAuth2 client id'
+                  : 'Bitbucket OAuth consumer key'
           }
           value={id}
           onChange={e => setId(e.target.value)}
           onKeyDown={e => {
-            if (e.key === 'Enter') save()
+            if (isPlainEnter(e)) save()
           }}
         />
+        {provider === 'bitbucket' && (
+          <input
+            className="signin-setup-id"
+            type="password"
+            placeholder="Consumer secret…"
+            aria-label="Bitbucket OAuth consumer secret"
+            value={secret}
+            onChange={e => setSecret(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') save()
+            }}
+          />
+        )}
         <button
           className="btn primary"
-          disabled={busy || id.trim().length === 0}
+          disabled={
+            busy ||
+            id.trim().length === 0 ||
+            (provider === 'bitbucket' && secret.trim().length === 0)
+          }
           onClick={save}
         >
           {busy ? 'Saving…' : 'Save & sign in'}
@@ -556,8 +686,6 @@ export function RemoteRepoPane({
   account: AccountInfo
   pane: RepoPaneState
   search: string
-  /** True while the loaded page came from a different query than `search`,
-      i.e. the keystroke is debouncing or its request is in flight. */
   pendingSearch: boolean
   onSearch: (value: string) => void
   sort: RemoteRepoSort
@@ -579,28 +707,16 @@ export function RemoteRepoPane({
     )
   })
 
-  // A keystroke is acknowledged where the keystroke happened: the field carries
-  // the spinner through the debounce and the request, so the box is never
-  // silent while the list behind it is about to change.
   const searching = pane.loading || pendingSearch
   const filtering = needle.length > 0 || visibility !== 'all'
-  // …and once the answer is in, it answers with a number. The count is the
-  // proof the query landed, and aria-live carries it out of the visual layer.
   const countLabel = filtering
     ? `${visible.length} of ${pane.items.length} shown`
     : `${visible.length} ${visible.length === 1 ? 'repository' : 'repositories'}`
-  // Only while there is a list to count: a query that found nothing already
-  // says so in the empty state below, and two labels for the same zero would
-  // only make the reader wonder which one is lying.
   const showCount = pane.error === null && pane.items.length > 0
   const firstPage = pane.loading && pane.items.length === 0 && pane.error === null
 
   return (
     <div className="remote-pane" aria-busy={searching}>
-      {/* Finding a repository is this pane's primary verb, so the field owns
-          the whole first row — magnifier at its fore, its own pending / clear
-          slot at the trailing edge. The chips, the ordering and the reload are
-          the secondary band underneath, where until now they crowded it. */}
       <div className="remote-search-row" role="search">
         <svg className="remote-search-icon" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
           <circle cx="7" cy="7" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
@@ -615,7 +731,6 @@ export function RemoteRepoPane({
           onChange={e => onSearch(e.target.value)}
           onKeyDown={e => {
             if (e.key === 'Escape' && search.length > 0) {
-              // Clear the query first; a second Escape closes the dialog.
               e.stopPropagation()
               onSearch('')
             }

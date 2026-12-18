@@ -1,208 +1,420 @@
-import { describe, expect, it } from 'vitest'
-import {
-  chooseAsset,
-  decide,
-  isVersionNewer,
-  parseVersionCore,
-  sanitizeRelease
-} from '../src/shared/updates'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { UPDATE_STATE_CHANNEL } from '../src/shared/ipc'
+import type { SanitizedRelease } from '../src/shared/updates'
 
-describe('parseVersionCore', () => {
-  it('accepts bare and v-prefixed triples', () => {
-    expect(parseVersionCore('0.1.0')).toEqual({ major: 0, minor: 1, patch: 0 })
-    expect(parseVersionCore('v12.3.45')).toEqual({ major: 12, minor: 3, patch: 45 })
-  })
+const m = vi.hoisted(() => ({
+  isPackaged: true,
+  getVersion: vi.fn(() => '0.3.7'),
+  getPath: vi.fn(),
+  quit: vi.fn(),
+  getMainWindow: vi.fn(),
+  listAccounts: vi.fn(),
+  getAccountToken: vi.fn(),
+  isAutoUpdateChecksEnabled: vi.fn(),
+  check: vi.fn(),
+  configure: vi.fn(),
+  download: vi.fn(),
+  runInstaller: vi.fn(),
+  snapshot: vi.fn(),
+  send: vi.fn()
+}))
 
-  it('accepts prerelease/build suffixes on the core', () => {
-    expect(parseVersionCore('v1.2.3-beta.1')).toEqual({ major: 1, minor: 2, patch: 3 })
-    expect(parseVersionCore('1.2.3+build.9')).toEqual({ major: 1, minor: 2, patch: 3 })
-  })
+vi.mock('electron', () => ({
+  app: {
+    get isPackaged(): boolean {
+      return m.isPackaged
+    },
+    getVersion: m.getVersion,
+    getPath: m.getPath,
+    quit: m.quit,
+    on: vi.fn(),
+    getName: () => 'Aspen'
+  },
+  safeStorage: {
+    isEncryptionAvailable: () => false,
+    encryptString: (s: string) => Buffer.from(s, 'utf8'),
+    decryptString: (b: Buffer) => b.toString('utf8')
+  },
+  shell: { openExternal: vi.fn() },
+  clipboard: { writeText: vi.fn() },
+  dialog: { showOpenDialog: vi.fn() },
+  ipcMain: { handle: vi.fn() }
+}))
 
-  it('survives surrounding whitespace', () => {
-    expect(parseVersionCore('  v0.2.0 ')).toEqual({ major: 0, minor: 2, patch: 0 })
-  })
+vi.mock('../src/main/windows', () => ({
+  getMainWindow: m.getMainWindow
+}))
 
-  it('rejects anything that does not name a stable triple', () => {
-    expect(parseVersionCore('v1.2')).toBeNull()
-    expect(parseVersionCore('1')).toBeNull()
-    expect(parseVersionCore('nightly')).toBeNull()
-    expect(parseVersionCore('')).toBeNull()
-    expect(parseVersionCore('99999999999999999999.0.0')).toBeNull()
-  })
-})
+vi.mock('../src/main/accounts', () => ({
+  listAccounts: m.listAccounts,
+  getAccountToken: m.getAccountToken
+}))
 
-describe('isVersionNewer', () => {
-  it('finds strictly newer patch/minor/major releases', () => {
-    expect(isVersionNewer('0.1.0', '0.1.1')).toBe(true)
-    expect(isVersionNewer('0.1.9', '0.2.0')).toBe(true)
-    expect(isVersionNewer('1.9.9', '2.0.0')).toBe(true)
-  })
+vi.mock('../src/main/settings', () => ({
+  isAutoUpdateChecksEnabled: m.isAutoUpdateChecksEnabled
+}))
 
-  it('treats the v prefix as noise', () => {
-    expect(isVersionNewer('0.1.0', 'v0.2.0')).toBe(true)
-    expect(isVersionNewer('v0.2.0', '0.1.0')).toBe(false)
-  })
+vi.mock('../src/main/update-core', () => ({
+  check: m.check,
+  configure: m.configure,
+  download: m.download,
+  runInstaller: m.runInstaller,
+  snapshot: m.snapshot
+}))
 
-  it('is not newer for equal versions, older candidates, or equal cores with a prerelease suffix', () => {
-    expect(isVersionNewer('0.1.0', '0.1.0')).toBe(false)
-    expect(isVersionNewer('0.2.0', '0.1.0')).toBe(false)
-    expect(isVersionNewer('0.1.0', '0.1.0-beta.1')).toBe(false)
-  })
+type UpdatesModule = typeof import('../src/main/updates')
 
-  it('never pushes a malformed candidate', () => {
-    expect(isVersionNewer('0.1.0', 'garbage')).toBe(false)
-    expect(isVersionNewer('garbage', '0.2.0')).toBe(false)
-    expect(isVersionNewer('', '0.2.0')).toBe(false)
-  })
+async function freshUpdates(): Promise<UpdatesModule> {
+  vi.resetModules()
+  return await import('../src/main/updates')
+}
 
-  it('rolls over single-digit components numerically, not lexically', () => {
-    expect(isVersionNewer('0.9.0', '0.10.0')).toBe(true)
-    expect(isVersionNewer('0.1.9', '0.1.10')).toBe(true)
-  })
-})
+function githubAccount(): { provider: string; apiBase: string; login: string } {
+  return { provider: 'github', apiBase: 'https://api.github.com', login: 'octo' }
+}
 
-describe('sanitizeRelease', () => {
-  const DL = 'https://github.com/mockcomic/Aspen/releases/download/v0.2.0'
-
-  it('maps a real-shaped GitHub release payload', () => {
-    const rel = sanitizeRelease({
-      tag_name: 'v0.2.0',
-      name: 'Aspen 0.2.0',
-      published_at: '2026-05-01T00:00:00Z',
-      draft: false,
-      prerelease: false,
-      assets: [
-        { name: 'Aspen-Setup.exe', browser_download_url: `${DL}/Aspen-Setup.exe`, size: 100, digest: 'sha256:' + 'a'.repeat(64) },
-        { name: 'update-manifest.json', browser_download_url: `${DL}/update-manifest.json` },
-        { name: 'update-manifest.json.sig', browser_download_url: `${DL}/update-manifest.json.sig` }
-      ]
-    })
-    expect(rel).not.toBeNull()
-    expect(rel?.tag).toBe('v0.2.0')
-    expect(rel?.versionLabel).toBe('0.2.0')
-    expect(rel?.url).toBe('https://github.com/mockcomic/Aspen/releases/tag/v0.2.0')
-    expect(rel?.manifestPair).toBe('pair')
-    expect(rel?.assets[0].sha256).toBe('a'.repeat(64))
-  })
-
-  it('carries the release body through as notes', () => {
-    const rel = sanitizeRelease({
-      tag_name: 'v0.4.0',
-      published_at: '2026-07-01T00:00:00Z',
-      body: '## Highlights\n- faster diffs'
-    })
-    expect(rel?.notes).toContain('faster diffs')
-    expect(
-      sanitizeRelease({
-        tag_name: 'v0.4.1',
-        published_at: '2026-07-01T00:00:00Z'
-      })?.notes
-    ).toBe('')
-  })
-
-  it('round-trips its own sanitized shape (the update-info.json cache path)', () => {
-    const first = sanitizeRelease({
-      tag_name: 'v0.3.1',
-      published_at: '2026-06-01T00:00:00Z',
-      assets: [{ name: 'Aspen-Setup.exe', browser_download_url: `${DL}/Aspen-Setup.exe`, sha256: 'b'.repeat(64) }]
-    })
-    const again = sanitizeRelease(first)
-    expect(again).not.toBeNull()
-    expect(again?.tag).toBe('v0.3.1')
-    expect(again?.assets[0].sha256).toBe('b'.repeat(64))
-  })
-
-  it('rejects a payload with no usable tag or no date', () => {
-    expect(sanitizeRelease({})).toBeNull()
-    expect(sanitizeRelease({ tag_name: 'bad tag!', published_at: '2026-01-01T00:00:00Z' })).toBeNull()
-    expect(sanitizeRelease({ tag_name: 'v1.0.0' })).toBeNull()
-    expect(sanitizeRelease({ tag_name: 'v1.0.0', published_at: 'not-a-date' })).toBeNull()
-    const nightly = sanitizeRelease({ tag_name: 'nightly', published_at: '2026-01-01T00:00:00Z' })
-    expect(nightly?.version).toBeNull()
-  })
-
-  it('drops assets whose URL leaves the pinned hosts', () => {
-    const rel = sanitizeRelease({
-      tag_name: 'v1.0.0',
-      published_at: '2026-01-01T00:00:00Z',
-      assets: [
-        { name: 'evil.exe', browser_download_url: 'http://github.com/mockcomic/Aspen/releases/download/v1.0.0/evil.exe' },
-        { name: 'stranger.exe', browser_download_url: 'https://evil.test/setup.exe' },
-        { name: 'ok.exe', browser_download_url: `${DL}/ok.exe` }
-      ]
-    })
-    expect(rel?.assets.map(a => a.name)).toEqual(['ok.exe'])
-  })
-
-  it('flags a half manifest pair (fails closed like a bad signature)', () => {
-    const rel = sanitizeRelease({
-      tag_name: 'v1.0.0',
-      published_at: '2026-01-01T00:00:00Z',
-      assets: [{ name: 'update-manifest.json', browser_download_url: `${DL}/update-manifest.json` }]
-    })
-    expect(rel?.manifestPair).toBe('half')
-  })
-})
-
-describe('decide', () => {
-  const rel = (tag: string, publishedAt = '2026-01-01T00:00:00Z') =>
-    sanitizeRelease({ tag_name: tag, published_at: publishedAt })!
-
-  it('a strictly newer version is a version update', () => {
-    expect(decide(rel('v0.2.0'), '0.1.0', Date.parse('2026-02-01'))).toEqual({ status: 'available', kind: 'version' })
-  })
-
-  it('an older release is up-to-date', () => {
-    expect(decide(rel('v0.1.0'), '0.2.0', 0)).toEqual({ status: 'up-to-date' })
-  })
-
-  it('the same version with a newer publish date is a build update', () => {
-    expect(decide(rel('v0.2.0', '2026-05-01T00:00:00Z'), '0.2.0', Date.parse('2026-04-01'))).toEqual({
-      status: 'available',
-      kind: 'build'
-    })
-  })
-
-  it('the same version with no build clock is up-to-date (no claim)', () => {
-    expect(decide(rel('v0.2.0', '2026-05-01T00:00:00Z'), '0.2.0', NaN)).toEqual({ status: 'up-to-date' })
-  })
-
-  it('a null release is nothing to show', () => {
-    expect(decide(null, '0.1.0', 0)).toEqual({ status: 'none' })
-  })
-
-  it('a prerelease or draft is nothing to show', () => {
-    const pre = sanitizeRelease({ tag_name: 'v9.9.9', published_at: '2026-01-01T00:00:00Z', prerelease: true })!
-    expect(decide(pre, '0.1.0', 0)).toEqual({ status: 'none' })
-  })
-})
-
-describe('chooseAsset', () => {
-  const DL = 'https://github.com/mockcomic/Aspen/releases/download/v1.0.0'
-  const rel = sanitizeRelease({
-    tag_name: 'v1.0.0',
-    published_at: '2026-01-01T00:00:00Z',
+function releaseFixture(overrides: Partial<SanitizedRelease> = {}): SanitizedRelease {
+  return {
+    tag: 'v1.2.0',
+    version: { major: 1, minor: 2, patch: 0 },
+    versionLabel: '1.2.0',
+    url: 'https://github.com/mockcomic/Aspen/releases/tag/v1.2.0',
+    name: 'v1.2.0',
+    publishedAt: '2026-01-01T00:00:00Z',
+    draft: false,
+    prerelease: false,
     assets: [
-      { name: 'update-manifest.json', browser_download_url: `${DL}/update-manifest.json` },
-      { name: 'Aspen-Setup.exe', browser_download_url: `${DL}/Aspen-Setup.exe`, sha256: 'c'.repeat(64) },
-      { name: 'Aspen-portable.exe', browser_download_url: `${DL}/Aspen-portable.exe` }
-    ]
-  })!
+      {
+        name: 'Aspen-1.2.0-setup.exe',
+        url: 'https://github.com/mockcomic/Aspen/releases/download/v1.2.0/Aspen-1.2.0-setup.exe',
+        size: 100,
+        sha256: 'a'.repeat(64)
+      }
+    ],
+    manifestPair: 'none',
+    notes: 'release notes',
+    authenticated: true,
+    authReason: null,
+    ...overrides
+  }
+}
 
-  it('prefers the setup exe with a digest for an installed run', () => {
-    expect(chooseAsset(rel, false)?.name).toBe('Aspen-Setup.exe')
+function phases(): string[] {
+  return m.send.mock.calls
+    .filter(call => call[0] === UPDATE_STATE_CHANNEL)
+    .map(call => (call[1] as { phase: string }).phase)
+}
+
+beforeEach(() => {
+  m.isPackaged = true
+  m.getVersion.mockReturnValue('0.3.7')
+  m.getPath.mockImplementation((name: string) =>
+    name === 'exe' ? 'C:\\Program Files\\Aspen\\Aspen.exe'
+      : name === 'downloads' ? 'C:\\Users\\me\\Downloads'
+        : 'C:\\Users\\me\\AppData\\Roaming\\Aspen'
+  )
+  m.quit.mockReset()
+  m.getMainWindow.mockReset()
+  m.getMainWindow.mockReturnValue({ webContents: { send: m.send } })
+  m.listAccounts.mockReset()
+  m.listAccounts.mockResolvedValue([])
+  m.getAccountToken.mockReset()
+  m.isAutoUpdateChecksEnabled.mockReset()
+  m.isAutoUpdateChecksEnabled.mockResolvedValue(true)
+  m.check.mockReset()
+  m.check.mockResolvedValue({ status: 'up-to-date' })
+  m.configure.mockReset()
+  m.download.mockReset()
+  m.runInstaller.mockReset()
+  m.snapshot.mockReset()
+  m.send.mockReset()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  delete process.env.PORTABLE_EXECUTABLE_DIR
+})
+
+describe('canSelfUpdate', () => {
+  it('requires a packaged, non-portable Windows build', async () => {
+    const updates = await freshUpdates()
+    expect(updates.canSelfUpdate()).toBe(true)
+    process.env.PORTABLE_EXECUTABLE_DIR = 'C:\\portable'
+    expect(updates.canSelfUpdate()).toBe(false)
+    delete process.env.PORTABLE_EXECUTABLE_DIR
+    m.isPackaged = false
+    expect(updates.canSelfUpdate()).toBe(false)
+  })
+})
+
+describe('checkForUpdates', () => {
+  it('offers an available release with github auth headers', async () => {
+    const updates = await freshUpdates()
+    m.listAccounts.mockResolvedValue([githubAccount()])
+    m.getAccountToken.mockResolvedValue('tok')
+    m.check.mockResolvedValue({ status: 'available', kind: 'version' })
+    m.snapshot.mockReturnValue({
+      verdict: { status: 'available', kind: 'version' },
+      release: releaseFixture()
+    })
+    const result = await updates.checkForUpdates(true)
+    expect(result).toMatchObject({
+      status: 'available',
+      version: '1.2.0',
+      kind: 'version',
+      releaseSeen: true,
+      releaseUrl: 'https://github.com/mockcomic/Aspen/releases/tag/v1.2.0'
+    })
+    expect(m.check).toHaveBeenCalledWith({
+      appVersion: '0.3.7',
+      appPublishMs: expect.any(Number),
+      headers: { Authorization: 'Bearer tok' }
+    })
+    const states = m.send.mock.calls.filter(call => call[0] === UPDATE_STATE_CHANNEL)
+    expect(states[0][1]).toMatchObject({ phase: 'checking' })
+    const available = states.find(call => (call[1] as { phase: string }).phase === 'available')
+    expect(available?.[1]).toMatchObject({
+      phase: 'available',
+      version: '1.2.0',
+      kind: 'version',
+      authenticated: true,
+      canInstall: true
+    })
   })
 
-  it('prefers the portable exe for a portable run', () => {
-    expect(chooseAsset(rel, true)?.name).toBe('Aspen-portable.exe')
+  it('reports up-to-date without an offer', async () => {
+    const updates = await freshUpdates()
+    m.snapshot.mockReturnValue({
+      verdict: { status: 'up-to-date' },
+      release: releaseFixture()
+    })
+    const result = await updates.checkForUpdates(true)
+    expect(result.status).toBe('up-to-date')
+    expect(result.releaseSeen).toBe(true)
+    expect(phases()).toContain('up-to-date')
+    expect(phases()).not.toContain('available')
   })
 
-  it('never hands back a manifest file, and null with no exe at all', () => {
-    const docsOnly = sanitizeRelease({
-      tag_name: 'v1.0.0',
-      published_at: '2026-01-01T00:00:00Z',
-      assets: [{ name: 'update-manifest.json', browser_download_url: `${DL}/update-manifest.json` }]
-    })!
-    expect(chooseAsset(docsOnly, false)).toBeNull()
+  it('reports the no-releases error only for manual checks', async () => {
+    const updates = await freshUpdates()
+    m.snapshot.mockReturnValue({ verdict: { status: 'none' }, release: null })
+    const manual = await updates.checkForUpdates(true)
+    expect(manual).toMatchObject({ status: 'error', releaseSeen: false })
+    expect(manual.error).toContain('no published releases')
+    expect(phases()).toContain('error')
+
+    m.send.mockReset()
+    m.snapshot.mockReturnValue({ verdict: { status: 'none' }, release: null })
+    const updates2 = await freshUpdates()
+    const quiet = await updates2.checkForUpdates(false)
+    expect(quiet.status).toBe('error')
+    expect(phases()).not.toContain('error')
+  })
+
+  it('surfaces a check failure', async () => {
+    const updates = await freshUpdates()
+    m.check.mockResolvedValue({ status: 'error', error: 'boom' })
+    m.snapshot.mockReturnValue({ verdict: { status: 'none' }, release: null })
+    const result = await updates.checkForUpdates(true)
+    expect(result).toMatchObject({ status: 'error', error: 'boom' })
+    expect(phases()).toContain('error')
+  })
+
+  it('falls back to anonymous headers when no github account answers', async () => {
+    const updates = await freshUpdates()
+    m.listAccounts.mockRejectedValue(new Error('store broken'))
+    m.snapshot.mockReturnValue({ verdict: { status: 'up-to-date' }, release: null })
+    await updates.checkForUpdates(true)
+    expect(m.check).toHaveBeenCalledWith({
+      appVersion: '0.3.7',
+      appPublishMs: expect.any(Number),
+      headers: {}
+    })
+  })
+})
+
+describe('downloadApprovedUpdate', () => {
+  it('refuses when the build cannot self-update', async () => {
+    m.isPackaged = false
+    const updates = await freshUpdates()
+    await expect(updates.downloadApprovedUpdate()).rejects.toThrow(/cannot self-update/)
+  })
+
+  it('refuses before an update was offered', async () => {
+    const updates = await freshUpdates()
+    m.snapshot.mockReturnValue({ verdict: { status: 'none' }, release: null })
+    await expect(updates.downloadApprovedUpdate()).rejects.toThrow(/No update is available/)
+  })
+
+  it('refuses an unauthenticated release and names the reason', async () => {
+    const updates = await freshUpdates()
+    m.listAccounts.mockResolvedValue([githubAccount()])
+    m.getAccountToken.mockResolvedValue('tok')
+    m.snapshot.mockReturnValue({
+      verdict: { status: 'available', kind: 'version' },
+      release: releaseFixture({ authenticated: false, authReason: 'unsigned manifest' })
+    })
+    await updates.checkForUpdates(true)
+    await expect(updates.downloadApprovedUpdate()).rejects.toThrow(
+      /not authenticated \(unsigned manifest\)/
+    )
+  })
+
+  it('downloads with progress dedupe and reaches ready', async () => {
+    const updates = await freshUpdates()
+    m.listAccounts.mockResolvedValue([githubAccount()])
+    m.getAccountToken.mockResolvedValue('tok')
+    m.snapshot.mockReturnValue({
+      verdict: { status: 'available', kind: 'version' },
+      release: releaseFixture()
+    })
+    await updates.checkForUpdates(true)
+    m.download.mockImplementation(async (options: {
+      onProgress: (p: { pct: number | null }) => void
+    }) => {
+      options.onProgress({ pct: 50 })
+      options.onProgress({ pct: 50 })
+      options.onProgress({ pct: null })
+      options.onProgress({ pct: 75 })
+      return { ok: true, path: 'C:\\Users\\me\\Downloads\\Aspen-1.2.0-setup.exe' }
+    })
+    await updates.downloadApprovedUpdate()
+    const downloading = m.send.mock.calls.filter(
+      call =>
+        call[0] === UPDATE_STATE_CHANNEL &&
+        (call[1] as { phase: string }).phase === 'downloading'
+    )
+    const percents = downloading.map(call => (call[1] as { percent?: number }).percent)
+    expect(percents).toEqual([undefined, 50, 75])
+    const ready = m.send.mock.calls.find(
+      call =>
+        call[0] === UPDATE_STATE_CHANNEL &&
+        (call[1] as { phase: string }).phase === 'ready'
+    )
+    expect(ready?.[1]).toMatchObject({
+      version: '1.2.0',
+      installerPath: 'C:\\Users\\me\\Downloads\\Aspen-1.2.0-setup.exe'
+    })
+  })
+
+  it('throws the download error and stays recoverable', async () => {
+    const updates = await freshUpdates()
+    m.listAccounts.mockResolvedValue([githubAccount()])
+    m.getAccountToken.mockResolvedValue('tok')
+    m.snapshot.mockReturnValue({
+      verdict: { status: 'available', kind: 'version' },
+      release: releaseFixture()
+    })
+    await updates.checkForUpdates(true)
+    m.download.mockResolvedValue({ ok: false, error: 'net down' })
+    await expect(updates.downloadApprovedUpdate()).rejects.toThrow('net down')
+    m.download.mockResolvedValue({ ok: true, path: 'C:\\dl\\Aspen.exe' })
+    await expect(updates.downloadApprovedUpdate()).resolves.toBeUndefined()
+  })
+
+  it('collapses a second call while downloading', async () => {
+    const updates = await freshUpdates()
+    m.listAccounts.mockResolvedValue([githubAccount()])
+    m.getAccountToken.mockResolvedValue('tok')
+    m.snapshot.mockReturnValue({
+      verdict: { status: 'available', kind: 'version' },
+      release: releaseFixture()
+    })
+    await updates.checkForUpdates(true)
+    let releaseDownload: ((value: { ok: boolean; path: string }) => void) | undefined
+    m.download.mockImplementation(
+      () =>
+        new Promise(resolve => {
+          releaseDownload = resolve as (value: { ok: boolean; path: string }) => void
+        })
+    )
+    const first = updates.downloadApprovedUpdate()
+    const second = updates.downloadApprovedUpdate()
+    await expect(second).resolves.toBeUndefined()
+    expect(m.download).toHaveBeenCalledTimes(1)
+    releaseDownload?.({ ok: true, path: 'C:\\dl\\Aspen.exe' })
+    await expect(first).resolves.toBeUndefined()
+  })
+})
+
+describe('quitAndInstallUpdate', () => {
+  it('refuses when the build cannot self-update', async () => {
+    m.isPackaged = false
+    const updates = await freshUpdates()
+    expect(() => updates.quitAndInstallUpdate()).toThrow(/cannot self-update/)
+  })
+
+  it('refuses before a download finished', async () => {
+    const updates = await freshUpdates()
+    expect(() => updates.quitAndInstallUpdate()).toThrow(/No update is downloaded yet/)
+  })
+
+  it('runs the installer and quits once ready', async () => {
+    const updates = await freshUpdates()
+    m.listAccounts.mockResolvedValue([githubAccount()])
+    m.getAccountToken.mockResolvedValue('tok')
+    m.snapshot.mockReturnValue({
+      verdict: { status: 'available', kind: 'version' },
+      release: releaseFixture()
+    })
+    await updates.checkForUpdates(true)
+    m.download.mockResolvedValue({ ok: true, path: 'C:\\dl\\Aspen-1.2.0-setup.exe' })
+    await updates.downloadApprovedUpdate()
+    m.runInstaller.mockReturnValue({ ok: true })
+    updates.quitAndInstallUpdate()
+    expect(m.runInstaller).toHaveBeenCalledWith('C:\\dl\\Aspen-1.2.0-setup.exe')
+    expect(m.quit).toHaveBeenCalled()
+  })
+
+  it('throws the installer error', async () => {
+    const updates = await freshUpdates()
+    m.listAccounts.mockResolvedValue([githubAccount()])
+    m.getAccountToken.mockResolvedValue('tok')
+    m.snapshot.mockReturnValue({
+      verdict: { status: 'available', kind: 'version' },
+      release: releaseFixture()
+    })
+    await updates.checkForUpdates(true)
+    m.download.mockResolvedValue({ ok: true, path: 'C:\\dl\\Aspen.exe' })
+    await updates.downloadApprovedUpdate()
+    m.runInstaller.mockReturnValue({ ok: false, error: 'installer blew up' })
+    expect(() => updates.quitAndInstallUpdate()).toThrow('installer blew up')
+    expect(m.quit).not.toHaveBeenCalled()
+  })
+})
+
+describe('initUpdates', () => {
+  it('does nothing beyond configure for unpackaged builds', async () => {
+    vi.useFakeTimers()
+    m.isPackaged = false
+    const updates = await freshUpdates()
+    updates.initUpdates()
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(m.configure).toHaveBeenCalledWith(null)
+    expect(m.isAutoUpdateChecksEnabled).not.toHaveBeenCalled()
+    expect(m.check).not.toHaveBeenCalled()
+  })
+
+  it('schedules the startup check for packaged builds', async () => {
+    vi.useFakeTimers()
+    const updates = await freshUpdates()
+    m.isAutoUpdateChecksEnabled.mockResolvedValue(true)
+    updates.initUpdates()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(m.configure).toHaveBeenCalledWith('C:\\Users\\me\\AppData\\Roaming\\Aspen')
+    await vi.advanceTimersByTimeAsync(7_999)
+    expect(m.check).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(m.check).toHaveBeenCalled()
+  })
+
+  it('honors a disabled auto-update setting', async () => {
+    vi.useFakeTimers()
+    const updates = await freshUpdates()
+    m.isAutoUpdateChecksEnabled.mockResolvedValue(false)
+    updates.initUpdates()
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(m.check).not.toHaveBeenCalled()
   })
 })

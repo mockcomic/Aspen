@@ -28,7 +28,7 @@ describe('effectiveNewNumbers', () => {
       null,
       10,
       11,
-      11,
+      -1,
       12,
       13
     ])
@@ -41,9 +41,10 @@ describe('buildSelectionPatch', () => {
     expect(patch).not.toBeNull()
     const lines = (patch ?? '').split('\n')
     expect(lines[0]).toBe('diff --git a/src/app.ts b/src/app.ts')
-    expect(lines).toContain('@@ -10,3 +10,3 @@')
+    expect(lines).toContain('@@ -10,3 +10,4 @@')
     expect(lines).toContain('+const added = 1;')
-    expect(lines).toContain('-const gone = 0;')
+    expect(lines).toContain(' const gone = 0;')
+    expect(lines).not.toContain('-const gone = 0;')
     expect(lines).toContain(' const kept = true;')
     expect(lines).toContain(' const tail = 1;')
 
@@ -60,9 +61,24 @@ describe('buildSelectionPatch', () => {
     expect(buildSelectionPatch(HEADER, new Set())).toBeNull()
   })
 
-  it('selects deleted lines by their new-file slot', () => {
-    const patch = buildSelectionPatch(HEADER, new Set([11]))
+  it('selects a deletion on its own and keeps it out of the addition', () => {
+    const patch = buildSelectionPatch(HEADER, new Set([-1]))
     expect(patch).toContain('-const gone = 0;')
+    expect(patch).not.toContain('+const added = 1;')
+  })
+
+  it('gives consecutive deletions distinct ids and keeps an unselected one as context', () => {
+    const lines: DiffLineLike[] = [
+      { kind: 'hunk', text: '@@ -10,3 +10,1 @@', oldNo: null, newNo: null },
+      { kind: 'del', text: 'gone1', oldNo: 10, newNo: null },
+      { kind: 'del', text: 'gone2', oldNo: 11, newNo: null },
+      { kind: 'ctx', text: 'kept', oldNo: 12, newNo: 10 }
+    ]
+    expect(effectiveNewNumbers(lines)).toEqual([null, -1, -2, 10])
+    const patch = buildSelectionPatch(lines, new Set([-2]))
+    expect(patch).toContain(' gone1')
+    expect(patch).toContain('-gone2')
+    expect(patch).toContain('@@ -10,3 +10,2 @@')
   })
 
   it('joins multiple hunks', () => {
@@ -75,7 +91,7 @@ describe('buildSelectionPatch', () => {
     ]
     const patch = buildSelectionPatch(twoHunks, new Set([11, 52]))
     expect(patch).not.toBeNull()
-    expect(patch).toContain('@@ -10,3 +10,3 @@')
+    expect(patch).toContain('@@ -10,3 +10,4 @@')
     expect(patch).toContain('@@ -50,2 +51,3 @@')
     expect(patch).toContain('+far2 = 2;')
   })

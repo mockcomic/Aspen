@@ -1,6 +1,3 @@
-// Builds the two harness variants (old component+styles from HEAD, new
-// component+styles from the working tree) with vite, inside the sandbox:
-// the realpath shim from sandbox-patches.mjs must load before vite.
 import './sandbox-patches.mjs'
 
 import { fileURLToPath } from 'node:url'

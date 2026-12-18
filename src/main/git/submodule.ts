@@ -10,7 +10,13 @@ export async function getSubmoduleStatus(
     timeoutMs: 30_000,
     successExitCodes: new Set([0, 1])
   })
-  return parseSubmoduleStatus(r.stdout + r.stderr)
+  const out = r.stdout
+  const err = r.stderr
+  const text =
+    err.length === 0 || out.endsWith('\n') || out.length === 0
+      ? out + err
+      : `${out}\n${err}`
+  return parseSubmoduleStatus(text)
 }
 
 export async function updateSubmodules(repoPath: string): Promise<string> {

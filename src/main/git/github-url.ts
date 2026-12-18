@@ -1,4 +1,6 @@
 
+import type { AccountProvider } from '../../shared/models'
+
 export interface WebRepository {
   readonly webUrl: string
   readonly host: string
@@ -12,13 +14,23 @@ export function toWebRepository(remoteUrl: string | null): WebRepository | null 
 
   let host = ''
   let path = ''
+  let webScheme = 'https'
+  let webPort = ''
 
-  const scheme = /^(?:https?|ssh|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+)$/i.exec(
-    trimmed
-  )
+  const scheme =
+    /^([a-z][a-z0-9+.-]*):\/\/(?:[^@/]+@)?([^/:]+)(?::(\d+))?\/(.+)$/i.exec(
+      trimmed
+    )
   if (scheme !== null) {
-    host = scheme[1]
-    path = scheme[2]
+    const proto = scheme[1].toLowerCase()
+    host = scheme[2]
+    path = scheme[4]
+    if (proto === 'http' || proto === 'https') {
+      webScheme = proto
+      const port = scheme[3]
+      const defaultPort = proto === 'http' ? '80' : '443'
+      if (port !== undefined && port !== defaultPort) webPort = port
+    }
   } else {
     const scp = /^(?:[^@/]+@)?([^:/\\\s]+):(.+)$/i.exec(trimmed)
     if (scp === null) return null
@@ -35,15 +47,29 @@ export function toWebRepository(remoteUrl: string | null): WebRepository | null 
   const segments = cleanPath.split('/').filter(s => s.length > 0)
   if (host.length === 0 || segments.length < 2) return null
 
+  const authority = webPort.length > 0 ? `${host}:${webPort}` : host
   return {
-    webUrl: `https://${host}/${segments.join('/')}`,
+    webUrl: `${webScheme}://${authority}/${segments.join('/')}`,
     host,
     path: segments.join('/')
   }
 }
 
+function isGitLabHost(host: string): boolean {
+  const name = host.toLowerCase()
+  return name === 'gitlab.com' || name.endsWith('.gitlab.com') || name.includes('gitlab')
+}
+
+function projectPath(repo: WebRepository, kind: 'commit' | 'tree' | 'compare'): string {
+  return isGitLabHost(repo.host) ? `/-/${kind}/` : `/${kind}/`
+}
+
+export function newIssueUrl(repo: WebRepository): string {
+  return isGitLabHost(repo.host) ? `${repo.webUrl}/-/issues/new` : `${repo.webUrl}/issues/new`
+}
+
 export function commitUrl(repo: WebRepository, sha: string): string {
-  return `${repo.webUrl}/commit/${encodeURIComponent(sha)}`
+  return `${repo.webUrl}${projectPath(repo, 'commit')}${encodeURIComponent(sha)}`
 }
 
 function encodeRef(ref: string): string {
@@ -51,7 +77,7 @@ function encodeRef(ref: string): string {
 }
 
 export function branchUrl(repo: WebRepository, branch: string): string {
-  return `${repo.webUrl}/tree/${encodeRef(branch)}`
+  return `${repo.webUrl}${projectPath(repo, 'tree')}${encodeRef(branch)}`
 }
 
 export function compareUrl(
@@ -59,7 +85,7 @@ export function compareUrl(
   base: string,
   head: string
 ): string {
-  return `${repo.webUrl}/compare/${encodeRef(base)}...${encodeRef(head)}`
+  return `${repo.webUrl}${projectPath(repo, 'compare')}${encodeRef(base)}...${encodeRef(head)}`
 }
 
 export interface PullRequestHead {
@@ -71,8 +97,26 @@ export interface PullRequestHead {
 export function pullRequestUrl(
   baseRepo: WebRepository,
   baseBranch: string,
-  head: PullRequestHead
+  head: PullRequestHead,
+  providerHint?: AccountProvider
 ): string {
+  const host = baseRepo.host.toLowerCase()
+  if (isGitLabHost(baseRepo.host)) {
+    const params = new URLSearchParams()
+    params.set('merge_request[source_branch]', head.branch)
+    params.set('merge_request[target_branch]', baseBranch)
+    return `${baseRepo.webUrl}/-/merge_requests/new?${params.toString()}`
+  }
+  if (host === 'bitbucket.org' || host === 'www.bitbucket.org') {
+    return `${baseRepo.webUrl}/pull-requests/`
+  }
+  if (providerHint === 'gitea' || host === 'codeberg.org' || host === 'gitea.com') {
+    const giteaHead =
+      head.forkOwner !== undefined && head.forkName !== undefined
+        ? `${head.forkOwner}/${head.forkName}:${head.branch}`
+        : head.branch
+    return `${baseRepo.webUrl}/compare/${encodeRef(baseBranch)}...${encodeRef(giteaHead).replace(/%3A/g, ':')}?expand=1`
+  }
   const headRef =
     head.forkOwner !== undefined && head.forkName !== undefined
       ? `${head.forkOwner}:${head.forkName}:${head.branch}`

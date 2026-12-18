@@ -1,5 +1,3 @@
-// Captures the app's renderer page as a PNG over CDP.
-// Usage: node harness/cdp-shot.mjs <port> <out.png>
 const port = process.argv[2] ?? '9222'
 const outPath = process.argv[3]
 
