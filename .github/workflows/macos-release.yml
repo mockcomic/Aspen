@@ -1,0 +1,63 @@
+name: macos-release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to release (e.g. v0.3.8)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build (electron-vite)
+        run: npm run build
+
+      - name: Package macOS targets (unsigned)
+        env:
+          # electron-builder skips notarization/stapling when no Apple ID is
+          # configured; the artifacts stay unsigned by design (browse-only
+          # self-update on macOS).
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: node scripts/stage-release.mjs --mac
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p mac-dist
+          cp release/*.dmg release/*.zip mac-dist/ 2>/dev/null || true
+          ls -la mac-dist/
+
+      - name: Upload to GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" --json tagName >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Aspen ${TAG#v}" --notes "macOS build (unsigned — see release notes)."
+          fi
+          for f in mac-dist/*; do
+            gh release upload "$TAG" "$f" --clobber
+          done
