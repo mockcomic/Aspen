@@ -29,6 +29,13 @@ if (profileOverride !== undefined && profileOverride !== '') {
   app.setPath('userData', profileOverride)
 }
 
+function cliUserArgs(argv: ReadonlyArray<string>): string[] {
+  const rest = argv.slice(1)
+  let start = 0
+  while (start < rest.length && (rest[start] ?? '').startsWith('-')) start += 1
+  return rest.slice(start)
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
@@ -39,7 +46,7 @@ if (!app.requestSingleInstanceLock()) {
       window.focus()
     }
 
-    void handleCliCommand(parseCliArgs(argv.slice(1)))
+    void handleCliCommand(parseCliArgs(cliUserArgs(argv)))
   })
 
   void app.whenReady().then(async () => {
@@ -52,6 +59,8 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc()
     buildAppMenu()
     const mainWindow = createMainWindow(process.env['ELECTRON_RENDERER_URL'])
+
+    void handleCliCommand(parseCliArgs(cliUserArgs(process.argv)))
 
     initUpdates()
 
