@@ -301,8 +301,9 @@ function TerminalView({
       void navigator.clipboard
         ?.readText()
         .then(text => termRef.current?.paste(text))
-    }
-    host.addEventListener('contextmenu', onContextMenu)
+        .catch(() => {})
+      }
+      host.addEventListener('contextmenu', onContextMenu)
     let onMouseUp: (() => void) | null = null
 
     void (async () => {
@@ -343,16 +344,22 @@ function TerminalView({
         const key = e.key.toLowerCase()
         if (key === 'v') {
           e.preventDefault()
-          void navigator.clipboard?.readText().then(text => terminal.paste(text))
+          void navigator.clipboard?.readText().then(text => terminal.paste(text)).catch(() => {})
           return false
         }
         if (key === 'c' && !e.shiftKey && terminal.hasSelection()) {
-          void navigator.clipboard?.writeText(terminal.getSelection())
+void navigator.clipboard?.writeText(terminal.getSelection()).catch(() => {})
           return false
         }
         return true
       })
       terminal.open(host)
+      let attachPending = true
+      const pendingInput: string[] = []
+      terminal.onData(data => {
+        if (sessionId !== null) void call('terminalWrite', sessionId, data)
+        else if (attachPending) pendingInput.push(data)
+      })
       apiRef.current({
         clear: () => terminal.clear(),
         restart: () => {
@@ -388,9 +395,8 @@ function TerminalView({
           sessionId: info.id
         })
         terminal.focus()
-        terminal.onData(data => {
-          if (sessionId !== null) void call('terminalWrite', sessionId, data)
-        })
+        attachPending = false
+        for (const data of pendingInput) void call('terminalWrite', info.id, data)
         unsubOutput = onTerminalOutput((id, data) => {
           if (id === sessionId) terminal.write(data)
         })
@@ -404,6 +410,7 @@ function TerminalView({
           void call('terminalWrite', sessionId, `${command}\r`)
         }
       } catch (err) {
+        attachPending = false
         infoRef.current({
           error: err instanceof Error ? err.message : String(err),
           sessionId: null
