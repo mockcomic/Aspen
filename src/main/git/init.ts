@@ -5,14 +5,17 @@ import type { Repository } from '../../shared/models'
 import { addRepository, getPublicSettings } from '../settings'
 import { execGit } from './exec'
 
-const INVALID_NAME_CHARS = /[\\/:*?"<>|\x00-\x1f]/
+const INVALID_NAME_CHARS_WIN = /[\\/:*?"<>|\x00-\x1f]/
+const INVALID_NAME_CHARS_POSIX = /[/:\x00-\x1f]/
 
 export function assertValidFolderName(name: string): string {
   const trimmed = name.trim()
   if (trimmed.length === 0) {
     throw new Error('Enter a repository name.')
   }
-  if (INVALID_NAME_CHARS.test(trimmed) || trimmed === '.' || trimmed === '..') {
+  const invalid =
+    process.platform === 'darwin' ? INVALID_NAME_CHARS_POSIX : INVALID_NAME_CHARS_WIN
+  if (invalid.test(trimmed) || trimmed === '.' || trimmed === '..') {
     throw new Error(
       'That name cannot be a folder here — avoid slashes and reserved characters.'
     )

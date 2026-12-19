@@ -401,8 +401,13 @@ export async function cloneRepository(
 }
 
 export async function verifyRepository(path: string): Promise<void> {
-  await execGit(['rev-parse', '--is-inside-work-tree'], {
+  const r = await execGit(['rev-parse', '--is-inside-work-tree'], {
     cwd: path,
     timeoutMs: 15_000
   })
+  if (r.stdout.trim() !== 'true') {
+    throw new Error(
+      'That folder is not a git work tree — a bare repository has none.'
+    )
+  }
 }

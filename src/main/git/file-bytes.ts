@@ -7,6 +7,8 @@ export interface FileBytes {
   readonly bytes: Buffer | null
 }
 
+const GIT_RAW_TIMEOUT_MS = 60_000
+
 export async function readRepoFileBytes(
   repoPath: string,
   path: string,
@@ -44,10 +46,17 @@ function runGitRaw(
     })
     const out: Buffer[] = []
     const err: Buffer[] = []
+    const timer = setTimeout(() => {
+      child.kill()
+    }, GIT_RAW_TIMEOUT_MS)
     child.stdout.on('data', (d: Buffer) => out.push(d))
     child.stderr.on('data', (d: Buffer) => err.push(d))
-    child.on('error', reject)
+    child.on('error', failure => {
+      clearTimeout(timer)
+      reject(failure)
+    })
     child.on('close', status => {
+      clearTimeout(timer)
       resolve({ status: status ?? -1, stdout: Buffer.concat(out), stderr: Buffer.concat(err) })
     })
   })

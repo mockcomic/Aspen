@@ -21,13 +21,18 @@ function firstLine(s: string): string {
 
 export class GitWriteBlockedError extends Error {
   public constructor(command: string, original: GitExecResult) {
+    const darwin = process.platform === 'darwin'
     super(
       [
         `git ${command} could not write to the repository's .git folder (${firstLine(
           original.stderr || original.stdout
         )}).`,
-        'Windows is blocking .git writes from this process: Aspen was started inside a restricted agent/command sandbox (Low process integrity), so the git processes it launches can read the repository but cannot create files such as .git/index.lock. Nothing is wrong with the repository itself.',
-        'Fix: start Aspen outside the sandbox (double-click scripts/dev.cmd or run npm run dev from a normal shell), or install the elevated git broker once from a normal shell: node scripts/git-broker.mjs --install-task'
+        darwin
+          ? 'macOS is refusing .git writes from this process: Aspen may be running inside a restricted sandbox, the repository may sit in a TCC-protected folder (Desktop, Documents, Downloads) without access, or the volume may be read-only or ACL-restricted. Nothing may be wrong with the repository itself.'
+          : 'Windows is blocking .git writes from this process: Aspen was started inside a restricted agent/command sandbox (Low process integrity), so the git processes it launches can read the repository but cannot create files such as .git/index.lock. Nothing is wrong with the repository itself.',
+        darwin
+          ? 'Fix: start Aspen outside the sandbox, or grant the folder under System Settings ▸ Privacy & Security ▸ Files and Folders; the git broker can also run as a background process: node scripts/git-broker.mjs (the Windows logon-task form stays node scripts/git-broker.mjs --install-task).'
+          : 'Fix: start Aspen outside the sandbox (double-click scripts/dev.cmd or run npm run dev from a normal shell), or install the elevated git broker once from a normal shell: node scripts/git-broker.mjs --install-task'
       ].join('\n')
     )
     this.name = 'GitWriteBlockedError'
