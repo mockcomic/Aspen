@@ -68,8 +68,16 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow.on('focus', () => scheduleScan())
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
-        createMainWindow(process.env['ELECTRON_RENDERER_URL'])
+      const windows = BrowserWindow.getAllWindows()
+      if (windows.length === 0) {
+        const created = createMainWindow(process.env['ELECTRON_RENDERER_URL'])
+        created.on('focus', () => scheduleScan())
+      } else {
+        for (const window of windows) {
+          if (window.isMinimized()) window.restore()
+          window.show()
+          window.focus()
+        }
       }
     })
   })

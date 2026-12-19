@@ -1,5 +1,5 @@
 import { app, clipboard, dialog, ipcMain, Notification, shell } from 'electron'
-import { logFile } from './diagnostics'
+import { logFile, logDiagnostics } from './diagnostics'
 import { existsSync, statSync } from 'fs'
 import { readFile, writeFile } from 'fs/promises'
 import { join, resolve } from 'path'
@@ -1188,8 +1188,8 @@ const handlers: Handlers = {
   async showNotification(title: string, body: string) {
     try {
       new Notification({ title, body }).show()
-    } catch {
-
+    } catch (err) {
+      logDiagnostics(`notification failed (${title}): ${String(err)}`)
     }
   },
   async showLogs() {

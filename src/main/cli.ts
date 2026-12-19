@@ -18,8 +18,8 @@ export type { CliCommand } from './cli-parse'
 function notify(title: string, body: string): void {
   try {
     new Notification({ title, body }).show()
-  } catch {
-
+  } catch (err) {
+    logDiagnostics(`notification failed (${title}): ${String(err)}`)
   }
 }
 

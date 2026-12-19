@@ -102,7 +102,7 @@ function nodePtyHost(): PtyHost {
   const pty = require('node-pty') as typeof import('node-pty')
   return {
     spawn: ({ file, cwd, env, cols, rows }) => {
-      const proc = pty.spawn(file, [], {
+      const proc = pty.spawn(file, process.platform === 'win32' ? [] : ['-l'], {
         name: 'xterm-256color',
         cols,
         rows,
